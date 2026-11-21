@@ -225,15 +225,28 @@ FAMILIES = {
                  r"child|children|teens?|teenagers?|guys?|gals?|lad(y|ies)|gentlem[ae]n|grand(ma|pa|mother|father)s?|"
                  r"nerds?|geeks?|athletes?|students?|soldiers?|doctors?|nurses?|teachers?|farmers?|workers?|"
                  r"businessm[ae]n|businesswom[ae]n|police(m[ae]n|wom[ae]n)?|firefighters?|chefs?|grannies|granny|"
-                 r"elders?|elderly|adults?|humanoids?",
+                 r"elders?|elderly|adults?|humanoids?|"
+                 # roles: a knight or a pirate is a person in a costume, built on the same body
+                 r"knights?|wizards?|witch(es)?|pirates?|ninjas?|samurais?|kings?|queens?|princes?|princess(es)?|"
+                 r"super ?hero(es)?|super ?heroines?|vikings?|cowboys?|cowgirls?|sailors?|pilots?|detectives?|monks?|"
+                 r"warriors?|archers?|hunters?|mages?|sorcerers?|sorceress(es)?|priests?|nuns?|barbarians?|"
+                 r"gladiators?|assassins?|thie(f|ves)|rogues?|bandits?|mercenar(y|ies)|paladins?|druids?|"
+                 r"peasants?|villagers?|merchants?|blacksmiths?|astronauts?|scientists?|mechanics?|dancers?|"
+                 r"singers?|musicians?|boxers?|wrestlers?|cheerleaders?|waiters?|waitress(es)?|bakers?|butchers?|"
+                 r"butlers?|maids?|cops?|sheriffs?|spy|spies|explorers?|adventurers?|tourists?|hikers?|gamers?|"
+                 r"hackers?|gardeners?|fisherm[ae]n|lumberjacks?|miners?|carpenters?|plumbers?|painters?|artists?|"
+                 r"clowns?|magicians?|jesters?|ballerinas?|brides?|grooms?|sheikhs?|sultans?|pharaohs?|emperors?|"
+                 r"empress(es)?|bedouins?|drivers?|bodyguards?|"
+                 r"mothers?|fathers?|moms?|mums?|dads?|brothers?|sisters?|sons?|daughters?|husbands?|wi(fe|ves)|"
+                 r"uncles?|aunts?",
         "budget": 20000,
         "kit": [],
     },
     "character": {
         "what": "a stylised figure: toy figure, mascot, statue, robot, animal, creature",
         "words": r"characters?|figures?|figurines?|mascots?|statues?|robots?|dolls?|animals?|creatures?|monsters?|"
-                 r"dogs?|cats?|horses?|birds?|dragons?|dinosaurs?|bears?|rabbits?|fish(es)?|humans?|people|"
-                 r"persons?|soldiers?|knights?|aliens?|zombies?|heroes?",
+                 r"dogs?|cats?|horses?|birds?|dragons?|dinosaurs?|bears?|rabbits?|fish(es)?|aliens?|zombies?|"
+                 r"hero(es)?",
         "budget": 15000,
         "kit": [],
         "plan": (
@@ -306,10 +319,20 @@ _STYLED_CHARACTER = re.compile(r"\b(anime|manga|cartoon|toon|chibi|shonen|shoune
                                r"dragon ?ball|attack on titan|game)\b.*\bcharacters?\b|\bcharacters?\b.*\b(anime|manga|"
                                r"cartoon|toon|chibi|shonen|shounen|realistic|stylized|stylised|dragon ?ball|"
                                r"attack on titan)\b", re.IGNORECASE)
+# Humanoid creatures are not people yet (Wave 2 makes them a species on the same body): an elf archer
+# is not built as a human archer.
+_HUMANOID_CREATURE = (r"el(f|ves)|orcs?|goblins?|trolls?|ogres?|dwar(f|ves|fs)|vampires?|werewol(f|ves)|demons?|"
+                      r"angels?|fair(y|ies)|gnomes?|mumm(y|ies)|mermaids?|merm[ae]n|centaurs?|minotaurs?")
 _NOT_A_PERSON = re.compile(r"\b(robots?|androids?|cyborgs?|mechs?|aliens?|zombies?|monsters?|creatures?|"
                            r"dragons?(?! ?ball)|dinosaurs?|animals?|dogs?|cats?|horses?|birds?|bears?|rabbits?|"
                            r"fish(es)?|statues?|figurines?|toys?|dolls?|mascots?|skeletons?|ghosts?|snowm[ae]n|"
-                           r"scarecrows?|mannequins?)\b", re.IGNORECASE)
+                           r"scarecrows?|mannequins?|action figures?|plush(ies|ie|y)?|lego|bees?|ants?|spiders?|"
+                           r"wol(f|ves)|lions?|tigers?|monkeys?|apes?|pigs?|cows?|sheep|goats?|chickens?|ducks?|"
+                           r"frogs?|snakes?|sharks?|whales?|elephants?|"
+                           # a chess piece or a bed size, not a person
+                           r"chess (kings?|queens?|knights?|pieces?)|(kings?|queens?|knights?) (chess )?pieces?|"
+                           r"(king|queen)[ -]sized?|"
+                           rf"{_HUMANOID_CREATURE})\b", re.IGNORECASE)
 # "a game skeleton", "a skeleton rig", "rigged with a skeleton" mean the bones a character is animated
 # by, not a skeleton monster: these phrases are taken out before the not-a-person words are looked for.
 _RIG_SKELETON = re.compile(r"\b(game|animation|humanoid|standard|unreal|unity|godot|mixamo|bone|rig(ged)?( with)?"
@@ -322,9 +345,14 @@ _THING_WORDS = "|".join(f["words"] for name, f in FAMILIES.items()
                         if f["words"] and name not in ("person", "character", "scene"))
 _THING_AFTER = (rf"{_THING_WORDS}|helmets?|hats?|caps?|uniforms?|costumes?|outfits?|boots?|shoes?|jackets?|coats?|"
                 r"dress(es)?|shirts?|gloves?|masks?|armou?rs?|swords?|shields?|kni(fe|ves)|bags?|handbags?|"
-                r"backpacks?|badges?|tools?|kits?|bicycles?|bikes?|watch(es)?|glasses|rings?|wigs?|cribs?|strollers?")
+                r"backpacks?|badges?|tools?|kits?|bicycles?|bikes?|watch(es)?|glasses|rings?|wigs?|cribs?|strollers?|"
+                r"capes?|cloaks?|robes?|crowns?|tiaras?|belts?|staffs?|staves|wands?|brooms?|cauldrons?|stars?|"
+                r"shurikens?|katanas?|flags?|cards?|chests?|thrones?|ships?|boats?|longships?|longboats?")
+# "a crown for a queen", "a sword for the knight": the person is only who the thing is for.
 _PERSON_OWNS = re.compile(rf"\b({FAMILIES['person']['words']})(['’]s|s['’])(?=\s)|"
-                          rf"\b({FAMILIES['person']['words']})(?=\s+({_THING_AFTER})\b)", re.IGNORECASE)
+                          rf"\b({FAMILIES['person']['words']})(?=\s+({_THING_AFTER})\b)|"
+                          rf"(?<=\w)\s+for\s+(an?|the|my|his|her|their)\s+({FAMILIES['person']['words']})\b",
+                          re.IGNORECASE)
 
 
 def person_word(text):
@@ -335,6 +363,25 @@ def person_word(text):
     if _NOT_A_PERSON.search(_RIG_SKELETON.sub(" ", text)):
         return False
     return bool(_PERSON.search(_PERSON_OWNS.sub(" ", text)) or _STYLED_CHARACTER.search(text))
+
+
+# Words that may or may not be a person ("a figure for my game", "a hero"): the AI check decides.
+_AMBIGUOUS = re.compile(r"\b(characters?|figures?|hero(es)?|heroines?)\b", re.IGNORECASE)
+
+
+def person_unclear(text):
+    """Whether the words cannot tell if the text asks for a person: no person word, no word that rules
+    one out, and no family but `general`, or only a word like "figure" or "character". A short AI
+    check then decides (pipeline._sort_request)."""
+    text = str(text or "")
+    if not text.strip() or person_word(text) or _NOT_A_PERSON.search(_RIG_SKELETON.sub(" ", text)):
+        return False
+    family = guess(text)
+    if family == "general":
+        return True
+    if family != "character":
+        return False
+    return not dict(_GUESS)["character"].search(_AMBIGUOUS.sub(" ", text))
 
 
 def mechanical_word(text):
