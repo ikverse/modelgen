@@ -194,7 +194,8 @@ def _saved_sheets(renders):
     """The contact sheets a finished version's render left in its renders folder, by name, as the
     critic's tools take them."""
     sheets = {}
-    for name in ("turntable", "wireframe", "closeups", "car_views", "reference_pairs", "family_views", "motion"):
+    for name in ("turntable", "wireframe", "closeups", "car_views", "reference_pairs", "family_views", "motion",
+                 "character", "clips"):
         f = renders / f"sheet_{name}.jpg"
         if f.is_file():
             sheets[name] = str(f)
@@ -250,6 +251,7 @@ async def _review_again(project, number):
         db.update_project(project, status="done" if passed else "needs_changes")
     return {"ok": True, "version": number, "score": review["score"], "passed": passed, "summary": review["summary"],
             "changes": (review.get("changes") or [])[:3], "gates": found.get("gates"),
+            "tool_faults": list(review.get("tool_faults") or []),
             **({} if reviewed else {"not_reviewed": True})}
 
 STEPS = ["catalog", "research", "spec", "plan", "build", "assemble", "materials", "render", "review", "library"]
@@ -919,7 +921,7 @@ async def _designer(project, text, before=None):
     prompt += ["## What a character sheet takes", _json(character.catalogue()), "", _options_text(project)]
     res = None
     for attempt in range(2):
-        res = await runner.run_agent("character_designer", "\n".join(prompt), at.character_designer_tools(sink),
+        res = await runner.run_agent("character_designer", "\n".join(prompt), at.character_designer_tools(sink, project),
                                      project=project, doing="designing the character", step=True,
                                      caps=_designer_caps())
         if sink.get("character"):
@@ -952,9 +954,9 @@ async def _dress(project, text, sheet):
         + "\n\nCall `submit_hair` once.")
     _phase(project, "The tailor and the hair artist are dressing the character", step="plan")
     await asyncio.gather(
-        runner.run_agent("character_tailor", tailor_prompt, at.character_tailor_tools(tailor, sheet), project=project,
+        runner.run_agent("character_tailor", tailor_prompt, at.character_tailor_tools(tailor, sheet, project), project=project,
                          doing="choosing the clothes", step=True, caps=_look_caps("character_tailor")),
-        runner.run_agent("character_hair", hair_prompt, at.character_hair_tools(hairs, sheet), project=project,
+        runner.run_agent("character_hair", hair_prompt, at.character_hair_tools(hairs, sheet, project), project=project,
                          doing="choosing the hair and face", step=True, caps=_look_caps("character_hair")))
     raw = dict(sheet)
     if tailor.get("outfit"):
@@ -1042,11 +1044,14 @@ def character_changes(project):
     return ("The critic reviewed the character and asks for these changes:\n" + "\n".join(lines)) if lines else ""
 
 
-async def _run_character(project, sheet, assumed, notes=""):
+async def _run_character(project, sheet, assumed, notes="", rounds=None):
     """Build a character straight from its sheet: one Blender run builds the body and its skeleton,
     skins, colours and animates it, checks the skinning in test poses and exports it; then the game
     files and the renders. Then the critic scores it from the pictures on the character rubric
-    (characters.review in config.yaml; off, the measured checks alone decide)."""
+    (characters.review in config.yaml; off, the measured checks alone decide), against photos of real
+    people like it that the research finds first. Then, until it passes or characters.max_rounds
+    versions are built, the designer makes the critic's changes and the next version is built and
+    reviewed (_next_character_round). rounds: the versions this build made before this one."""
     proj = db.get_project(project) or {}
     what = character.describe(sheet)
     clips = [clip_lib.nice(c) for c in sheet.get("clips") or []] or ["rig_test"]
@@ -1100,7 +1105,7 @@ async def _run_character(project, sheet, assumed, notes=""):
 
     # the renders, the game files and the clip strips all read the saved model: made side by side
     (rendered, _, sheets), game = await asyncio.gather(
-        _render(project, n, blend, folder / "renders", views=["front", "right"]), game_then_clips())
+        _render(project, n, blend, folder / "renders", views=["front", "right"], character=True), game_then_clips())
     if game:
         found["game"] = game
         found["triangles"] = (game.get("triangles") or {}).get("game") or found.get("triangles")
@@ -1119,10 +1124,15 @@ async def _run_character(project, sheet, assumed, notes=""):
     out = {"ok": True, "character": True, "version": n, "score": None, "passed": found["passed"],
            "summary": summary, "changes": [], "gates": found["gates"], "assumed": list(assumed or [])}
     reviewed = None
-    if config.get("characters", "review", True) and not db.project_client(project):
+    api = bool(db.project_client(project))
+    if config.get("characters", "review", True) and (not api or (proj.get("options") or {}).get("review")):
         # the checks measure; only eyes can tell painted-on clothes from clothes. Never fails the build.
-        # A character made for another program (the /v1 API) is not reviewed: its job has no one to
-        # read a review, and a program asking for fifty villagers should not pay for fifty reviews.
+        # A character made for another program (the /v1 API) is reviewed only when its job asks
+        # (review: true): a program asking for fifty villagers should not pay for fifty reviews. Its
+        # review is a score and words only: no research, no rounds, so its sheet still makes exactly
+        # the character it describes.
+        if not api:
+            await _character_research(project, sheet)
         try:
             reviewed = await _review_again(project, n)
         except Exception as exc:
@@ -1130,11 +1140,119 @@ async def _run_character(project, sheet, assumed, notes=""):
                          data={"text": f"the character could not be reviewed: {exc}"})
     if reviewed and reviewed.get("ok") and not reviewed.get("not_reviewed"):
         out.update(score=reviewed["score"], passed=reviewed["passed"], changes=reviewed.get("changes") or [],
-                   review=reviewed.get("summary") or "")
+                   review=reviewed.get("summary") or "", tool_faults=reviewed.get("tool_faults") or [])
     elif not (reviewed and reviewed.get("ok")):  # no review ran (or it was refused): the build's own word
         db.add_event("version_done", project=project,
                      data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
+    rounds = list(rounds or []) + [{"version": n, "score": out["score"], "passed": bool(out["passed"])}]
+    out["rounds"] = rounds
+    if not api and out["score"] is not None:
+        after = await _next_character_round(project, sheet, out, rounds)
+        if after is not None:
+            return after
+    return _keep_best_round(project, out, rounds)
+
+
+def _better_than_last(rounds):
+    """Whether the latest round scored higher than the one before it (True for the first)."""
+    if len(rounds) < 2:
+        return True
+    a, b = rounds[-2].get("score"), rounds[-1].get("score")
+    return a is None or (b is not None and b > a)
+
+
+async def _next_character_round(project, sheet, out, rounds):
+    """The next automatic round of a character, or None when there is none: it passed, it has had
+    characters.max_rounds versions, the last round scored no higher than the one before, or the
+    critic asks for nothing the designer can change. Never fails the build: a round that cannot be
+    made leaves the versions built so far."""
+    limit = max(1, int(config.get("characters", "max_rounds", 3) or 1))
+    if out.get("passed") or len(rounds) >= limit or not _better_than_last(rounds):
+        return None
+    changes = character_changes(project)
+    if not changes:
+        return None
+    _handoff(project, "critic", "character_designer", f"v{out['version']}'s changes")
+    _phase(project, f"Round {len(rounds) + 1} of {limit}: the character designer is making the critic's changes",
+           step="spec")
+    try:
+        found = await _designer(project, changes, sheet)
+    except PipelineError as exc:
+        db.add_event("warning", project=project, agent="character_designer",
+                     data={"text": f"no next round: {exc}"})
+        return None
+    if found["sheet"] == sheet:
+        db.add_event("warning", project=project, agent="character_designer",
+                     data={"text": "no next round: the critic's changes leave the character sheet as it is"})
+        return None
+    return await _run_character(project, found["sheet"], found["assumed"], found["notes"], rounds)
+
+
+def _keep_best_round(project, out, rounds):
+    """After a character's rounds: the best-scored version is the one the next change builds on (a
+    later round that scored lower is kept, not built on). Returns the outcome to report."""
+    scored = [r for r in rounds if r.get("score") is not None]
+    if len(scored) < 2:
+        return out
+    best = max(scored, key=lambda r: (r["score"], r["version"]))
+    if best["version"] != out["version"]:
+        db.update_project(project, base_version=best["version"], status="done" if best["passed"] else "needs_changes")
+        out["best"] = best["version"]
     return out
+
+
+async def _character_research(project, sheet):
+    """Photos of real people like the character (its age, sex, build, outfit and style), looked up on
+    the web once per project and kept with it: the critic compares the renders with them, and the
+    designer, tailor and hair artist see them in later rounds (view_reference). Off with
+    characters.research (or research.enabled) false. Never fails the build."""
+    if not (config.get("characters", "research", True) and config.get("research", "enabled", True)):
+        return
+    options = (db.get_project(project) or {}).get("options") or {}
+    if options.get("found_references") or options.get("character_research"):
+        return  # looked for once already (photos found or not): a later version is judged on the same ones
+    outfit = ", ".join(f"{g.get('colour', '')} {g['type'].replace('_', ' ')}".strip() for g in sheet.get("outfit") or [])
+    hair = (sheet.get("hair") or {}).get("style")
+    look = str(sheet.get("look") or "").strip()
+    prompt = "\n".join([
+        "Find reference photos of REAL PEOPLE like this game character, so the critic can judge the 3D model "
+        "against real people instead of against itself. This replaces your usual research: do not research an "
+        "object and do not call submit_research; keep the photos with save_reference_image, then call "
+        "submit_references once.", "",
+        f"## The character\n{character.describe(sheet)}" + (f"; the look asked for: {look}" if look else ""),
+        f"- age {sheet.get('age')}, {sheet.get('sex')}, {sheet.get('build')} build, about {sheet.get('height_cm')} cm",
+        f"- wears: {outfit or 'plain clothes'}" + (f"; hair: {hair.replace('_', ' ')}" if hair else ""),
+        f"- style: {sheet.get('style', 'realistic')}", "",
+        "## What to keep (at most four photos, the most useful first)",
+        "1. A real person of about this age, sex and build, standing, seen whole from the front or three-quarter.",
+        "2. A real face of about this age and sex, from the front, close enough to see the eyes, brows and skin.",
+        "3. The outfit or its main garment as really worn (the jacket, coat, dress...), and the hair style.",
+        "For a drawn style (not realistic) one picture may show the general drawing style instead; never a "
+        "named character from a show, game or film.",
+        "Use freely licensed photos: Wikimedia Commons is best (read a category or search page with WebFetch "
+        "and take the direct https://upload.wikimedia.org/... address of each image). Never a photo of a "
+        "private person from social media; public-domain or Creative Commons photos only.", "",
+        "In submit_references say in `photos` what each kept photo shows, in the order kept, and in `notes` "
+        "what the character should take from them (proportions, how the garment hangs, the hairline)."])
+    sink = {}
+    _phase(project, "Looking for photos of real people like the character", step="research")
+    try:
+        res = await runner.run_agent("researcher", prompt, at.character_researcher_tools(sink, project),
+                                     project=project, doing="finding photos of real people like the character",
+                                     step=True)
+    except Exception as exc:
+        db.add_event("warning", project=project, agent="brief",
+                     data={"text": f"the photos of real people could not be looked up ({type(exc).__name__}: {exc})"})
+        return
+    found = sink.get("research") or {}
+    kept = len(sink.get("images") or [])
+    options = dict((db.get_project(project) or {}).get("options") or {})
+    options["character_research"] = {"kept": kept, "photos": found.get("photos") or [], "notes": found.get("notes", "")}
+    db.update_project(project, options=options)
+    if not kept:
+        db.add_event("warning", project=project, agent="brief",
+                     data={"text": "no photo of real people was kept" + _reason(res)
+                                   + "; the critic judges the character without one"})
 
 
 async def _clip_sheet(folder, project, n, count=4):
@@ -1164,9 +1282,16 @@ def _report_character(project, outcome):
     filled = outcome.get("assumed") or []
     score = outcome.get("score")
     wants = [str(c.get("change") or "").strip() for c in outcome.get("changes") or []]
+    faults = [str(f).strip().rstrip(".") for f in outcome.get("tool_faults") or [] if str(f).strip()]
+    rounds = [r for r in outcome.get("rounds") or [] if r.get("score") is not None]
+    best = outcome.get("best")
     text = (f"v{outcome['version']} is ready. {outcome['summary']}"
             + (f" Values I chose: {'; '.join(filled[:8])}." if filled else "")
+            + (" Rounds: " + " → ".join(f"v{r['version']} {r['score']:.0f}" for r in rounds) + "."
+               if len(rounds) > 1 else "")
+            + (f" v{best} scored best, so the next change builds on it." if best else "")
             + (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
+            + (" Could not be made with the current tools: " + "; ".join(faults) + "." if faults else "")
             + (" Its first changes: " + "; ".join(w for w in wants[:3] if w) + ". \"Build next version\" makes them."
                if any(wants) else "")
             + " Or tell me what to change (age, build, clothes, hair, face) for the next version.")
@@ -2288,6 +2413,9 @@ async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
              "Blender's internal linear values or a glTF baseColorFactor: the material recipes take picker colours "
              "and would convert a linear value a second time, which turns it near-black.", ""]
     lines += _family_lines(rnd.spec, "review")
+    person = families.of(rnd.spec) == "person"
+    if person:
+        lines += _person_review_lines()
     proportions = list((rnd.spec.get("research") or {}).get("proportions") or [])
     if proportions:
         lines += ["## The real object's proportions (from the research): check every one",
@@ -2301,20 +2429,20 @@ async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
                   "Never score the model against these numbers and never ask for one of them. Judge what they are "
                   "about by eye against the reference photos (view_reference) and the flat views; with no photo "
                   "of it, say in the summary that it is unverified.", ""]
-    if not at.shell_template(plan=rnd.plan):
+    if not at.shell_template(plan=rnd.plan) and not person:
         lines += [f"A change can also target `{at.PLAN_TARGET}`: use it when the fault is in the plan itself, not in "
                   "one part's shape: a feature of the spec or the research that no part carries (a part must be "
                   "added), parts that should be one piece because the real thing is one surface, or one part that "
                   "should be several. It goes to the architect, who changes the plan before the builders start. Say "
                   "what to add, merge or split, with sizes and where it sits.", ""]
-    if families.views(families.of(rnd.spec)) and not at.shell_template(plan=rnd.plan):
+    if families.views(families.of(rnd.spec)) and not at.shell_template(plan=rnd.plan) and not person:
         lines += ["view_renders also shows a flat views sheet (no perspective): use it to judge proportions and "
                   "to see every side.", ""]
-    ready = asset_parts(rnd.plan)
+    ready = [] if person else asset_parts(rnd.plan)
     if ready:
         lines += [f"These parts are ready-made models placed whole ({', '.join(ready)}): they cannot be reshaped "
                   "or given materials. A change to one can only move, turn or resize it (target `assembly`).", ""]
-    if not at.shell_template(plan=rnd.plan):
+    if not at.shell_template(plan=rnd.plan) and not person:
         lines += ["Before any material change, call inspect_materials: it reads what every material really is. "
                   "Drop a change it shows is already set.", ""]
     lines += _mechanism_lines(rnd, "review")
@@ -2378,7 +2506,10 @@ async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
                          "change that did not land goes back at the top of your new change list.")
     refs = at.reference_tools(rnd.project)
     if refs:
-        lines.append("\nThis model has reference images (the person's, or photos the research kept): compare "
+        lines.append("\nThis character has reference photos of real people like it (the person's own, or ones the "
+                     "research kept): look at them with view_reference and judge the face, body, hair and clothes "
+                     "against them, not against the body model's average." if person else
+                     "\nThis model has reference images (the person's, or photos the research kept): compare "
                      "with them too (view_reference).")
     waits = list(CRITIC_RETRY_S)
     reminded = False
@@ -2405,6 +2536,24 @@ async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
         reminded = True  # it answered but did not submit: once more, with a reminder
         lines.append("\nYou must look with view_renders and then call submit_review.")
     return not_reviewed(error)
+
+
+def _person_review_lines():
+    """What the critic is told about a person (the character path), in place of the lines about
+    parts, plans, ready-made pieces and materials, which a character sheet does not have."""
+    return ["## This is a person: a rigged game character built from a character sheet",
+            "view_renders shows, after the turntable, the character's own pictures: the face close up from the "
+            "front, the body standing at ease with the arms down (front and three-quarter) and each hand close up; "
+            "and last the clip strips, four frames of every animation clip. Score `face` on the face close-up, "
+            "`hair_clothes` on the turntable and the pose, and `rig` on the clip strips: how the skin and clothes "
+            "follow the skeleton and whether the character stands and moves like a person.",
+            "Judge it against real people of the sheet's age, sex and build, never against an earlier version or "
+            "the average body model.",
+            f"Each change targets one of {', '.join(at.PERSON_TARGETS)} and says in plain words what to change on the "
+            "character sheet (\"ten years older\", \"a red coat instead of the cardigan\", \"spikier hair\"). "
+            "Something the sheet cannot change, because the tools make it wrong whatever the sheet says (\"the boots "
+            "garment makes low shoes\", \"the hands' fingers are splayed\"), is not a change: put it in "
+            "`tool_faults`, one plain sentence each. The person is told those could not be made.", ""]
 
 
 CRITIC_RETRY_S = (30, 120)  # waits before asking the critic again after a run that stopped without an answer

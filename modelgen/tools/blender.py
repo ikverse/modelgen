@@ -111,6 +111,8 @@ try:
                 paths = rig.render_wireframe(step["dir"])
             elif which == "closeups":
                 paths = rig.render_closeups(step["dir"], step.get("count", 3))
+            elif which == "character_views":
+                paths = rig.render_character_views(step["dir"])
             elif which == "frames":
                 paths = rig.render_frames(step["dir"], step.get("count", 6))
             elif which == "context":

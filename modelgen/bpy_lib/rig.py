@@ -562,6 +562,131 @@ def render_closeups(out_dir, count=3):
     return paths
 
 
+# --- a character's own pictures: the face, a relaxed pose, the hands ----------------------------
+
+RELAXED_ARM_DEG = 14     # the upper arms this far out from hanging straight down, clear of the hips
+RELAXED_ELBOW_DEG = 12   # the forearms this much further forward, a loose bend at the elbow
+CHARACTER_SHOTS = ("face", "relaxed_front", "relaxed_three_quarter", "hand_left", "hand_right")
+
+
+def _point_bone(arm, pb, target):
+    """Turn a pose bone so it points along `target` (a world direction), from wherever it points now."""
+    to_arm = arm.matrix_world.to_3x3().inverted()
+    want = (to_arm @ Vector(target)).normalized()
+    now = (pb.tail - pb.head).normalized()
+    turn = now.rotation_difference(want).to_matrix()
+    frame3 = pb.matrix.to_3x3().normalized()
+    basis = (pb.matrix_basis.to_3x3().normalized() @ (frame3.inverted() @ turn @ frame3)).to_quaternion()
+    if pb.rotation_mode == "QUATERNION":
+        pb.rotation_quaternion = basis
+    elif pb.rotation_mode == "AXIS_ANGLE":
+        axis, angle = basis.to_axis_angle()
+        pb.rotation_axis_angle = (angle, *axis)
+    else:
+        pb.rotation_euler = basis.to_euler(pb.rotation_mode)
+    bpy.context.view_layer.update()
+
+
+def _rest_pose(arm):
+    for pb in arm.pose.bones:
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.rotation_euler = (0, 0, 0)
+        pb.rotation_axis_angle = (0, 0, 1, 0)
+        pb.location = (0, 0, 0)
+        pb.scale = (1, 1, 1)
+    bpy.context.view_layer.update()
+
+
+def relaxed_pose(arm):
+    """Stand the character at ease: the arms hang down a little out from the hips (not the build's
+    A-pose), the elbows loosely bent forward. Worked out from where each bone points, so it holds for
+    any body; a missing bone is skipped."""
+    out, fwd = math.radians(RELAXED_ARM_DEG), math.radians(RELAXED_ARM_DEG - 4)
+    for side, sign in (("l", 1), ("r", -1)):  # the character faces -Y: its left is +X
+        upper = arm.pose.bones.get(f"upperarm_{side}")
+        if upper is not None:
+            _point_bone(arm, upper, (sign * math.sin(out), 0.0, -math.cos(out)))
+        lower = arm.pose.bones.get(f"lowerarm_{side}")
+        if lower is not None:
+            bend = math.radians(RELAXED_ELBOW_DEG)
+            _point_bone(arm, lower, Vector((sign * math.sin(fwd), -math.sin(bend), -math.cos(fwd))).normalized())
+
+
+def _bone_points(arm, names):
+    pts = []
+    for name in names:
+        pb = arm.pose.bones.get(name)
+        if pb is not None:
+            pts += [arm.matrix_world @ pb.head, arm.matrix_world @ pb.tail]
+    return pts
+
+
+def _hand_frame(arm, side):
+    """(centre, radius) round one hand and its fingers as posed now."""
+    hand = arm.pose.bones.get(f"hand_{side}")
+    if hand is None:
+        return None
+    names = [hand.name] + [c.name for c in hand.children_recursive]
+    pts = _bone_points(arm, names)
+    center = sum(pts, Vector()) / len(pts)
+    radius = max((p - center).length for p in pts) + 0.03
+    return center, max(radius, 0.08)
+
+
+def _face_frame(arm, objs):
+    """(centre, radius) round the face: from the head bone's root (the jaw line) to the top of the
+    body's skull, centred on the head bone."""
+    head = arm.pose.bones.get("head")
+    body = next((o for o in objs if (o.get(helpers.PART_KEY) or o.name).split(".")[0] == "body"), None)
+    if head is None or body is None:
+        return None
+    root = arm.matrix_world @ head.head
+    top = helpers.bounds([body])[1].z
+    chin = root.z - 0.75 * (top - root.z)  # the head bone starts at the ears: the chin is well below it
+    center = Vector((root.x, root.y, (chin + top) / 2))
+    return center, max((top - chin) / 2, 0.05)
+
+
+def render_character_views(out_dir):
+    """A character's own pictures for the critic: the face close up from the front, the whole body
+    standing at ease (front and three-quarter), and each hand close up in that pose. Returns the
+    paths in CHARACTER_SHOTS order (a shot that cannot be framed is left out). The skeleton is put
+    back as it was."""
+    objs = model_objects()
+    arms = _skeletons(objs)
+    if not arms:
+        return []
+    arm = arms[0]
+    stage()
+    cam = camera()
+    cam.data.type = "PERSP"
+    action = arm.animation_data.action if arm.animation_data else None
+    if arm.animation_data:
+        arm.animation_data.action = None
+    paths = []
+    try:
+        _rest_pose(arm)
+        face = _face_frame(arm, objs)
+        if face:
+            aim(cam, face[0], face[1], 0, 3, margin=1.15)
+            paths.append(_render(os.path.join(out_dir, "character_face.png")))
+        relaxed_pose(arm)
+        _, _, lo, hi = frame(objs)
+        for name, az in (("relaxed_front", 0), ("relaxed_three_quarter", -35)):
+            aim_box(cam, lo, hi, az, 8)
+            paths.append(_render(os.path.join(out_dir, f"character_{name}.png")))
+        for side, az in (("left", 45), ("right", -45)):  # from in front and outside each hand
+            hand = _hand_frame(arm, side[0])
+            if hand:
+                aim(cam, hand[0], hand[1], az, 10, margin=1.2)
+                paths.append(_render(os.path.join(out_dir, f"character_hand_{side}.png")))
+    finally:
+        _rest_pose(arm)
+        if arm.animation_data:
+            arm.animation_data.action = action
+    return paths
+
+
 def render_in_context(out_dir, part, views=("three_quarter", "back_three_quarter")):
     """One part where it sits in the whole model, for its builder: two close-ups framed on the part
     with its neighbours around it (real materials), then the whole model from each view with the

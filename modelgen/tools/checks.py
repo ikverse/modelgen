@@ -240,7 +240,9 @@ MIN_BONES = 50  # the game skeleton has 53: spine, neck, head, arms, legs, all f
 def character_checks(made, rig, sheet, floor_tolerance=None):
     """The checks a character built by the character path is held to in place of the critic: the
     height the sheet asks for, standing on the floor, a full game skeleton, every vertex skinned
-    with at most four bones, and the skin following the bones in test poses."""
+    with at most four bones, the skin following the bones in test poses, clothes covering the skin,
+    hair covering the top of the scalp, feet that stay planted in the loops, and an idle stance with
+    the feet under the hips (each from bpy_lib.character_body.rig_report)."""
     tol = floor_tolerance if floor_tolerance is not None else float(config.get("model", "floor_tolerance_m", 0.002))
     made, rig = made or {}, rig or {}
     gates = {}
@@ -273,12 +275,49 @@ def character_checks(made, rig, sheet, floor_tolerance=None):
             f"at most {worst * 100:.1f}% of the skin under the clothes shows through, at rest and in the test poses"
             if not bad else "skin shows through the clothes in: " +
             ", ".join(f"{k} ({v * 100:.0f}%)" for k, v in bad.items()))}
-    out = {"passed": all(g["pass"] for g in gates.values()), "gates": gates, "warnings": []}
+    warnings = []
+    style = str(((sheet or {}).get("hair") or {}).get("style") or "")
+    scalp = rig.get("scalp") or {}
+    if style not in CROPPED_STYLES and scalp.get("share") is not None:
+        share = float(scalp["share"])
+        gates["hair_covers"] = {"pass": share >= MIN_SCALP, "detail": (
+            f"the hair covers {share * 100:.0f}% of the top of the scalp" if share >= MIN_SCALP else
+            f"the hair covers only {share * 100:.0f}% of the top of the scalp: bare skin shows where hair should "
+            f"grow (at least {MIN_SCALP * 100:.0f}%)")}
+    feet = rig.get("feet") or {}
+    if feet:
+        seams = {k: v["seam_m"] for k, v in feet.items() if float(v.get("seam_m") or 0) > MAX_SEAM_M}
+        slides = {k: v["slide_m"] for k, v in feet.items()
+                  if not v.get("free") and float(v.get("slide_m") or 0) > MAX_SLIDE_M}
+        free = {k: v["slide_m"] for k, v in feet.items() if v.get("free") and float(v.get("slide_m") or 0) > MAX_SLIDE_M}
+        bad = [f"{k.replace('_', ' ')} jumps {v * 100:.1f} cm where the loop starts again" for k, v in seams.items()]
+        bad += [f"a planted foot slides {v * 100:.1f} cm in {k.replace('_', ' ')}" for k, v in slides.items()]
+        gates["feet_planted"] = {"pass": not bad, "detail": "; ".join(bad) if bad else (
+            f"in {len(feet)} looping clips the feet stay planted and the loops join without a jump")}
+        warnings += [f"the feet slide {v * 100:.0f} cm in {k.replace('_', ' ')} (by design in a dance)"
+                     for k, v in free.items()]
+    stance = rig.get("stance") or {}
+    if stance.get("spread") is not None and stance.get("from") not in (None, "rest"):  # the idle clip's stance only
+        spread, off = float(stance["spread"]), float(stance.get("pelvis_off_m") or 0)
+        wide = not STANCE_SPREAD[0] <= spread <= STANCE_SPREAD[1]
+        where = "standing still" if stance.get("from") == "rest" else str(stance.get("from") or "").replace("_", " ")
+        gates["stance"] = {"pass": not wide and off <= MAX_PELVIS_OFF_M, "detail": (
+            f"in {where} the ankles are {spread:.1f} times as far apart as the hips "
+            f"({'feet under the hips' if not wide else 'too wide' if spread > STANCE_SPREAD[1] else 'too narrow'}), "
+            f"the pelvis {off * 100:.0f} cm from the point between the feet"
+            + ("" if off <= MAX_PELVIS_OFF_M else f" (more than {MAX_PELVIS_OFF_M * 100:.0f} cm: leaning off its feet)"))}
+    out = {"passed": all(g["pass"] for g in gates.values()), "gates": gates, "warnings": warnings}
     out["triangles"] = sum(int(p.get("faces") or 0) * 2 for p in (made.get("parts") or {}).values())
     return out
 
 
 MAX_POKE = 0.05  # share of the skin next to clothes that may show through them in a pose
+CROPPED_STYLES = ("bald", "buzz")  # no hair to cover the scalp: the scalp itself (tinted) is the hair
+MIN_SCALP = 0.80        # share of the top of the scalp the hair must cover (full short hair measures 84-90%)
+MAX_SEAM_M = 0.02       # how far a foot may jump where a loop starts again, beyond an ordinary step
+MAX_SLIDE_M = 0.03      # how far a planted foot may slide in one stretch on the ground
+STANCE_SPREAD = (0.6, 1.8)  # the ankles' spread over the hips' (hip joint to hip joint) standing at ease
+MAX_PELVIS_OFF_M = 0.08     # the pelvis this far at most from the point between the feet
 
 
 def part_report(measure, expected=None, tol=None):

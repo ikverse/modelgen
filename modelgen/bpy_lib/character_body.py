@@ -1083,7 +1083,144 @@ def rig_report(test_poses=None):
             out.setdefault("poke", {})[label] = poke_through(bodies)
     out.setdefault("poke", {})["rest"] = (_pose(rig, {}), poke_through(bodies))[1]
     _pose(rig, {})
+    out["scalp"] = scalp_cover(bodies)
+    out["feet"], out["stance"] = foot_report(rig)
+    _pose(rig, {})
     return out
+
+
+HAIR_PIECES = ("hair", "hair_strands", "hair_spikes", "ponytail", "bun")
+SCALP_KEY = "mg_scalp"  # how much each body vertex takes the hair's colour (character_parts.tint_scalp)
+
+
+def scalp_cover(objs, reach=0.03):
+    """How much of the top of the scalp the hair covers, in the rest pose: of the body's hair-bearing
+    vertices that face upwards (the crown, where a bald patch shows from every angle), the share with
+    hair within `reach` metres straight out of the skin. Cropped sides are left out: there the tinted
+    scalp is the hair."""
+    from mathutils.bvhtree import BVHTree
+    body = next((o for o in objs if o.name.split(".")[0] == "body"), None)
+    hairs = [o for o in objs if o.name.split(".")[0] in HAIR_PIECES]
+    attr = body.data.attributes.get(SCALP_KEY) if body is not None else None
+    if attr is None or not hairs:
+        return {"checked": 0, "covered": 0, "share": None, "hair": bool(hairs)}
+    values = np.empty(len(attr.data), dtype=np.float32)
+    attr.data.foreach_get("value", values)
+    if not values.size or values.max() <= 0:
+        return {"checked": 0, "covered": 0, "share": None, "hair": True}
+    grows = values > 0.5 * values.max()
+    dg = bpy.context.evaluated_depsgraph_get()
+    trees = [BVHTree.FromObject(o, dg) for o in hairs]
+    ev = body.evaluated_get(dg)
+    me = ev.to_mesh()
+    checked = covered = 0
+    for v in me.vertices:
+        if v.index >= len(grows) or not grows[v.index] or v.normal.z < 0.3:
+            continue
+        checked += 1
+        p, n = v.co, v.normal
+        covered += any(t.ray_cast(p + n * 0.0005, n, reach)[0] is not None for t in trees)
+    ev.to_mesh_clear()
+    return {"checked": checked, "covered": covered, "share": round(covered / checked, 4) if checked else None,
+            "hair": True}
+
+
+MOVING_CLIPS = ("walk", "jog", "run", "sprint", "strafe")  # in place: the planted foot runs back along Y by design
+FREE_CLIPS = ("dance",)  # feet that pivot and shuffle on the floor by design: their slide is shown, not held to
+PLANTED_M = 0.02  # a foot within this of its lowest point in the clip is on the ground
+
+
+def _foot_points(rig, names):
+    mw = rig.matrix_world
+    return {n: mw @ rig.pose.bones[n].head for n in names if rig.pose.bones.get(n)}
+
+
+def foot_report(rig, samples=40):
+    """How the feet behave in the clips. feet: for each looping clip, how far each foot jumps between
+    the loop's last frame and its first, beyond an ordinary frame's step (seam_m), and the worst slide of a planted foot during one
+    stretch on the ground (slide_m): sideways only in a clip that walks or runs in place, every way
+    in the others. stance: in the idle clip (else the rest pose), the ankles' spread against the
+    hips' spread and how far the pelvis stands from the point between the feet."""
+    feet, stance = {}, {}
+    if rig.animation_data is None:
+        rig.animation_data_create()
+    before = rig.animation_data.action
+    scene = bpy.context.scene
+    names = ("ball_l", "ball_r", "foot_l", "foot_r", "thigh_l", "thigh_r", "pelvis")
+    actions = sorted((a for a in bpy.data.actions if a.use_fake_user or a == before), key=lambda a: a.name)
+    idle = next((a for a in actions if a.name.lower() == "idle_loop"), None) or next(
+        (a for a in actions if a.name.lower().startswith("idle")), None)
+    try:
+        for act in actions:
+            looping = "loop" in act.name.lower()
+            if not looping and act is not idle:
+                continue
+            rig.animation_data.action = act
+            a, b = (int(round(v)) for v in act.frame_range)
+            step = max(1, (b - a) // samples)
+            frames = list(range(a, b + 1, step)) + ([b] if (b - a) % step else [])
+            track = []
+            for f in frames:
+                scene.frame_set(f)
+                track.append(_foot_points(rig, names))
+            if act is idle:
+                stance = _stance(track) | {"from": act.name}
+            if not looping or len(track) < 2:
+                continue
+            moving = any(w in act.name.lower() for w in MOVING_CLIPS)
+            clip = {"seam_m": 0.0, "slide_m": 0.0, "moving": moving,
+                    "free": any(w in act.name.lower() for w in FREE_CLIPS)}
+            ends = []
+            for f in (a, a + 1, b - 1, b):  # the seam, beside one ordinary frame's step at each end
+                scene.frame_set(f)
+                ends.append(_foot_points(rig, ("ball_l", "ball_r")))
+            for foot in ("ball_l", "ball_r"):
+                if all(foot in e for e in ends):
+                    p0, p1, q1, q0 = (e[foot] for e in ends)
+                    # a loop whose last frame is not a copy of its first steps once across the seam: only
+                    # what is more than an ordinary step is a jump
+                    jump = (q0 - p0).length - max((p1 - p0).length, (q0 - q1).length)
+                    clip["seam_m"] = max(clip["seam_m"], round(max(0.0, jump), 4))
+            for foot in ("ball_l", "ball_r"):
+                pts = [t[foot] for t in track if foot in t]
+                if len(pts) < 2:
+                    continue
+                low = min(p.z for p in pts)
+                run = []
+                for p in pts + [None]:  # stretches on the ground; None closes the last one
+                    if p is not None and p.z <= low + PLANTED_M:
+                        run.append(p)
+                        continue
+                    if len(run) > 1:
+                        xs, ys = [q.x for q in run], [q.y for q in run]
+                        slide = (max(xs) - min(xs)) if moving else math.hypot(max(xs) - min(xs), max(ys) - min(ys))
+                        clip["slide_m"] = max(clip["slide_m"], round(slide, 4))
+                    run = []
+            feet[act.name] = clip
+    finally:
+        rig.animation_data.action = before
+        scene.frame_set(scene.frame_start)
+    if not stance:
+        _pose(rig, {})
+        stance = _stance([_foot_points(rig, names)]) | {"from": "rest"}
+    return feet, stance
+
+
+def _stance(track):
+    """The ankles' spread over the hips' spread (mean) and the pelvis's furthest distance, on the
+    floor plan, from the point between the ankles, over the sampled frames."""
+    spreads, offsets = [], []
+    for t in track:
+        if not all(k in t for k in ("foot_l", "foot_r", "thigh_l", "thigh_r", "pelvis")):
+            continue
+        hips = abs(t["thigh_l"].x - t["thigh_r"].x)
+        if hips > 1e-4:
+            spreads.append(abs(t["foot_l"].x - t["foot_r"].x) / hips)
+        mid = (t["foot_l"] + t["foot_r"]) / 2
+        offsets.append(math.hypot(t["pelvis"].x - mid.x, t["pelvis"].y - mid.y))
+    if not spreads:
+        return {}
+    return {"spread": round(sum(spreads) / len(spreads), 3), "pelvis_off_m": round(max(offsets), 4)}
 
 
 POKE_POSES = ("arms_up", "knee_up", "twist")

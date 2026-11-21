@@ -41,7 +41,7 @@ VIEWS_SIZE = 1024
 VIEWS_TIMEOUT_S = 1800
 MAX_REFERENCES = 4
 DEFAULTS = {"outputs": ["game", "full"], "style": "realistic", "camera": "persp", "reuse": True,
-            "max_versions": 2, "min_score": 70, "angle": "front", "cut": "auto"}
+            "max_versions": 2, "min_score": 70, "angle": "front", "cut": "auto", "review": False}
 
 BASE_URL = None  # set by the server once it knows its port; file links are absolute so any program can fetch them
 _wake = None
@@ -193,6 +193,14 @@ def clean_request(payload):
         req["mechanism"], req["assumed"] = sheet, assumed
     if person:
         req["character"], req["assumed"] = person, person_assumed
+        # a character is not reviewed for a program unless it asks: a score and the critic's words only,
+        # never another version, so the same sheet still makes the same character
+        review = payload.get("review", DEFAULTS["review"])
+        if not isinstance(review, bool):
+            raise JobError("review must be true or false")
+        req["review"] = review
+    elif payload.get("review") not in (None, False):
+        raise JobError("review is for a character job (give character); every other model is reviewed anyway")
     if matched:
         req["design_match"] = matched
     return client, key, req
@@ -249,7 +257,7 @@ def _reference(ref):
 
 def _same(a, b):
     keys = ("object", "notes", "size", "outputs", "style", "camera", "reuse", "max_versions", "min_score",
-            "budget_usd", "references", "angle", "colours", "mechanism", "cut", "character")
+            "budget_usd", "references", "angle", "colours", "mechanism", "cut", "character", "review")
     return all(a.get(k) == b.get(k) for k in keys)
 
 
@@ -345,6 +353,17 @@ def _character_record(project, number):
         return {}
 
 
+def _character_review(project, number):
+    """The critic's review of a character version for a job that asked for one: {score, summary,
+    tool_faults}, or None when it could not be reviewed."""
+    v = db.get_version(project, number) or {}
+    review = v.get("review") or {}
+    if review.get("score") is None:
+        return None
+    return {"score": review["score"], "summary": review.get("summary") or "",
+            "tool_faults": list(review.get("tool_faults") or [])}
+
+
 def characters_catalogue():
     """GET /v1/characters: what a character sheet takes, with units, ranges and defaults."""
     return {"fields": character.catalogue(), "skeleton": "53-bone game skeleton (pelvis, spine_01..03, neck_01, head, "
@@ -388,6 +407,8 @@ def public(job):
         person = _character_record(project, job["version"])
         if person:
             out["character"] = {"key": person.get("key"), "sheet": person.get("sheet")}
+            if job["request"].get("review"):
+                out["character"]["review"] = _character_review(project, job["version"])
     if job["request"].get("design_match"):
         out["design"] = job["request"]["design_match"]
     return out
@@ -652,6 +673,8 @@ def _new_project(job):
         options["mechanism"], options["assumed"] = req["mechanism"], req.get("assumed") or []
     if req.get("character"):
         options["character"], options["assumed"] = req["character"], req.get("assumed") or []
+        if req.get("review"):
+            options["review"] = True
     proj = db.create_project(req["object"][:80], text, options=options)
     db.add_event("project_created", project=proj["name"], data={"title": proj["title"], "client": job["client"]})
     db.update_job(job["id"], project=proj["name"])

@@ -566,10 +566,290 @@ def test_a_character_job_builds_with_no_agent(api, monkeypatch):
     assert out["main"]["game"].endswith("_game.glb")
 
 
+# --- judging: the pictures, the critic's prompt, tool faults, rounds, research, the API's review --------
+
+def test_the_new_gates_measure_the_scalp_the_feet_and_the_stance():
+    sheet = ch.clean({**GUY, "hair": {"style": "short", "colour": "#222222"}})[0]
+    made = {"height": sheet["height_cm"] / 100, "ground": 0.0, "parts": {"body": {"faces": 100}}}
+    good = _rig(scalp={"checked": 100, "covered": 95, "share": 0.95},
+                feet={"idle_loop": {"seam_m": 0.0, "slide_m": 0.004}, "walk_loop": {"seam_m": 0.0, "slide_m": 0.01},
+                      "dance_loop": {"seam_m": 0.0, "slide_m": 0.09, "free": True}},
+                stance={"spread": 1.3, "pelvis_off_m": 0.02, "from": "idle_loop"})
+    ok = checks.character_checks(made, good, sheet)
+    assert ok["passed"], ok["gates"]
+    assert {"hair_covers", "feet_planted", "stance"} <= set(ok["gates"])
+    assert any("dance" in w for w in ok["warnings"])  # a dance's slide is shown, not held to
+    bald_patch = checks.character_checks(made, {**good, "scalp": {"share": 0.55}}, sheet)
+    assert not bald_patch["gates"]["hair_covers"]["pass"] and "55%" in bald_patch["gates"]["hair_covers"]["detail"]
+    buzz = ch.clean({**GUY, "hair": {"style": "buzz", "colour": "#222222"}})[0]
+    assert "hair_covers" not in checks.character_checks(made, {**good, "scalp": {"share": 0.1}}, buzz)["gates"]
+    sliding = checks.character_checks(made, {**good, "feet": {"jog_fwd_loop": {"seam_m": 0.05, "slide_m": 0.0},
+                                                              "idle_loop": {"seam_m": 0.0, "slide_m": 0.06}}}, sheet)
+    detail = sliding["gates"]["feet_planted"]["detail"]
+    assert not sliding["gates"]["feet_planted"]["pass"] and "jog fwd loop jumps 5.0 cm" in detail and "idle loop" in detail
+    wide = checks.character_checks(made, {**good, "stance": {"spread": 2.56, "pelvis_off_m": 0.03, "from": "idle_loop"}},
+                                   sheet)
+    assert not wide["gates"]["stance"]["pass"] and "too wide" in wide["gates"]["stance"]["detail"]
+    leaning = checks.character_checks(made, {**good, "stance": {"spread": 1.2, "pelvis_off_m": 0.15,
+                                                                "from": "idle_loop"}}, sheet)
+    assert not leaning["gates"]["stance"]["pass"]
+    rest = checks.character_checks(made, {**good, "stance": {"spread": 2.5, "pelvis_off_m": 0.0, "from": "rest"}}, sheet)
+    assert "stance" not in rest["gates"]  # no idle clip: the build's A-pose is not a stance
+    assert set(checks.character_checks(made, _rig(), sheet)["gates"]).isdisjoint({"hair_covers", "feet_planted",
+                                                                                  "stance"})  # not measured: no gate
+
+
+def test_every_gate_the_checks_make_is_in_the_rubric():
+    import yaml
+    rubric = yaml.safe_load(at.CHARACTER_RUBRIC_FILE.read_text(encoding="utf-8"))
+    assert {"hair_covers", "feet_planted", "stance"} <= {g["id"] for g in rubric["gates"]}
+
+
+def test_a_character_gets_its_face_pose_and_hands_rendered_and_the_critic_sees_them(tmp_path):
+    from modelgen.tools import render
+    plain = render.final_steps(tmp_path)
+    assert not any(s["set"] == "character_views" for s in plain)
+    own = [s for s in render.final_steps(tmp_path, character=True) if s["set"] == "character_views"]
+    assert len(own) == 1 and own[0]["key"] == "character"
+    renders = tmp_path / "renders"
+    renders.mkdir()
+    for name in ("turntable", "character", "clips"):
+        (renders / f"sheet_{name}.jpg").write_bytes(b"jpg")
+    assert {"turntable", "character", "clips"} <= set(pipeline._saved_sheets(renders))
+    assert at.SHEET_ORDER.index("character") == 1 and at.SHEET_ORDER[-1] == "clips"
+
+
+def _person_round(name="guy"):
+    proj = db.create_project(name, "a cool guy")
+    folder = pipeline.version_dir(proj["name"], 1)
+    folder.mkdir(parents=True)
+    sheet = ch.clean(GUY)[0]
+    spec = {"object": "a 26-year-old man", "category": "character", "family": "person", "use": "game",
+            "character": sheet, "motion": {"clips": ["idle_loop"]}}
+    plan = {"kind": "character", "parts": [{"name": "body"}, {"name": "eyes"}], "character": sheet}
+    return pipeline.Round(project=proj["name"], number=1, dir=folder, files=pipeline.ProjectFiles(folder),
+                          spec=spec, plan=plan)
+
+
+def test_a_person_is_reviewed_without_the_lines_about_parts_plans_and_materials(monkeypatch):
+    rnd = _person_round()
+    seen = {}
+
+    async def agent(name, prompt, tools, **kw):
+        seen.update(prompt=prompt, tools={t.name: t for t in tools})
+        submit = seen["tools"]["submit_review"]
+        scores = {c: 6 for c in ("who", "face", "hair_clothes", "rig", "style", "game")}
+        wrong = submit.fn({"scores": scores, "summary": "s", "changes": [
+            {"target": "assembly", "change": "x", "short": "x", "criterion": "face"}]})
+        seen["wrong"] = wrong
+        submit.fn({"scores": scores, "summary": "a plain man", "tool_faults": ["the boots garment makes low shoes"],
+                   "changes": [{"target": "hair", "change": "spikier hair", "short": "spikier hair",
+                                "criterion": "face"}]})
+        return None
+
+    monkeypatch.setattr(runner, "run_agent", agent)
+    outcome = {"checks": {"passed": True, "gates": {}}, "sheets": {"turntable": "t.jpg"}}
+    review = asyncio.run(pipeline._critic(rnd, outcome, None))
+    prompt = seen["prompt"]
+    for gone in ("inspect_materials", "A change can also target `plan`", "ready-made", "This is a car", "flat views"):
+        assert gone not in prompt, gone
+    assert "This is a person" in prompt and "tool_faults" in prompt and "face close up" in prompt
+    assert "inspect_materials" not in seen["tools"] and not seen["wrong"]["ok"] and "assembly" in seen["wrong"]["error"]
+    assert review["tool_faults"] == ["the boots garment makes low shoes"] and review["changes"][0]["target"] == "hair"
+
+
+def test_an_object_still_gets_the_materials_reader():
+    rnd = _person_round("lamp")
+    rnd.spec = {"object": "lamp", "family": "furniture"}
+    rnd.plan = {"parts": [{"name": "base"}]}
+    names = [t.name for t in at.critic_tools(rnd, {})]
+    assert "inspect_materials" in names
+
+
+def test_the_tools_faults_are_told_to_the_person_as_could_not_be_made(monkeypatch):
+    proj = db.create_project("guy", "a cool guy")
+    monkeypatch.setattr("modelgen.director.version_card", lambda *a, **k: None)
+    pipeline._report_character(proj["name"], {
+        "version": 3, "summary": "A man.", "score": 72.0, "review": "Better.", "changes": [], "assumed": [],
+        "tool_faults": ["the boots garment makes low shoes."], "best": 2,
+        "rounds": [{"version": 1, "score": 60}, {"version": 2, "score": 74}, {"version": 3, "score": 72}]})
+    text = db.messages()[-1]["text"]
+    assert "Could not be made with the current tools: the boots garment makes low shoes." in text
+    assert "v1 60 → v2 74 → v3 72" in text and "v2 scored best" in text
+
+
+class _Made:
+    def __init__(self, sheet):
+        self.ok = True
+        self.outputs = {"character": {"height": sheet["height_cm"] / 100, "ground": 0.0, "bones": 53, "clips": [],
+                                      "parts": {"body": {"faces": 100}}},
+                        "rig_report": _rig()}
+
+    def summary(self):
+        return {}
+
+
+def _stand_in_builds(monkeypatch, scores, client=None, review=False):
+    """_run_character with Blender, the renders and the critic replaced: each review scores the next
+    of `scores`; the designer makes each version a year older."""
+    options = {"api": {"client": client}} if client else {}
+    if review:
+        options["review"] = True
+    proj = db.create_project("guy", "a cool guy", options=options)
+    seen = {"reviews": 0, "designs": 0, "research": 0}
+
+    async def run_job(steps, open_blend=None, **kw):
+        return _Made(seen["sheet"])
+
+    async def render(project, number, blend, out_dir, **options):
+        seen["character_pictures"] = options.get("character")
+        return _Made(seen["sheet"]), {}, {"turntable": "t.jpg"}
+
+    async def review_again(project, number):
+        score = scores[seen["reviews"]]
+        seen["reviews"] += 1
+        passed = score >= 80
+        db.update_version(project, number, score=score, passed=int(passed),
+                          review={"score": score, "summary": "ok", "changes": [{"change": "a year older"}]})
+        return {"ok": True, "version": number, "score": score, "passed": passed, "summary": "ok",
+                "changes": [{"change": "a year older"}], "tool_faults": []}
+
+    async def designer(project, text, before=None):
+        seen["designs"] += 1
+        return {"sheet": ch.clean({**before, "age": before["age"] + 1})[0], "assumed": [], "notes": ""}
+
+    async def research(project, sheet):
+        seen["research"] += 1
+
+    real_build = pipeline._run_character
+
+    async def build(project, sheet, assumed, notes="", rounds=None):
+        seen["sheet"] = sheet
+        return await real_build(project, sheet, assumed, notes, rounds)
+
+    async def nothing(*a, **k):
+        return None
+
+    monkeypatch.setattr(ch, "build_step", lambda sheet: {"kind": "character"})
+    monkeypatch.setattr(blender, "run_job_async", run_job)
+    monkeypatch.setattr(pipeline, "_render", render)
+    monkeypatch.setattr(pipeline, "_game_export", nothing)
+    monkeypatch.setattr(pipeline, "_clip_sheet", nothing)
+    monkeypatch.setattr(pipeline, "_review_again", review_again)
+    monkeypatch.setattr(pipeline, "_designer", designer)
+    monkeypatch.setattr(pipeline, "_character_research", research)
+    monkeypatch.setattr(pipeline, "_run_character", build)
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda section, key, default=None:
+                        True if (section, key) == ("characters", "review") else
+                        3 if (section, key) == ("characters", "max_rounds") else real(section, key, default))
+    out = asyncio.run(pipeline._run_character(proj["name"], ch.clean(GUY)[0], []))
+    return proj["name"], out, seen
+
+
+def test_a_character_improves_over_rounds_until_the_limit(monkeypatch):
+    project, out, seen = _stand_in_builds(monkeypatch, [60, 66, 71])
+    assert [r["version"] for r in out["rounds"]] == [1, 2, 3] and out["version"] == 3 and seen["designs"] == 2
+    assert seen["character_pictures"] is True and seen["research"] >= 1  # (once per project: its own test)
+    assert db.get_project(project)["base_version"] == 3 and "best" not in out
+
+
+def test_the_rounds_stop_when_one_passes(monkeypatch):
+    _, out, seen = _stand_in_builds(monkeypatch, [70, 85, 90])
+    assert out["version"] == 2 and out["passed"] and seen["designs"] == 1
+
+
+def test_the_rounds_stop_when_one_is_no_better_and_the_best_is_kept(monkeypatch):
+    project, out, seen = _stand_in_builds(monkeypatch, [64, 61, 99])
+    assert out["version"] == 2 and seen["designs"] == 1 and out["best"] == 1
+    assert db.get_project(project)["base_version"] == 1
+
+
+def test_a_character_for_a_program_gets_no_rounds_and_a_review_only_when_asked(monkeypatch):
+    _, out, seen = _stand_in_builds(monkeypatch, [50, 60], client="village")
+    assert out["version"] == 1 and seen["reviews"] == 0 and seen["designs"] == 0 and seen["research"] == 0
+    _, out, seen = _stand_in_builds(monkeypatch, [50, 60], client="village", review=True)
+    assert out["version"] == 1 and out["score"] == 50 and seen["designs"] == 0 and seen["research"] == 0
+
+
+def test_a_character_job_may_ask_for_a_review(api, monkeypatch):
+    assert jobs.clean_request({"client": "village", "character": GUY})[2]["review"] is False
+    req = jobs.clean_request({"client": "village", "character": GUY, "review": True})[2]
+    assert req["review"] is True
+    with pytest.raises(jobs.JobError):
+        jobs.clean_request({"client": "village", "character": GUY, "review": "yes"})
+    with pytest.raises(jobs.JobError):
+        jobs.clean_request({"client": "village", "object": "fire hydrant", "review": True})
+    posted = api.post("/v1/jobs", json={"client": "village", "character": GUY, "review": True}).json()
+    job = db.get_job(posted["id"])
+    project = jobs._new_project(job)
+    assert db.get_project(project)["options"]["review"] is True
+    folder = pipeline.version_dir(project, 1)
+    folder.mkdir(parents=True)
+    (folder / "character.json").write_text(json.dumps({"sheet": ch.clean(GUY)[0], "key": "k"}), encoding="utf-8")
+    db.add_version(project, 1)
+    db.update_version(project, 1, status="done", score=64, review={"score": 64, "summary": "plain",
+                                                                   "tool_faults": ["low boots"]})
+    db.update_job(job["id"], status="done", project=project, version=1)
+    out = jobs.public(db.get_job(job["id"]))
+    assert out["character"]["review"] == {"score": 64, "summary": "plain", "tool_faults": ["low boots"]}
+
+
+def test_the_designer_tailor_and_hair_artist_can_see_the_reference_photos(tmp_path, monkeypatch):
+    sheet = ch.clean(GUY)[0]
+    photo = tmp_path / "ref.png"
+    photo.write_bytes(b"png")
+    monkeypatch.setattr(at, "reference_paths", lambda project: [photo] if project else [])
+    for tools in (at.character_designer_tools({}, "guy"), at.character_tailor_tools({}, sheet, "guy"),
+                  at.character_hair_tools({}, sheet, "guy")):
+        viewer = next(t for t in tools if t.name == "view_reference")
+        assert viewer.fn({})["_images"] == [str(photo)]
+    assert all(t.name != "view_reference" for t in at.character_designer_tools({}))
+
+
+def test_the_character_research_keeps_photos_and_runs_once(monkeypatch):
+    proj = db.create_project("guy", "a cool guy")
+    tools = at.character_researcher_tools({}, proj["name"])
+    assert [t.name for t in tools] == ["save_reference_image", "submit_references"]
+    sink = {}
+    submit = at.character_researcher_tools(sink, proj["name"])[1]
+    assert not submit.fn({"photos": []})["ok"]  # asked once to keep a photo
+    assert submit.fn({"photos": [], "notes": "none found"})["ok"] and sink["research"]["kept"] == 0
+    calls = []
+
+    async def agent(name, prompt, tools, **kw):
+        calls.append((name, prompt))
+        next(t for t in tools if t.name == "submit_references").fn({"photos": ["a man"], "notes": "n"})
+        next(t for t in tools if t.name == "submit_references").fn({"photos": ["a man"], "notes": "n"})
+
+    monkeypatch.setattr(runner, "run_agent", agent)
+    sheet = ch.clean({**GUY, "outfit": [{"type": "leather_jacket", "colour": "#111111"}]})[0]
+    asyncio.run(pipeline._character_research(proj["name"], sheet))
+    asyncio.run(pipeline._character_research(proj["name"], sheet))
+    assert len(calls) == 1 and calls[0][0] == "researcher"
+    assert "REAL PEOPLE" in calls[0][1] and "leather jacket" in calls[0][1] and "never a named character" in calls[0][1]
+    assert db.get_project(proj["name"])["options"]["character_research"]["kept"] == 0
+
+
 # --- Blender: real bodies ---------------------------------------------------------------------------------
 
 AGES = [("baby", {"age": 0.5}), ("girl", {"age": 8, "sex": "female"}), ("woman", {"age": 30, "sex": "female"}),
         ("old man", {"age": 80, "sex": "male"}), ("heavy", {"age": 45, "sex": "male", "build": "heavy"})]
+
+
+@pytest.mark.blender
+def test_a_character_is_rendered_face_on_at_ease_and_by_the_hands_and_measured(tmp_path):
+    sheet = ch.clean({**GUY, "clips": [], "hair": {"style": "short", "colour": "#2a1e16"}})[0]
+    step = {"kind": "render", "set": "character_views", "key": "character", "dir": str(tmp_path), "size": 128,
+            "samples": 4}
+    result = blender.run_job([ch.build_step(sheet), ch.report_step(), step], timeout=900)
+    assert result.ok, result.traceback
+    shots = result.outputs["renders"]["character"]
+    assert [p.split("\\")[-1].split("/")[-1] for p in shots] == [
+        "character_face.png", "character_relaxed_front.png", "character_relaxed_three_quarter.png",
+        "character_hand_left.png", "character_hand_right.png"]
+    rig = result.outputs["rig_report"]
+    assert rig["scalp"]["checked"] > 20 and rig["stance"]["from"] == "rest" and rig["feet"] == {}
 
 
 @pytest.mark.blender
