@@ -37,8 +37,9 @@ and the clip names. Ask it rather than hard-coding this guide's lists.
 - **Who**: `age` in years (0.5 a baby, 8 a child, 80 an old person), `sex`, `build`, `height_cm`
   (leave it out for the median of the age and sex), `ancestry`, `skin`, `eyes`.
 - **Look**: `outfit` (one inner top, one outer top, one bottom or a dress or a onesie, one pair of
-  shoes; skirts and dresses take a `length`), `hair`, `brows`, `accessories` (glasses), `face`
-  sliders (-1..1; small values look natural).
+  shoes; skirts and dresses take a `length`), `hair` (`style`, `colour`, and `stubble` 0..1 for a
+  man's beard shadow), `brows`, `accessories` (glasses), `face` sliders (-1..1; small values look
+  natural; four to eight spread over the face make it a person's own).
 - **Style**: `realistic`, `cartoon`, `shonen_anime` or `gritty_anime`. A drawn style is a general
   look (big eyes, flat cel colour, an outline); ModelGen never copies a named character from a show.
 - **Clips**: leave out for 12 everyday clips; `"all"` for all 42; a list of names; `[]` for none.
@@ -67,6 +68,25 @@ Clips are in place: they do not move the character forward. Move it in your game
 speed where the feet do not slide (set it by eye once per clip; a shorter character takes shorter
 steps). The loops (`*_loop`) repeat seamlessly; `jump_start`, `jump_loop` and `jump_land` play in
 order.
+
+## What the clothes, shoes, hair and face are
+
+- Clothes have a cut: tops hang from the chest and shoulders, sleeves and trouser legs are tubes that
+  never narrow going up, trousers reach down onto the shoe. Each has its cloth (jeans are denim, a
+  leather jacket leather, a sweater knit) with folds at the elbows, knees and waist, raised hems with
+  a line of stitches, side seams, and on trousers a waistband, a fly, back pockets and belt loops. A
+  shirt, jacket, leather jacket and coat have a collar. A jacket, leather jacket and cardigan are worn
+  open in a V (narrow at the hem). A leather jacket is a biker's: lapels, a zip, a belt with a buckle,
+  shoulder straps, zips on the cuffs and the chest pockets.
+- Shoes are separate shoes, not painted feet: `sneakers` (thick pale sole, laces), `shoes` (low, a
+  small heel, laces), `flats` (open over the instep), `boots` (a shaft up the shin, a thick sole and heel, laces;
+  full-length trousers stop above the ankle over them, so the boot shows). The foot inside a shoe is
+  removed.
+- Hair is locks over the scalp with a soft hairline. An `undercut` is a quiff (longer and higher at
+  the front) over short sides that fade out above the ears and the nape; a `buzz` cut is the cropped
+  scalp itself. Brows are short hairs over a narrow core. `stubble` shows from about 0.35.
+- All of this reaches the game file as pictures (base colour, roughness, normal map), so it needs no
+  shader work in your engine.
 
 ## Common mistakes
 

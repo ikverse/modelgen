@@ -308,15 +308,33 @@ _STYLED_CHARACTER = re.compile(r"\b(anime|manga|cartoon|toon|chibi|shonen|shoune
                                r"attack on titan)\b", re.IGNORECASE)
 _NOT_A_PERSON = re.compile(r"\b(robots?|androids?|cyborgs?|mechs?|aliens?|zombies?|monsters?|creatures?|"
                            r"dragons?(?! ?ball)|dinosaurs?|animals?|dogs?|cats?|horses?|birds?|bears?|rabbits?|"
-                           r"fish(es)?|statues?|figurines?|toys?|dolls?|mascots?|ghosts?|snowm[ae]n|"
+                           r"fish(es)?|statues?|figurines?|toys?|dolls?|mascots?|skeletons?|ghosts?|snowm[ae]n|"
                            r"scarecrows?|mannequins?)\b", re.IGNORECASE)
+# "a game skeleton", "a skeleton rig", "rigged with a skeleton" mean the bones a character is animated
+# by, not a skeleton monster: these phrases are taken out before the not-a-person words are looked for.
+_RIG_SKELETON = re.compile(r"\b(game|animation|humanoid|standard|unreal|unity|godot|mixamo|bone|rig(ged)?( with)?"
+                           r"( an?| the)?)[ -]skeletons?\b|\bskeletons?[ -](rigs?|rigged|for (a |the )?(game|animation|"
+                           r"unity|unreal|godot)\w*)", re.IGNORECASE)
+# A person word that only owns or describes a thing is not a person: "chef's knife", "a woman's
+# handbag", "a soldier helmet", "boy's bicycle". A possessive always is one; a bare person word is one
+# when a thing's word follows it directly (another family's word, or something worn or carried).
+_THING_WORDS = "|".join(f["words"] for name, f in FAMILIES.items()
+                        if f["words"] and name not in ("person", "character", "scene"))
+_THING_AFTER = (rf"{_THING_WORDS}|helmets?|hats?|caps?|uniforms?|costumes?|outfits?|boots?|shoes?|jackets?|coats?|"
+                r"dress(es)?|shirts?|gloves?|masks?|armou?rs?|swords?|shields?|kni(fe|ves)|bags?|handbags?|"
+                r"backpacks?|badges?|tools?|kits?|bicycles?|bikes?|watch(es)?|glasses|rings?|wigs?|cribs?|strollers?")
+_PERSON_OWNS = re.compile(rf"\b({FAMILIES['person']['words']})(['’]s|s['’])(?=\s)|"
+                          rf"\b({FAMILIES['person']['words']})(?=\s+({_THING_AFTER})\b)", re.IGNORECASE)
 
 
 def person_word(text):
     """Whether the text asks for a person (a man, a baby, a nerd, an anime character...) and not a
-    robot, an animal, a creature, a statue or a toy."""
+    robot, an animal, a creature, a statue or a toy, nor a thing a person owns or wears ("chef's
+    knife"). A skeleton is a creature, except as the bones of a rig ("a game skeleton")."""
     text = str(text or "")
-    return bool(_PERSON.search(text) or _STYLED_CHARACTER.search(text)) and not _NOT_A_PERSON.search(text)
+    if _NOT_A_PERSON.search(_RIG_SKELETON.sub(" ", text)):
+        return False
+    return bool(_PERSON.search(_PERSON_OWNS.sub(" ", text)) or _STYLED_CHARACTER.search(text))
 
 
 def mechanical_word(text):

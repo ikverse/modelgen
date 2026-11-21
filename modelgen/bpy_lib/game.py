@@ -55,7 +55,7 @@ def _reduce(objs, target):
     total = _total(objs)
     if total <= target:
         return total
-    small = [o for o in objs if _triangles(o) < KEEP_BELOW]
+    small = [o for o in objs if _triangles(o) < KEEP_BELOW or o.get("mg_keep_detail")]  # eyes, lashes: never thinned
     kept = sum(_triangles(o) for o in small)
     big = [o for o in objs if o not in small]
     spare = max(1, sum(_triangles(o) for o in big))

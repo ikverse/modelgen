@@ -277,6 +277,161 @@ def fabric(color=(0.35, 0.38, 0.45), weave_scale=500.0, roughness=0.85, sheen=0.
     _bump(nt, bsdf, weave, 0.3, 0.0003)
     return mat
 
+# --- clothes ------------------------------------------------------------------------
+#
+# A garment's cloth reads what its mesh carries (bpy_lib.character_parts writes these on every
+# vertex): where the vertex sat when the garment was made (mg_rest; the pattern stays on the cloth
+# as the character moves), how far along its sleeve or leg it is (mg_along), how much the cloth
+# gathers into folds there (mg_fold), how far it is from the nearest hem (mg_edge) and which way
+# round its arm or leg it faces (mg_side: 0 on the side seams).
+
+CLOTH = {  # grain per metre, how deep the grain is, roughness, sheen, how much the colour varies
+    "cotton": {"grain": 900.0, "depth": 0.12, "rough": 0.85, "sheen": 0.5, "vary": 0.08},
+    "denim": {"grain": 700.0, "depth": 0.3, "rough": 0.85, "sheen": 0.3, "vary": 0.3, "twill": 260.0},
+    "canvas": {"grain": 600.0, "depth": 0.3, "rough": 0.9, "sheen": 0.3, "vary": 0.12, "twill": 300.0},
+    "leather": {"grain": 420.0, "depth": 0.35, "rough": 0.42, "sheen": 0.0, "vary": 0.22, "cells": True},
+    "knit": {"grain": 500.0, "depth": 0.5, "rough": 0.95, "sheen": 0.7, "vary": 0.1, "ribs": 240.0},
+    "wool": {"grain": 800.0, "depth": 0.4, "rough": 0.92, "sheen": 0.8, "vary": 0.14},
+    "silk": {"grain": 1200.0, "depth": 0.05, "rough": 0.3, "sheen": 0.2, "vary": 0.05},
+    "rubber": {"grain": 300.0, "depth": 0.1, "rough": 0.65, "sheen": 0.0, "vary": 0.05},
+}
+
+
+def _attr(nt, name, out="Fac"):
+    node = nt.nodes.new("ShaderNodeAttribute")
+    node.attribute_name = name
+    return node.outputs[out]
+
+
+def _clamp01(nt, value):
+    node = nt.nodes.new("ShaderNodeClamp")
+    _link(nt, value, node.inputs["Value"])
+    return node.outputs[0]
+
+
+def _near(nt, value, target, width):
+    """1 where value is within width of target, falling to 0 over another half width."""
+    off = _math(nt, "ABSOLUTE", _math(nt, "SUBTRACT", value, target), 0.0)
+    return _map_range(nt, off, 1.0, 0.0, width, width * 1.5)
+
+
+def cloth(color=(0.3, 0.35, 0.5), kind="cotton", stitch=None, hem=0.012, seams=True, fold_depth=0.006,
+          marks=(), name="cloth"):
+    """A garment's cloth: its grain (a weave, a twill, leather's pebbles, a knit's ribs), uneven
+    colour, folds where the cloth gathers, a raised hem with a line of stitches along every open
+    edge, side seams down the sleeves and legs, and drawn marks. marks are outlines stitched on the
+    cloth, each {"x", "z", "w", "h"} (centre and size in metres, where the garment was made),
+    "back" (True on the back, False on the front) and "mirror" (True for one on each side) or, with
+    "line": "z" or "x", a single straight seam at that height or across. kind is one of CLOTH."""
+    look = CLOTH.get(kind, CLOTH["cotton"])
+    color = _linear(color)
+    mat, nt, bsdf = _new(name, color, 0.0, look["rough"])
+    # no sheen: a game file carries it as a white haze over the whole cloth, which washes denim out
+    _set(bsdf, "specular", 0.5 if kind == "leather" else 0.25)
+    lum = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2]
+    if stitch is None:
+        stitch = (0.62, 0.42, 0.16) if kind == "denim" else _scaled(color, 0.5) if lum > 0.2 else \
+            tuple(min(1.0, c * 2.2 + 0.06) for c in color)
+    else:
+        stitch = _linear(stitch)
+    rest = _attr(nt, "mg_rest", "Vector")
+    fold, along = _attr(nt, "mg_fold"), _attr(nt, "mg_along")
+    edge, side = _attr(nt, "mg_edge"), _attr(nt, "mg_side")
+    xyz = nt.nodes.new("ShaderNodeSeparateXYZ")
+    _link(nt, rest, xyz.inputs[0])
+
+    def scaled(k):
+        mp = nt.nodes.new("ShaderNodeMapping")
+        mp.inputs["Scale"].default_value = k if isinstance(k, tuple) else (k, k, k)
+        _link(nt, rest, mp.inputs["Vector"])
+        return mp.outputs["Vector"]
+
+    # the grain
+    if look.get("cells"):
+        vor = nt.nodes.new("ShaderNodeTexVoronoi")
+        vor.inputs["Scale"].default_value = look["grain"]
+        _link(nt, rest, vor.inputs["Vector"])
+        grain = vor.outputs["Distance"]
+    else:
+        grain = _noise(nt, scaled(look["grain"]), 1.0, 2.0).outputs["Fac"]
+        for key, axis in (("twill", "DIAGONAL"), ("ribs", "X")):
+            if look.get(key):
+                wave = nt.nodes.new("ShaderNodeTexWave")
+                wave.wave_type = "BANDS"
+                wave.bands_direction = axis
+                wave.inputs["Scale"].default_value = look[key] / RING_DENSITY
+                _link(nt, rest, wave.inputs["Vector"])
+                grain = _math(nt, "ADD", _math(nt, "MULTIPLY", grain, 0.7), _math(nt, "MULTIPLY", wave.outputs["Fac"], 0.3))
+    # the colour: uneven over the cloth, the grain in it
+    patches = _noise(nt, scaled(6.0), 1.0, 3.0).outputs["Fac"]
+    tone = _math(nt, "ADD", _math(nt, "MULTIPLY", patches, 0.7), _math(nt, "MULTIPLY", grain, 0.3))
+    v = look["vary"]
+    base = _ramp(nt, tone, _scaled(color, 1.0 - v), tuple(min(1.0, c * (1.0 + v) + 0.02 * v) for c in color), 0.3, 0.7)
+    # the folds: creases lying across the sleeve or the leg (a noise squeezed along it, its ridges kept),
+    # so no two are alike and none goes all the way round
+    across = nt.nodes.new("ShaderNodeCombineXYZ")
+    _link(nt, _math(nt, "MULTIPLY", along, 24.0), across.inputs["X"])
+    _link(nt, _math(nt, "MULTIPLY", xyz.outputs["X"], 5.0), across.inputs["Y"])
+    _link(nt, _math(nt, "MULTIPLY", xyz.outputs["Y"], 5.0), across.inputs["Z"])
+    crease = _noise(nt, across.outputs[0], 1.0, 1.0).outputs["Fac"]
+    ridge = _math(nt, "SUBTRACT", 1.0, _math(nt, "ABSOLUTE", _math(nt, "SUBTRACT", _math(nt, "MULTIPLY", crease, 2.0), 1.0), 0.0))
+    ridge = _map_range(nt, ridge, 0.0, 1.0, 0.45, 1.0)
+    ridge = _math(nt, "MULTIPLY", ridge, ridge)
+    folds = _math(nt, "MULTIPLY", ridge, fold)
+    valley = _math(nt, "MULTIPLY", _math(nt, "SUBTRACT", 1.0, ridge), fold)
+    base = _mix_color(nt, _math(nt, "MULTIPLY", valley, 0.22), base, _scaled(color, 0.5))
+    # the hem and its stitches; the seams
+    hem_band = _map_range(nt, edge, 1.0, 0.0, hem * 0.85, hem)
+    stitches = _near(nt, edge, hem * 0.7, 0.0011) if hem > 0 else None
+    lines = None
+    if seams:
+        on_limb = _map_range(nt, along, 0.0, 1.0, 0.1, 0.16)
+        seam = _math(nt, "MULTIPLY", _near(nt, side, 0.0, 0.0012), on_limb)
+        lines = seam
+        if kind in ("denim", "canvas"):
+            beside = _math(nt, "MULTIPLY", _near(nt, _math(nt, "ABSOLUTE", side, 0.0), 0.006, 0.001), on_limb)
+            stitches = beside if stitches is None else _math(nt, "MAXIMUM", stitches, beside)
+    x, y, z = xyz.outputs["X"], xyz.outputs["Y"], xyz.outputs["Z"]
+    for mark in marks:
+        if mark.get("line") == "z":
+            m = _near(nt, z, mark["z"], 0.0011)
+        elif mark.get("line") == "x":
+            m = _math(nt, "MULTIPLY", _near(nt, x, mark["x"], 0.0011),
+                      _math(nt, "MULTIPLY", _math(nt, "GREATER_THAN", z, mark["z"] - mark["h"] / 2),
+                            _math(nt, "LESS_THAN", z, mark["z"] + mark["h"] / 2)))
+        else:
+            px = _math(nt, "ABSOLUTE", x, 0.0) if mark.get("mirror", True) else x
+            dx = _math(nt, "DIVIDE", _math(nt, "ABSOLUTE", _math(nt, "SUBTRACT", px, mark["x"]), 0.0), mark["w"] / 2)
+            dz = _math(nt, "DIVIDE", _math(nt, "ABSOLUTE", _math(nt, "SUBTRACT", z, mark["z"]), 0.0), mark["h"] / 2)
+            d = _math(nt, "MAXIMUM", dx, dz)
+            m = _near(nt, d, 0.95, 0.012)
+        if "back" in mark:
+            m = _math(nt, "MULTIPLY", m, _math(nt, "GREATER_THAN" if mark["back"] else "LESS_THAN", y, mark.get("y", 0.0)))
+        stitches = m if stitches is None else _math(nt, "MAXIMUM", stitches, m)
+    if lines is not None:
+        base = _mix_color(nt, _clamp01(nt, _math(nt, "MULTIPLY", lines, 0.6)), base, _scaled(color, 0.35))
+    if stitches is not None:
+        base = _mix_color(nt, _clamp01(nt, _math(nt, "MULTIPLY", stitches, 0.85)), base, stitch)
+    _link(nt, base, _socket(bsdf, "base_color"))
+    _link(nt, _map_range(nt, grain, look["rough"] - 0.08, min(1.0, look["rough"] + 0.08)), _socket(bsdf, "roughness"))
+    # the surface: fine grain first, then the folds, the hem and the seams over it
+    fine = nt.nodes.new("ShaderNodeBump")
+    fine.inputs["Strength"].default_value = look["depth"]
+    fine.inputs["Distance"].default_value = 0.0004
+    _link(nt, grain, fine.inputs["Height"])
+    height = _math(nt, "ADD", folds, _math(nt, "MULTIPLY", hem_band, 0.12))
+    if lines is not None:
+        height = _math(nt, "SUBTRACT", height, _math(nt, "MULTIPLY", lines, 0.2))
+    if stitches is not None:
+        height = _math(nt, "ADD", height, _math(nt, "MULTIPLY", stitches, 0.08))
+    big = nt.nodes.new("ShaderNodeBump")
+    big.inputs["Strength"].default_value = 1.0
+    big.inputs["Distance"].default_value = fold_depth
+    _link(nt, height, big.inputs["Height"])
+    _link(nt, fine.outputs["Normal"], big.inputs["Normal"])
+    _link(nt, big.outputs["Normal"], _socket(bsdf, "normal"))
+    return mat
+
 
 def painted(color=(0.12, 0.3, 0.5), roughness=0.4, wear=0.3, under_color=(0.6, 0.6, 0.62),
             under_metallic=1.0, name="painted"):

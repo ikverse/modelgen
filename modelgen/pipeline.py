@@ -988,10 +988,15 @@ async def _try_character(project, request, changes, next_version, force=False):
         before = character_sheet(project, base_number(project))
         if before is None:
             return None
+        asked = bool(changes)
+        if not changes:  # "Build next version" with nothing typed: the critic's open changes, in its words
+            changes = character_changes(project)
         if not changes:
-            return {"ok": False, "error": "this character was built exactly from its sheet, so another version "
-                                          "would be the same: say what to change (\"make her ten years older\")"}
-        direct = change_router.direct_character(changes, before, list(character.BUILDS), character.HEIGHT_RANGE)
+            return {"ok": False, "error": "this character was built exactly from its sheet and its review asks "
+                                          "for nothing, so another version would be the same: say what to change "
+                                          "(\"make her ten years older\")"}
+        direct = asked and change_router.direct_character(changes, before, list(character.BUILDS),
+                                                          character.HEIGHT_RANGE)
         if direct:
             try:  # only on a sheet that reads back as it was written, so nothing else in it can shift
                 sheet = character.clean({**before, **direct})[0] if character.clean(before)[0] == before else None
@@ -1024,10 +1029,24 @@ async def _try_character(project, request, changes, next_version, force=False):
     return await _run_character(project, sheet, assumed, notes)
 
 
+def character_changes(project):
+    """The critic's open changes on a character's base version, as the words the character designer
+    acts on; "" when its review asks for nothing (or it was never reviewed)."""
+    number = base_number(project)
+    v = db.get_version(project, number) if number else None
+    lines = []
+    for c in ((v or {}).get("review") or {}).get("changes") or []:
+        text = " ".join(str(c.get(k) or "").strip() for k in ("parameter", "change")).strip() or str(c.get("target") or "")
+        if text:
+            lines.append(f"- {text}")
+    return ("The critic reviewed the character and asks for these changes:\n" + "\n".join(lines)) if lines else ""
+
+
 async def _run_character(project, sheet, assumed, notes=""):
     """Build a character straight from its sheet: one Blender run builds the body and its skeleton,
     skins, colours and animates it, checks the skinning in test poses and exports it; then the game
-    files and the renders. The measured checks stand in for the critic. No agent runs."""
+    files and the renders. Then the critic scores it from the pictures on the character rubric
+    (characters.review in config.yaml; off, the measured checks alone decide)."""
     proj = db.get_project(project) or {}
     what = character.describe(sheet)
     clips = [clip_lib.nice(c) for c in sheet.get("clips") or []] or ["rig_test"]
@@ -1096,11 +1115,26 @@ async def _run_character(project, sheet, assumed, notes=""):
                + (". Every check passed." if not failing else f". Checks that failed: {', '.join(failing)}.")
                + (f" {notes}" if notes else ""))
     db.update_version(project, n, status="done", passed=int(found["passed"]), checks=found)
-    db.add_event("version_done", project=project,
-                 data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
     db.update_project(project, status="done" if found["passed"] else "needs_changes", base_version=n)
-    return {"ok": True, "character": True, "version": n, "score": None, "passed": found["passed"],
-            "summary": summary, "changes": [], "gates": found["gates"], "assumed": list(assumed or [])}
+    out = {"ok": True, "character": True, "version": n, "score": None, "passed": found["passed"],
+           "summary": summary, "changes": [], "gates": found["gates"], "assumed": list(assumed or [])}
+    reviewed = None
+    if config.get("characters", "review", True) and not db.project_client(project):
+        # the checks measure; only eyes can tell painted-on clothes from clothes. Never fails the build.
+        # A character made for another program (the /v1 API) is not reviewed: its job has no one to
+        # read a review, and a program asking for fifty villagers should not pay for fifty reviews.
+        try:
+            reviewed = await _review_again(project, n)
+        except Exception as exc:
+            db.add_event("warning", project=project, agent="critic",
+                         data={"text": f"the character could not be reviewed: {exc}"})
+    if reviewed and reviewed.get("ok") and not reviewed.get("not_reviewed"):
+        out.update(score=reviewed["score"], passed=reviewed["passed"], changes=reviewed.get("changes") or [],
+                   review=reviewed.get("summary") or "")
+    elif not (reviewed and reviewed.get("ok")):  # no review ran (or it was refused): the build's own word
+        db.add_event("version_done", project=project,
+                     data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
+    return out
 
 
 async def _clip_sheet(folder, project, n, count=4):
@@ -1128,10 +1162,14 @@ def _report_character(project, outcome):
     """The chat message for a character the character path built: what it is and what can be asked next."""
     from . import director  # director imports this module
     filled = outcome.get("assumed") or []
+    score = outcome.get("score")
+    wants = [str(c.get("change") or "").strip() for c in outcome.get("changes") or []]
     text = (f"v{outcome['version']} is ready. {outcome['summary']}"
             + (f" Values I chose: {'; '.join(filled[:8])}." if filled else "")
-            + " Tell me what to change (age, height, build, skin tone) for the next version. Hair, clothes and "
-              "real animation clips come in the next stages of the character path.")
+            + (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
+            + (" Its first changes: " + "; ".join(w for w in wants[:3] if w) + ". \"Build next version\" makes them."
+               if any(wants) else "")
+            + " Or tell me what to change (age, build, clothes, hair, face) for the next version.")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta={"version": card} if card else None)
 

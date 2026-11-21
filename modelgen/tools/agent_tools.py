@@ -658,13 +658,15 @@ def character_hair_tools(sink, sheet):
 
     schema = {"type": OBJ, "properties": {
         "hair": {"type": OBJ, "properties": {"style": {"type": "string", "enum": list(character.HAIR_STYLES)},
-                                             "colour": {"type": "string"}, "length": {"type": "number"}},
+                                             "colour": {"type": "string"}, "length": {"type": "number"},
+                                             "stubble": {"type": "number",
+                                                         "description": "0 clean shaven to 1 a heavy shadow"}},
                  "required": ["style", "colour"]},
         "brows": {"type": OBJ, "properties": {"colour": {"type": "string"}, "thickness": {"type": "number"},
                                               "arch": {"type": "number"}}},
         "face": {"type": OBJ, "description": "{slider: -1..1} from the list in the request"},
         "notes": {"type": "string"}}, "required": ["hair"]}
-    return [AgentTool("submit_hair", "Submit the hair {style, colour}, brows {colour, thickness, arch} and face "
+    return [AgentTool("submit_hair", "Submit the hair {style, colour, stubble}, brows {colour, thickness, arch} and face "
                       "sliders {name: -1..1}. Checked at once; a mistake comes back with the field named.",
                       schema, submit)]
 

@@ -96,6 +96,25 @@ Finished when "does a spinning kick" makes a new clip, or it is reported that Ki
 Not in this plan: interiors, facial animation and lip sync, copies of named characters, neural
 image-to-3D models (21-24 GB of video memory).
 
+### Stage 6: surface quality (approved 2026-11-22, built in another session)
+The user's words on the first character: "the clothes has no texture it looks like paint and also no
+shoes painted legs", then the face and hair quality. Checked on the hardest case only (the cool guy in
+a leather jacket), as agreed.
+38. Routing: "skeleton" is a creature again except as a rig's ("a game skeleton"); a person word that
+    only owns or describes a thing ("chef's knife", "a soldier helmet") is not a person (`families.py`).
+39. The cut of clothes (`character_parts.py`: `drape`, `drape_torso`, `drape_seat`, `drape_limb`), layers
+    kept clear of each other (`_clear`), collars, a zip, belt loops.
+40. Cloth (`materials.cloth`): grain per kind, folds, hems, stitches, seams, drawn pockets; read from what
+    each garment's vertices carry (`mg_rest`, `mg_along`, `mg_fold`, `mg_edge`, `mg_side`).
+41. Shoes built round the foot (`character_parts.shoes`): upper, toe box, sole and heel, laces, shaft.
+42. Face (`character_body.py`): skin with lips, flush, pores, stubble, lines of age (the body model's CC0
+    masks plus positions on the face), a drawn iris, finer lashes; 23 more face sliders offered.
+43. Hair: locks over a darker under-layer, a tinted scalp for a soft hairline and cropped sides.
+44. The critic reviews every character version (`characters.review`); "Build next version" makes its
+    changes (`pipeline.character_changes`).
+45. Game files: a character's pictures are 1024 px JPEG at most (`rig.COMPACT_BAKE`); eyes, lashes and
+    locks are never thinned (`mg_keep_detail`).
+
 ## Progress
 
 - Stage 1: built and tested (46 tests in `tests/test_characters.py`, real Blender jobs included).
@@ -121,3 +140,15 @@ image-to-3D models (21-24 GB of video memory).
   skirt under a coat shares the coat's chains), fits colliders, bakes every clip (two passes, the
   second keyed); `web/physics.js` runs the springs live in the viewer and the ragdoll drop. Known: the
   rig_test clip's deep knee lift still opens a long coat at the knee.
+- Stage 6: built and tested on the leather-jacket guy. A build is about 35 000 triangles before the
+  game file's reduction (was 40 000: the old boots were the whole foot's skin, toes and all). Known:
+  folds are drawn, they do not change as the body moves; a flat shoe's edge is ragged where the instep
+  comes out of it; brows are still plain strips; long hair's locks stop at the scalp's edge, where the
+  swinging shell takes over.
+
+- Stage 6, second pass (approved 2026-11-22, after the critic scored the leather-jacket guy 60.9): an
+  undercut is a quiff over short faded sides (`_short_sides`, the look's `quiff`); an open front is a V
+  brought to its width (`_close_front`, `open_hem`); a leather jacket has lapels, a belt with a buckle,
+  shoulder straps, cuff zips and chest pocket zips (`_biker`); boots have a taller, thicker shaft and
+  trousers stop above the ankle over them; brows are a core with hairs brushed over it; stubble shows
+  from 0.35; the hair agent may push the two or three sliders that carry a face to 0.8.

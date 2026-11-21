@@ -113,7 +113,14 @@ looks worst; an area that already looks right (7 or more) is left alone, and the
 A person (the spec's family is person) is scored by the character rubric: who the person is
 against real people of that age and build first, then the face, the hair and clothes, how the skin
 and clothes follow the skeleton, the style. Its changes are words for the character designer ("ten
-years older", "a red coat instead of the cardigan", "spikier hair"), never geometry.
+years older", "a red coat instead of the cardigan", "spikier hair"), never geometry. The designer can
+change only what a character sheet holds: age, sex, height, build, skin and eye colour, the style,
+the garments (their types and colours), the hair style, colour and stubble, the brows, glasses and
+the face sliders. Ask for nothing else (not a finer mesh, a new garment type or a texture): say in
+the summary what the tools themselves got wrong, so it is seen, and spend the change list on what
+the sheet can change. Look closely at the close-ups: clothes must read as cloth with seams and folds
+(not paint on the body), shoes as shoes with soles, hair as locks with a soft hairline, the face as
+a person's with lips, lashes and coloured irises.
 
 Do not ask for changes that fight the spec. Do not list a change the checks already show as
 passing. Judge silhouette first, then proportions, then parts and details, then surfaces and

@@ -492,9 +492,10 @@ def _smooth_subdivide(obj, cuts):
     obj.data.update()
 
 
-def build(body, root, cache_dir=None):
+def build(body, root, cache_dir=None, eye_cuts=2):
     """Put a rigged body for these sliders in the scene; returns {"rig", "parts": {name: object},
-    "height", "bones"}."""
+    "height", "bones"}. eye_cuts: how finely the eyeballs are divided (2 when the iris is whole
+    faces of the eyeball, 1 when the eye's material draws it)."""
     made = make_body(body, root, cache_dir)
     rig = _armature(made["bones"])
     names = [b["name"] for b in made["bones"]]
@@ -506,7 +507,7 @@ def build(body, root, cache_dir=None):
         obj[helpers.NO_BEVEL_KEY] = True
         _weights(obj, names, made["weights"], used)
         if name == "eyes":
-            _smooth_subdivide(obj, 2)  # the base mesh's eyeballs are too coarse for a round iris
+            _smooth_subdivide(obj, eye_cuts)  # the base mesh's eyeballs are too coarse for a round iris
         obj.parent = rig
         mod = obj.modifiers.new("rig", "ARMATURE")
         mod.object = rig
@@ -561,19 +562,278 @@ def _material(name, colour, roughness=0.5, subsurface=0.0, specular=0.5):
 
 
 IRIS_DEG, PUPIL_DEG = 30.0, 12.0  # angles from the eye's forward axis: an iris about 12 mm across
+KEEP_DETAIL = "mg_keep_detail"   # a part the game files never thin out (eyes, lashes, brows)
+SKIN_MASKS = ("lips", "ears", "eyelids", "face", "fingernails", "toenails")
 
 
-def dress(parts, sheet):
-    """Skin on the body; the eyes white, with the iris and the pupil on the faces that look forward."""
-    skin = _material("skin", sheet.get("skin") or "#e3b9a0", roughness=0.5, subsurface=0.25, specular=0.35)
+def _face_marks(data):
+    """Where the face is: the eyes, the chin, the tip of the nose, the top of the head, and the
+    distance from the eyes down to the chin (every other measure of a face is a share of it)."""
+    from . import character_parts as cp
+    m = cp.Map(data)
+    eyes = cp._eye_centres(data)
+    skin = np.zeros(len(m.v), dtype=bool)
+    skin[[i for f in data["parts"]["body"]["faces"] for i in f]] = True
+    head = m.v[skin & (m.main == "head")]
+    if eyes is None or not len(head):
+        return None
+    eye = (np.asarray(eyes[0]) + np.asarray(eyes[1])) / 2
+    front = head[head[:, 1] < eye[1] + 0.035]
+    chin = float(front[:, 2].min())
+    return {"eye": [float(v) for v in eye], "eye_x": float(abs(eyes[0][0])), "chin": chin,
+            "nose_y": float(head[:, 1].min()), "top": float(head[:, 2].max()),
+            "mid_y": float((head[:, 1].min() + head[:, 1].max()) / 2), "drop": float(eye[2] - chin)}
+
+
+def _skin_material(sheet, marks, root):
+    """Skin: its tone uneven as real skin is, warmer on the cheeks, the nose and the ears, darker in
+    the eye sockets, with lips, nails, pores, lines that deepen with age and, when asked, stubble.
+    The lips, ears, eyelids and nails are found by the body model's own masks (CC0 pictures in its
+    textures folder); the rest by where it is on the face."""
+    from . import materials as ml
+    tone = sheet.get("skin") or "#e3b9a0"
+    mat = _material("skin", tone, roughness=0.5, subsurface=0.25, specular=0.35)
+    base = tuple(_srgb(tone)[:3])
+    mat["mg_base_color"], mat["mg_metallic"], mat["mg_roughness"] = list(base) + [1.0], 0.0, 0.5
+    if marks is None:
+        return mat
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    M, mix, rng, scaled = ml._math, ml._mix_color, ml._map_range, ml._scaled
+    rest = ml._attr(nt, "mg_rest", "Vector")
+    xyz = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(rest, xyz.inputs[0])
+    x, y, z = xyz.outputs["X"], xyz.outputs["Y"], xyz.outputs["Z"]
+    ax = M(nt, "ABSOLUTE", x, 0.0)
+    D, eye = marks["drop"], marks["eye"]
+
+    def mask(name):
+        path = os.path.join(root or "", "textures", f"mpfb_{name}.jpg")
+        if not os.path.isfile(path):
+            return None
+        img = bpy.data.images.load(path, check_existing=True)
+        img.colorspace_settings.name = "Non-Color"
+        if not img.packed_file:
+            img.pack()
+        node = nt.nodes.new("ShaderNodeTexImage")
+        node.image = img
+        return node.outputs["Color"]
+
+    def blob(cx, cy, cz, radius, mirror=False):
+        """1 at a point on the face, fading to 0 at `radius` from it."""
+        d = nt.nodes.new("ShaderNodeVectorMath")
+        d.operation = "DISTANCE"
+        if mirror:
+            p = nt.nodes.new("ShaderNodeCombineXYZ")
+            nt.links.new(ax, p.inputs["X"])
+            nt.links.new(y, p.inputs["Y"])
+            nt.links.new(z, p.inputs["Z"])
+            nt.links.new(p.outputs[0], d.inputs[0])
+        else:
+            nt.links.new(rest, d.inputs[0])
+        d.inputs[1].default_value = (cx, cy, cz)
+        return rng(nt, d.outputs["Value"], 1.0, 0.0, radius * 0.25, radius)
+
+    def noise(scale, detail=2.0):
+        mp = nt.nodes.new("ShaderNodeMapping")
+        mp.inputs["Scale"].default_value = (scale, scale, scale)
+        nt.links.new(rest, mp.inputs["Vector"])
+        return ml._noise(nt, mp.outputs["Vector"], 1.0, detail).outputs["Fac"]
+
+    face = mask("face")
+    on_face = face if face is not None else rng(nt, y, 1.0, 0.0, marks["mid_y"] - 0.02, marks["mid_y"] + 0.02)
+    colour = mix(nt, noise(45.0, 3.0), scaled(base, 0.93), tuple(min(1.0, c * 1.06) for c in base))
+    warm = (min(1.0, base[0] * 1.12), base[1] * 0.8, base[2] * 0.78)
+    flush = M(nt, "MAXIMUM", blob(1.55 * marks["eye_x"], marks["nose_y"] + 0.3 * D, eye[2] - 0.42 * D, 0.34 * D, True),
+              blob(0.0, marks["nose_y"], eye[2] - 0.4 * D, 0.17 * D))
+    ears = mask("ears")
+    if ears is not None:
+        flush = M(nt, "MAXIMUM", flush, ears)
+    colour = mix(nt, M(nt, "MULTIPLY", flush, 0.32), colour, warm)
+    socket = blob(marks["eye_x"], eye[1] - 0.012, eye[2] + 0.01 * D, 0.2 * D, True)
+    lids = mask("eyelids")
+    if lids is not None:
+        socket = M(nt, "MAXIMUM", socket, M(nt, "MULTIPLY", lids, 0.8))
+    colour = mix(nt, M(nt, "MULTIPLY", socket, 0.28), colour, (base[0] * 0.66, base[1] * 0.56, base[2] * 0.56))
+    rough = 0.5
+    rough_socket = None
+    lips = mask("lips")
+    female = float(sheet.get("female", 0.5) or 0.0)
+    if lips is not None:
+        lip = (min(1.0, base[0] * 0.95 + 0.06), base[1] * 0.52, base[2] * 0.5)
+        colour = mix(nt, M(nt, "MULTIPLY", lips, 0.55 + 0.3 * female), colour, lip)
+        rough_socket = rng(nt, lips, rough, 0.34)
+    for name in ("fingernails", "toenails"):
+        nails = mask(name)
+        if nails is not None:
+            colour = mix(nt, M(nt, "MULTIPLY", nails, 0.6), colour,
+                         (min(1.0, base[0] * 1.1 + 0.08), min(1.0, base[1] * 1.02 + 0.06), min(1.0, base[2] * 1.02 + 0.06)))
+    # stubble: under the nose and over the jaw, rising towards the ears, never on the lips
+    stubble = float(sheet.get("stubble") or 0.0)
+    height = None
+    if stubble > 0:
+        nose_base = eye[2] - 0.47 * D
+        line = M(nt, "ADD", M(nt, "MULTIPLY", ax, 0.7), nose_base)  # the beard line: higher at the sides
+        area = M(nt, "MULTIPLY", rng(nt, M(nt, "SUBTRACT", line, z), 0.0, 1.0, 0.0, 0.035),
+                 rng(nt, z, 0.0, 1.0, marks["chin"] - 0.4 * D, marks["chin"] - 0.2 * D))
+        area = M(nt, "MULTIPLY", area, rng(nt, y, 1.0, 0.0, marks["mid_y"] - 0.015, marks["mid_y"] + 0.012))
+        if lips is not None:
+            area = M(nt, "MULTIPLY", area, M(nt, "SUBTRACT", 1.0, lips))
+        dots = rng(nt, noise(1500.0, 1.0), 0.55, 1.0, 0.36, 0.52)
+        hair = tuple(_srgb(sheet.get("hair_colour") or "#3b2a1e")[:3])
+        shade = tuple(base[i] * 0.16 + hair[i] * 0.4 for i in range(3))
+        # 0.35 reads as light stubble, 0.6 as clear stubble, 1 as a heavy shadow
+        amount = ml._clamp01(nt, M(nt, "MULTIPLY", M(nt, "MULTIPLY", area, dots), min(1.0, 0.42 + 1.0 * stubble)))
+        colour = mix(nt, amount, colour, shade)
+        height = M(nt, "MULTIPLY", amount, 0.5)
+    if sheet.get("hair_colour"):  # the scalp under and round the hair (character_parts.tint_scalp)
+        hair = tuple(_srgb(sheet["hair_colour"])[:3])
+        cropped = M(nt, "MULTIPLY", ml._attr(nt, "mg_scalp"), rng(nt, noise(2200.0, 1.0), 0.55, 1.0, 0.38, 0.58))
+        colour = mix(nt, ml._clamp01(nt, cropped), colour, tuple(base[i] * 0.25 + hair[i] * 0.6 for i in range(3)))
+    nt.links.new(colour, bsdf.inputs["Base Color"])
+    if rough_socket is not None:
+        nt.links.new(rough_socket, bsdf.inputs["Roughness"])
+    # the surface: pores on the face, lines across the forehead and round the eyes with age
+    pores = M(nt, "MULTIPLY", noise(1700.0, 2.0), on_face)
+    old = max(0.0, min(1.0, (float(sheet.get("age") or 30.0) - 38.0) / 40.0))
+    bump = M(nt, "MULTIPLY", pores, 0.25)
+    if old > 0:
+        wave = M(nt, "SINE", M(nt, "ADD", M(nt, "MULTIPLY", z, 2 * math.pi / (0.085 * D)), M(nt, "MULTIPLY", noise(30.0), 5.0)), 0.0)
+        brow = M(nt, "MULTIPLY", rng(nt, z, 0.0, 1.0, eye[2] + 0.2 * D, eye[2] + 0.32 * D),
+                 rng(nt, y, 1.0, 0.0, marks["nose_y"] + 0.25 * D, marks["nose_y"] + 0.5 * D))
+        crease = nt.nodes.new("ShaderNodeTexVoronoi")
+        crease.inputs["Scale"].default_value = 260.0
+        nt.links.new(rest, crease.inputs["Vector"])
+        lines = M(nt, "ADD", M(nt, "MULTIPLY", M(nt, "MULTIPLY", wave, brow), 0.9),
+                  M(nt, "MULTIPLY", M(nt, "MULTIPLY", crease.outputs["Distance"], on_face), 0.9))
+        bump = M(nt, "ADD", bump, M(nt, "MULTIPLY", lines, 1.6 * old))
+    if height is not None:
+        bump = M(nt, "ADD", bump, height)
+    node = nt.nodes.new("ShaderNodeBump")
+    node.inputs["Strength"].default_value = 0.35
+    node.inputs["Distance"].default_value = 0.0012
+    nt.links.new(bump, node.inputs["Height"])
+    nt.links.new(node.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def _eye_material(sheet):
+    """An eye in one material, drawn by where each point of the eyeball faces (mg_eye: its direction
+    from the eye's centre): the white, warmer towards the corners, a dark ring round the iris, the
+    iris with fibres running out from the pupil and lighter towards it, the pupil, a small catch
+    light so the eye looks wet in any light."""
+    from . import materials as ml
+    tone = sheet.get("eyes") or "#4a3322"
+    mat = _material("eye", "#ece8e2", 0.12, specular=0.6)
+    mat["mg_base_color"], mat["mg_metallic"], mat["mg_roughness"] = [0.84, 0.8, 0.76, 1.0], 0.0, 0.12
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    M, mix, rng = ml._math, ml._mix_color, ml._map_range
+    c = tuple(_srgb(tone)[:3])
+    d = ml._attr(nt, "mg_eye", "Vector")
+    xyz = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(d, xyz.inputs[0])
+    iris_deg = float(sheet.get("iris_deg") or IRIS_DEG)
+    angle = M(nt, "ARCCOSINE", ml._clamp01(nt, M(nt, "MULTIPLY", xyz.outputs["Y"], -1.0)), 0.0)
+    r = M(nt, "DIVIDE", angle, math.radians(iris_deg))  # 0 at the pupil's centre, 1 at the iris's edge
+    # fibres: a noise that only changes round the eye, not out from the pupil
+    flat = nt.nodes.new("ShaderNodeCombineXYZ")
+    nt.links.new(xyz.outputs["X"], flat.inputs["X"])
+    nt.links.new(xyz.outputs["Z"], flat.inputs["Z"])
+    unit = nt.nodes.new("ShaderNodeVectorMath")
+    unit.operation = "NORMALIZE"
+    nt.links.new(flat.outputs[0], unit.inputs[0])
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (9.0, 9.0, 9.0)
+    nt.links.new(unit.outputs[0], mp.inputs["Vector"])
+    fibres = ml._noise(nt, mp.outputs["Vector"], 1.0, 3.0, 0.7).outputs["Fac"]
+    light = tuple(min(1.0, v * 1.9 + 0.03) for v in c)
+    iris = mix(nt, fibres, tuple(v * 0.55 for v in c), light)
+    iris = mix(nt, rng(nt, r, 0.45, 0.0, 0.38, 0.75), iris, light)               # lighter round the pupil
+    iris = mix(nt, rng(nt, r, 0.0, 0.9, 0.8, 1.0), iris, tuple(v * 0.12 for v in c))  # the dark ring
+    white = mix(nt, rng(nt, r, 0.0, 0.5, 1.6, 3.2), (0.84, 0.8, 0.76), (0.7, 0.45, 0.4))
+    colour = mix(nt, rng(nt, r, 1.0, 0.0, 0.97, 1.06), white, iris)
+    colour = mix(nt, rng(nt, r, 1.0, 0.0, PUPIL_DEG / IRIS_DEG - 0.04, PUPIL_DEG / IRIS_DEG + 0.03), colour,
+                 (0.004, 0.004, 0.005))
+    glint = nt.nodes.new("ShaderNodeVectorMath")
+    glint.operation = "DOT_PRODUCT"
+    nt.links.new(d, glint.inputs[0])
+    spot = np.array([-0.3, -1.0, 0.36])
+    glint.inputs[1].default_value = tuple(spot / np.linalg.norm(spot))
+    size = math.cos(math.radians((0.3 if sheet.get("glint") else 0.14) * iris_deg))
+    colour = mix(nt, rng(nt, glint.outputs["Value"], 0.0, 1.0, size, size + 0.002), colour, (1.0, 1.0, 1.0))
+    nt.links.new(colour, bsdf.inputs["Base Color"])
+    return mat
+
+
+def _eye_directions(eyes):
+    """Write on every eyeball vertex the direction it faces from its own eye's centre."""
+    me = eyes.data
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    left = co[:, 0] > 0
+    d = np.zeros_like(co)
+    for side in (left, ~left):
+        if side.any():
+            v = co[side] - co[side].mean(axis=0)
+            d[side] = v / np.maximum(np.linalg.norm(v, axis=1), 1e-9)[:, None]
+    attr = me.attributes.get("mg_eye") or me.attributes.new("mg_eye", "FLOAT_VECTOR", "POINT")
+    attr.data.foreach_set("vector", np.ascontiguousarray(d.ravel(), dtype=np.float32))
+    return left
+
+
+def _fine_lashes(lashes, eyes, keep=0.5):
+    """Shorter, finer lashes: every lash tip is drawn back towards the lid (the base mesh's are made
+    for a see-through lash picture; as solid shapes they are heavy black fringes)."""
+    me = lashes.data
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    eco = np.empty(len(eyes.data.vertices) * 3)
+    eyes.data.vertices.foreach_get("co", eco)
+    eco = eco.reshape(-1, 3)
+    for sign in (1, -1):
+        mine = np.where(co[:, 0] * sign > 0)[0]
+        ball = eco[eco[:, 0] * sign > 0]
+        if not len(mine) or not len(ball):
+            continue
+        dist = np.linalg.norm(co[mine] - ball.mean(axis=0), axis=1)
+        roots = mine[dist <= np.median(dist)]
+        tips = mine[dist > np.median(dist)]
+        for i in tips:
+            near = roots[np.argmin(np.linalg.norm(co[roots] - co[i], axis=1))]
+            co[i] = co[near] + (co[i] - co[near]) * keep
+    me.vertices.foreach_set("co", co.ravel())
+    me.update()
+
+
+def dress(parts, sheet, data=None, root=None):
+    """Skin on the body; the eyes; the lashes. A drawn (toon) style keeps flat colours: the iris, the
+    pupil and the highlight are then whole faces of the eyeball, each its own material."""
     body = parts.get("body")
+    toon = sheet.get("shading") == "toon"
     if body is not None:
-        body.data.materials.append(skin)
+        marks = _face_marks(data) if data is not None and not toon else None
+        if marks is not None:
+            co = np.empty(len(body.data.vertices) * 3, dtype=np.float32)
+            body.data.vertices.foreach_get("co", co)
+            attr = body.data.attributes.get("mg_rest") or body.data.attributes.new("mg_rest", "FLOAT_VECTOR", "POINT")
+            attr.data.foreach_set("vector", co)
+        body.data.materials.append(_skin_material(sheet, marks, root))
     lashes = parts.get("eyelashes")
+    eyes = parts.get("eyes")
     if lashes is not None:
         lashes.data.materials.append(_material("eyelashes", "#1a1410", 0.6))
-    eyes = parts.get("eyes")
+        lashes[KEEP_DETAIL] = True
+        if eyes is not None and not toon:
+            _fine_lashes(lashes, eyes, 0.3 if float(sheet.get("age") or 30) < 13 else 0.5)
     if eyes is None:
+        return
+    eyes[KEEP_DETAIL] = True
+    if not toon:
+        _eye_directions(eyes)
+        eyes.data.materials.append(_eye_material(sheet))
         return
     for m in (_material("sclera", "#ece8e2", 0.25, specular=0.6), _material("iris", sheet.get("eyes") or "#4a3322", 0.3),
               _material("pupil", "#050505", 0.15), _material("eye_glint", "#ffffff", 0.2)):
@@ -675,10 +935,16 @@ def render_clip_strips(out_dir, count=4):
 
 def build_character(step):
     """The job step: the body for the sheet, its skin and eyes, its clips. Returns what was made."""
-    made = build(step["body"], step["root"], step.get("cache"))
+    from . import rig as studio
+    bpy.context.scene[studio.COMPACT_BAKE] = True
     look = step.get("look") or {}
+    toon = look.get("shading") == "toon"
+    made = build(step["body"], step["root"], step.get("cache"), eye_cuts=2 if toon else 1)
+    hair_look = look.get("hair") or {}
     dress(made["parts"], {**(step.get("sheet") or {}),
-                          **{k: look[k] for k in ("skin", "eyes", "iris_deg", "glint") if look.get(k)}})
+                          **{k: look[k] for k in ("skin", "eyes", "iris_deg", "glint", "shading") if look.get(k)},
+                          "stubble": hair_look.get("stubble"), "hair_colour": hair_look.get("colour")},
+          made["data"], step["root"])
     pieces = {}
     if look:
         from . import character_parts
@@ -822,7 +1088,10 @@ def rig_report(test_poses=None):
 
 POKE_POSES = ("arms_up", "knee_up", "twist")
 SKIN_PARTS = ("body",)
-NOT_CLOTH = ("body", "eyes", "eyelashes", "brows", "hair", "hair_strands", "hair_spikes", "ponytail", "bun", "glasses")
+# shoes are built round the foot and the foot inside them is removed, and an open shoe shows the
+# instep by design: they are not cloth the skin could show through
+NOT_CLOTH = ("body", "eyes", "eyelashes", "brows", "hair", "hair_strands", "hair_spikes", "ponytail", "bun", "glasses",
+             "sneakers", "shoes", "flats", "boots")
 
 
 def poke_through(objs, near=0.03):

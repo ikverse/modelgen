@@ -16,6 +16,15 @@ from modelgen.tools import character as ch
 GUY = {"name": "cool guy", "age": 26, "sex": "male", "build": "athletic"}
 
 
+@pytest.fixture(autouse=True)
+def no_critic(monkeypatch):
+    """No test has the critic review a character (a real agent run): the review is off unless a test
+    turns it on with its own stand-in."""
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda section, key, default=None:
+                        False if (section, key) == ("characters", "review") else real(section, key, default))
+
+
 # --- the sheet --------------------------------------------------------------------------------------
 
 def test_a_sheet_is_filled_in_and_every_default_is_listed():
@@ -246,6 +255,19 @@ def test_a_person_described_for_a_game_rig_is_still_a_person(text):
     assert families.guess(text) == "person"
 
 
+@pytest.mark.parametrize("text", ["a human skeleton", "a spooky skeleton man", "a skeleton warrior with a sword",
+                                  "chef's knife", "a woman's handbag", "a soldier helmet", "boy's bicycle",
+                                  "a baby's crib", "a firefighter helmet with a visor"])
+def test_a_skeleton_or_a_thing_a_person_owns_is_not_a_person(text):
+    assert not families.person_word(text) and families.guess(text) != "person"
+
+
+@pytest.mark.parametrize("text", ["a chef holding a knife", "a soldier in a helmet", "a woman with a handbag",
+                                  "a girl's older brother, a teenage boy"])
+def test_a_person_with_a_thing_is_still_a_person(text):
+    assert families.guess(text) == "person"
+
+
 def test_the_title_finds_a_person_when_the_request_buries_it():
     assert pipeline.asks_for_person("a figure for my game, standing", "cool leather jacket guy")
     assert not pipeline.asks_for_person("a red mug", "red mug")
@@ -363,6 +385,106 @@ def test_a_next_version_with_no_changes_is_refused(monkeypatch):
     db.update_version(proj["name"], 1, status="done", passed=1)
     out = asyncio.run(pipeline._try_character(proj["name"], None, None, True))
     assert out["ok"] is False and "say what to change" in out["error"]
+
+
+def _reviewed_guy(monkeypatch, changes):
+    proj = db.create_project("guy", "a cool guy")
+    folder = pipeline.version_dir(proj["name"], 1)
+    folder.mkdir(parents=True)
+    (folder / "plan.json").write_text(json.dumps({"kind": "character", "character": ch.clean(GUY)[0]}), encoding="utf-8")
+    db.add_version(proj["name"], 1)
+    db.update_version(proj["name"], 1, status="done", passed=0, score=62,
+                      review={"score": 62, "summary": "plain", "changes": changes})
+    db.update_project(proj["name"], base_version=1)
+    seen = {}
+
+    async def designer(project, text, before=None):
+        seen["text"] = text
+        return {"sheet": ch.clean({**before, "age": 40})[0], "assumed": [], "notes": ""}
+
+    async def build(project, sheet, assumed, notes=""):
+        seen["age"] = sheet["age"]
+        return {"ok": True, "character": True, "version": 2}
+
+    monkeypatch.setattr(pipeline, "_designer", designer)
+    monkeypatch.setattr(pipeline, "_run_character", build)
+    return proj, seen
+
+
+def test_a_next_version_with_no_words_makes_the_critics_changes(monkeypatch):
+    proj, seen = _reviewed_guy(monkeypatch, [{"target": "character", "parameter": "age", "change": "ten years older"},
+                                              {"target": "character", "change": "a red jacket instead of the black"}])
+    assert pipeline.open_changes(proj["name"]) == 2
+    out = asyncio.run(pipeline._try_character(proj["name"], None, None, True))
+    assert out["version"] == 2 and seen["age"] == 40
+    assert "ten years older" in seen["text"] and "a red jacket" in seen["text"] and "critic" in seen["text"]
+
+
+def test_a_reviewed_character_that_needs_nothing_is_still_refused_without_words(monkeypatch):
+    proj, _ = _reviewed_guy(monkeypatch, [])
+    out = asyncio.run(pipeline._try_character(proj["name"], None, None, True))
+    assert out["ok"] is False and "say what to change" in out["error"]
+
+
+def test_the_persons_own_words_are_not_mixed_with_the_critics_changes(monkeypatch):
+    proj, seen = _reviewed_guy(monkeypatch, [{"target": "character", "change": "a red jacket"}])
+    monkeypatch.setattr(pipeline.change_router, "direct_character", lambda *a, **k: None)
+    asyncio.run(pipeline._try_character(proj["name"], None, "give him glasses", True))
+    assert seen["text"] == "give him glasses"
+
+
+def test_the_report_of_a_reviewed_character_gives_its_score_and_first_changes(monkeypatch):
+    proj = db.create_project("guy", "a cool guy")
+    monkeypatch.setattr("modelgen.director.version_card", lambda *a, **k: None)
+    pipeline._report_character(proj["name"], {"version": 1, "summary": "A man.", "score": 71.0, "review": "Good clothes.",
+                                              "changes": [{"change": "a darker jacket"}], "assumed": []})
+    text = db.messages()[-1]["text"]
+    assert "71/100" in text and "a darker jacket" in text and "Build next version" in text
+
+
+# --- the look the tools build -------------------------------------------------------------------------
+
+def test_every_garment_says_how_it_hangs_and_every_shoe_how_it_is_made():
+    import ast
+    source = (config.PACKAGE / "bpy_lib" / "character_parts.py").read_text(encoding="utf-8")
+    node = next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
+                and any(getattr(t, "id", None) == "GARMENTS" for t in n.targets))
+    table = ast.literal_eval(node.value)
+    for name, g in table.items():
+        if g["kind"] == "shoes":
+            assert {"height", "sole", "heel", "toe"} <= set(g), name
+        elif g["kind"] in ("top", "bottom", "dress", "onesie"):
+            assert 0.0 <= g["fit"] <= 1.0, name
+    assert table["boots"]["height"] > table["sneakers"]["height"] > table["flats"]["height"]
+    assert table["leggings"]["fit"] == 0 and table["leather_jacket"]["collar"] > 0 and table["leather_jacket"]["zip"]
+    # boots show: a shaft well up the shin, thicker than a shoe's collar
+    assert table["boots"]["height"] >= 0.18 and table["boots"]["shaft"] > 0.008
+    # an open front is a V: narrow at the hem, wider at the chest; a leather jacket is a biker's
+    for name in ("jacket", "leather_jacket", "cardigan"):
+        assert 0 < table[name]["open_hem"] < table[name]["open"], name
+    biker = table["leather_jacket"]
+    assert biker["belt"] and biker["epaulettes"] and biker["biker"] and biker["lapel"] > 0.2
+    looks = ast.literal_eval(next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
+                                  and any(getattr(t, "id", None) == "HAIR_LOOK" for t in n.targets)).value)
+    assert set(looks) == set(ch.HAIR_STYLES) - {"bald"}
+    assert looks["undercut"]["quiff"] > 0 and looks["undercut"]["sides"]["length"] > 0  # short sides, not shaved
+
+
+def test_stubble_is_kept_on_a_man_and_never_on_a_child():
+    hair = {"style": "short", "colour": "#1a1a1a", "stubble": 0.6}
+    assert ch.clean({**GUY, "hair": hair})[0]["hair"]["stubble"] == 0.6
+    assert ch.clean({"age": 8, "sex": "male", "hair": hair})[0]["hair"]["stubble"] == 0.0
+    assert "stubble" not in ch.clean({**GUY, "hair": {"style": "short", "colour": "#1a1a1a"}})[0]["hair"]
+    with pytest.raises(ch.CharacterError):
+        ch.clean({**GUY, "hair": {**hair, "stubble": 3}})
+    assert ch.look(ch.clean({**GUY, "hair": hair})[0])["hair"]["stubble"] == 0.6
+
+
+def test_the_face_sliders_offered_cover_the_whole_face_and_all_exist():
+    known = set(ch.face_sliders())
+    assert len(ch.FACE_SLIDERS) >= 40 and (not known or set(ch.FACE_SLIDERS) <= known)
+    for part in ("chin", "cheek", "eye", "nose", "mouth", "forehead", "ear"):
+        assert sum(n.startswith(part) for n in ch.FACE_SLIDERS) >= 1, part
 
 
 # --- the checks ---------------------------------------------------------------------------------------
@@ -488,14 +610,44 @@ def test_every_style_builds_a_dressed_character_that_passes_every_check(style):
 
 
 @pytest.mark.blender
-def test_a_real_character_job_exports_a_skinned_animated_game_file():
-    sheet, assumed = ch.clean({**GUY, "clips": []})  # with no library clips: the rig_test loop
+def test_a_real_character_job_exports_a_skinned_animated_game_file(monkeypatch):
+    # with no library clips: the rig_test loop. The hardest look to carry into a game file: leather
+    # over cotton, denim, boots, an undercut and stubble.
+    sheet, assumed = ch.clean({**GUY, "clips": [], "hair": {"style": "undercut", "colour": "#3b2a1e", "stubble": 0.6},
+                               "outfit": [{"type": "tshirt", "colour": "#f2f2f2"}, {"type": "jeans", "colour": "#2f3e5c"},
+                                          {"type": "boots", "colour": "#1c1c1e"},
+                                          {"type": "leather_jacket", "colour": "#1c1c1e"}]})
     proj = db.create_project("cool guy", "a cool guy", options={"character": sheet, "assumed": assumed})
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda section, key, default=None:
+                        True if (section, key) == ("characters", "review") else real(section, key, default))
+    asked = []
+
+    async def review(project, number):  # the critic's stand-in: the build asks for a review of what it made
+        asked.append(number)
+        assert (pipeline.version_dir(project, number) / "renders" / "sheet_turntable.jpg").is_file()
+        return {"ok": True, "version": number, "score": 74.0, "passed": False, "summary": "A cool guy.",
+                "changes": [{"target": "character", "change": "a darker jacket"}]}
+
+    monkeypatch.setattr(pipeline, "_review_again", review)
     out = asyncio.run(pipeline._run_character(proj["name"], sheet, assumed))
     folder = pipeline.version_dir(proj["name"], out["version"])
     found = json.loads((folder / "checks.json").read_text(encoding="utf-8"))
-    assert out["ok"] and out["passed"], found["gates"]
+    assert out["ok"] and found["passed"], found["gates"]
+    assert asked == [out["version"]] and out["score"] == 74.0 and out["changes"][0]["change"] == "a darker jacket"
     assert found["game"]["triangles"]["game"] <= 20000
+    game = folder / "game" / f"{proj['name']}_game.glb"
+    data = game.read_bytes()
+    gltf = json.loads(data[20:20 + int.from_bytes(data[12:16], "little")])
+    meshes = {m["name"].split(".")[0]: m for m in gltf["meshes"]}
+    assert {"boots", "hair_locks", "jeans", "leather_jacket", "tshirt"} <= set(meshes)
+    assert len(meshes["boots"]["primitives"]) == 3                       # upper, sole and laces
+    assert "hair_sides" in meshes and "brows" in meshes                  # an undercut's short sides
+    assert len(meshes["leather_jacket"]["primitives"]) == 2              # leather and the zip
+    drawn = {m["name"] for m in gltf["materials"] if "baseColorTexture" in m.get("pbrMetallicRoughness", {})}
+    assert {"jeans", "leather_jacket", "tshirt", "boots", "skin", "eye", "hair"} <= drawn  # cloth, skin, eyes: pictures
+    assert all("normalTexture" in m for m in gltf["materials"] if m["name"] in ("jeans", "leather_jacket", "skin"))
+    assert len(data) < 14e6, f"{len(data) / 1e6:.1f} MB"                  # ten parts' pictures, kept small
     for path in [folder / "exports" / f"{proj['name']}.glb", folder / "game" / f"{proj['name']}_game.glb"]:
         data = path.read_bytes()
         size = int.from_bytes(data[12:16], "little")

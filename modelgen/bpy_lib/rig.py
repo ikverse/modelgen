@@ -1301,6 +1301,8 @@ def _plain_node_roughness():
             mat.update_tag()
 
 
+COMPACT_BAKE = "mg_compact_bake"  # set on a scene whose model has many baked parts (a character: skin, every
+                                   # garment, hair): pictures of 1024 px at most, all kept as JPEG
 BAKED_ATTR = "mg_baked_colour"
 BAKE_UV = "mg_bake_uv"
 BAKE_SAMPLES = 16          # rays per pixel: fine lines thinner than a pixel (mortar) blend in as in the renders
@@ -1434,7 +1436,8 @@ def _bake_size(objs):
     for o in objs:
         scale = o.matrix_world.to_scale()
         area += sum(p.area for p in o.data.polygons) * abs(scale.x * scale.y * scale.z) ** (2.0 / 3.0)
-    return 512 if area < 0.01 else 1024 if area < 1.0 else 2048
+    size = 512 if area < 0.01 else 1024 if area < 1.0 else 2048
+    return min(size, 1024) if bpy.context.scene.get(COMPACT_BAKE) else size
 
 
 def _output(mat):
@@ -1614,8 +1617,10 @@ def _bake_group(objs, label, need, size):
             scene.cycles.samples = samples
         pictures["normal"] = img
     for key, img in pictures.items():
-        if key in ("base", "emit") and not (key == "base" and "alpha" in wanted):
-            _as_jpeg(img)  # colour pictures: several times smaller; data pictures stay exact (PNG)
+        if (key in ("base", "emit") or scene.get(COMPACT_BAKE)) and not (key == "base" and "alpha" in wanted):
+            # colour pictures: several times smaller; data pictures stay exact (PNG) unless the scene
+            # asks for small files (a character's ten parts as PNG make a 24 MB file)
+            _as_jpeg(img, 90 if key in ("base", "emit") else 93)
         else:
             img.pack()
     return {m.name: {ch: pictures["rm" if ch in ("rough", "metal") else "base" if ch == "alpha" else ch]

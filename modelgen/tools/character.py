@@ -44,7 +44,14 @@ FACE_SLIDERS = ("head-scale-horiz-decr-incr", "head-scale-vert-decr-incr", "head
                 "nose-point-width-decr-incr", "mouth-scale-horiz-decr-incr", "mouth-lowerlip-volume-decr-incr",
                 "mouth-upperlip-height-decr-incr", "mouth-angles-down-up", "chin-width-decr-incr",
                 "chin-prominent-decr-incr", "chin-height-decr-incr", "cheek-bones-decr-incr",
-                "ear-scale-decr-incr", "neck-scale-horiz-decr-incr", "torso-vshape-decr-incr")
+                "ear-scale-decr-incr", "neck-scale-horiz-decr-incr", "torso-vshape-decr-incr",
+                "chin-jaw-drop-decr-incr", "chin-cleft-decr-incr", "chin-bones-decr-incr", "cheek-volume-decr-incr",
+                "cheek-inner-decr-incr", "eye-height2-decr-incr", "eye-trans-in-out", "eye-bag-decr-incr",
+                "eye-eyefold-down-up", "nose-curve-concave-convex", "nose-nostrils-width-decr-incr",
+                "nose-point-down-up", "nose-volume-decr-incr", "nose-greek-decr-incr",
+                "mouth-upperlip-volume-decr-incr", "mouth-cupidsbow-decr-incr", "mouth-laugh-lines-in-out",
+                "mouth-dimples-in-out", "mouth-trans-down-up", "forehead-scale-vert-decr-incr",
+                "forehead-temple-decr-incr", "ear-wing-decr-incr", "neck-double-decr-incr")
 MAX_GARMENTS = 6
 # typical skin tones (sRGB) by the largest ancestry share, light to deep within each
 SKIN = {"african": "#6b4430", "asian": "#d9ae8c", "caucasian": "#e3b9a0", "mixed": "#b9876a"}
@@ -223,6 +230,8 @@ def clean_look(raw, sheet, assumed):
                    "colour": _hex(hair.get("colour") or _grey_for(sheet["age"]) or "#3b2a1e", "character.hair.colour")}
     if hair.get("length") is not None and hair["style"] == "long":
         out["hair"]["length"] = _num(hair, "length", 0.0, 0.4, "character.hair")
+    if hair.get("stubble") is not None:  # 0 clean shaven .. 1 a heavy shadow (never on a child)
+        out["hair"]["stubble"] = _num(hair, "stubble", 0.0, 1.0, "character.hair") if sheet["age"] >= 15 else 0.0
     brows = given.get("brows") or {}
     if not isinstance(brows, dict):
         raise CharacterError("character.brows must be {colour, thickness, arch}")
@@ -427,7 +436,8 @@ def catalogue():
         "outfit": {"about": "[{type, colour, length}]: one inner top, one outer top, one bottom (or a dress, or a "
                             "onesie alone), one pair of shoes", "types": list(GARMENT_TYPES),
                    "outer": list(OUTER), "lengths": list(SKIRT_LENGTHS), "default": "plain clothes for the age"},
-        "hair": {"about": "{style, colour}", "styles": list(HAIR_STYLES)},
+        "hair": {"about": "{style, colour, stubble 0..1 (a man's beard shadow; leave out for none)}",
+                 "styles": list(HAIR_STYLES)},
         "brows": {"about": "{colour, thickness 0..1, arch 0..1}", "default": "the hair's colour, thin for a child"},
         "accessories": {"about": "[{type: glasses, shape: round|square, frame: thin|thick, colour}]"},
         "face": {"about": "{slider: -1..1}", "sliders": list(FACE_SLIDERS)},

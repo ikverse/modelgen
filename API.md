@@ -190,7 +190,7 @@ then no agent runs at all (`cost_usd` 0):
 | `style` | `realistic` | `realistic`, `cartoon`, `shonen_anime` or `gritty_anime`: proportions (head, eyes, legs), face, cel shading and an outline width for the drawn ones |
 | `look` | | hair, clothes and face in words (with plain words, the tailor and hair agents dress the character from it) |
 | `outfit` | plain clothes for the age | `[{"type", "colour", "length"}]`: one inner top, one outer top (`cardigan`, `jacket`, `leather_jacket`, `coat`), one bottom or a `dress` or a `onesie`, one pair of shoes; types in `GET /v1/characters` |
-| `hair` | by age and sex | `{"style", "colour"}`: `bald`, `buzz`, `short`, `crew`, `undercut`, `medium`, `bob`, `long`, `ponytail`, `bun`, `spiky`, `curly`, `afro` |
+| `hair` | by age and sex | `{"style", "colour", "stubble": 0..1}` (stubble: a man's beard shadow, left out for none): `bald`, `buzz`, `short`, `crew`, `undercut`, `medium`, `bob`, `long`, `ponytail`, `bun`, `spiky`, `curly`, `afro` |
 | `brows` | the hair's colour | `{"colour", "thickness": 0..1, "arch": 0..1}` |
 | `accessories` | | `[{"type": "glasses", "shape": "round" or "square", "frame": "thin" or "thick", "colour"}]` |
 | `face` | | `{"slider": -1..1}`: nose, eyes, mouth, chin, head shape...; the names in `GET /v1/characters` |
@@ -207,7 +207,10 @@ per finger, `thigh_l`, `calf_l`, `foot_l`, `ball_l` and the same on the right) a
 at most four bones per vertex, in the GLB and FBX files (full and game). The game file is held to
 20 000 triangles, with lower-detail versions that keep the skeleton. Clothes, shoes, hair, brows
 and glasses are separate meshes skinned to the same skeleton (body skin hidden under clothes is
-removed). A drawn style's materials carry `mg_toon_colors`, `mg_toon_stops`, `mg_toon_light` (cel
+removed). Cloth, leather, skin, eyes and hair carry their look as pictures in the GLB (base colour,
+roughness and a normal map per part, 1024 px, JPEG): a realistic character's game file is about 7
+MB. A character built in the chat is also scored by the critic; a `/v1` job's character is not (no
+review cost): it has no `score`, and `passed` is whether its measured checks passed. A drawn style's materials carry `mg_toon_colors`, `mg_toon_stops`, `mg_toon_light` (cel
 bands) and `mg_outline` (outline width, metres) as material extras: draw them as toon shading with an
 inverted-hull outline. Its clips come from the free Quaternius Universal Animation Library (CC0,
 `assets_cc0\animations`), moved onto the character's own skeleton, named in lower case

@@ -172,22 +172,28 @@ Blender run: MakeHuman's free body data (CC0, as packaged by the Anny body model
 unless you give one. Every character gets a **53-bone game skeleton** (the usual names: `pelvis`,
 `spine_01`, `upperarm_l`, fingers...) and skin weights, kept in the GLB and FBX files and in the game
 files (20,000 triangles, lower-detail versions keep the skeleton). The viewer plays its clips; a
-clip picker appears when it has more than one. Ask for changes in words ("make her ten years
-older"). A robot, an animal, a statue or a monster is not a person: the team builds those as
+clip picker appears when it has more than one. Annie then reviews it from its pictures and scores it
+on the character rubric (`characters.review` in `config.yaml` turns that off); "Build next version"
+makes her changes, or ask for your own in words ("make her ten years older"). A robot, an animal, a statue or a monster is not a person: the team builds those as
 stylised figures.
 
-A tailor agent chooses the clothes and a hair agent the hair, brows and face from the designer's
-words; the tools cut every garment from shells that already fit the body (tops, trousers, skirts,
-dresses, coats, shoes) and grow the hair from the scalp, so everything fits and moves with the
-skeleton. Four styles: realistic, cartoon, shonen anime and gritty anime (bigger heads and eyes,
+A tailor agent chooses the clothes and a hair agent the hair, stubble, brows and face from the
+designer's words; the tools cut every garment from shells that already fit the body and then give it
+its cut (a jacket hangs from the shoulders, trouser legs fall straight, cloth spans the hollows of the
+body), its cloth (denim, leather, cotton, knit, with folds, hems, seams and stitches), a collar, a zip
+and belt loops where it has them. Shoes are built round the foot: a toe box, a sole with a heel,
+laces, a boot's shaft. Hair is locks lying over the scalp with a soft hairline; skin has lips, pores,
+stubble and lines of age; eyes have a drawn iris. All of it is baked into pictures in the game file,
+so it looks the same in a game engine as in the renders, and everything moves with the skeleton. Four styles: realistic, cartoon, shonen anime and gritty anime (bigger heads and eyes,
 cel shading and an ink outline for the drawn ones; never a copy of a named character). Ponytails,
 long hair, skirts and coat tails swing on spring chains run by ModelGen's own small physics engine
 (`modelgen\physics`): baked into every clip for game engines, and run live in the viewer, whose clip
 picker also has a "ragdoll drop". Every character gets 12 everyday animation clips (idle, walk, jog,
 sprint, jumps, a punch, talking, dancing, sitting, crouching) from the free Quaternius Universal
 Animation Library, moved onto its own skeleton; ask for "all" 42 or name the ones you want. Honest
-limits: faces are clean but plain, hair is a solid shape rather than strands, and the drawn styles
-are a general look, not a studio's art.
+limits: faces have no expressions, hair is locks rather than single strands, cloth does not wrinkle
+anew as the body moves (its folds are drawn in), and the drawn styles are a general look, not a
+studio's art.
 
 Every finished model, however it was made, also gets **game-ready files** in its `game` folder
 (they are listed in the Export stage and are in the *All of it* zip): `<name>_game.glb` within the triangle limit of its family, with
