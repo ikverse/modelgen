@@ -953,6 +953,11 @@ def build_character(step):
         if look.get("shading") == "toon":
             character_parts.toonify([o for o in bpy.context.scene.objects if o.type == "MESH" and o.get(helpers.PART_KEY)],
                                     made["rig"], look.get("outline", 0.004))
+    mouth, expressions = {}, []
+    if step.get("expressions", True):  # teeth, tongue and the face's shape keys (blink, smile, talk...)
+        mouth = mouth_parts(made["data"], made["rig"], step["root"], step.get("cache"))
+        expressions = add_expressions({**made["parts"], **pieces, **mouth}, step["body"], made["data"], step["root"],
+                                      step.get("cache"))
     clips = []
     if step.get("library") and step.get("library_clips"):
         from . import retarget
@@ -981,13 +986,169 @@ def build_character(step):
         pb.location = (0, 0, 0)
         pb.scale = (1, 1, 1)
     bpy.context.scene.frame_set(bpy.context.scene.frame_start)
-    every = {**made["parts"], **pieces}
+    every = {**made["parts"], **pieces, **mouth}
     lo, hi = helpers.bounds(list(every.values()))
     return {"height": round(made["height"], 4), "bones": len(made["rig"].data.bones), "clips": clips,
-            "springs": springs,
+            "springs": springs, "expressions": expressions,
             "size": [round(v, 4) for v in (hi - lo)], "ground": round(lo.z, 5),
             "parts": {o.name: {"vertices": len(o.data.vertices), "faces": len(o.data.polygons)}
                       for o in every.values()}}
+
+
+# --- face expressions -------------------------------------------------------------------
+#
+# Shape keys made from the CC0 ARKit-style face units MakeHuman's community made for this same base
+# mesh (assets_cc0/face_units: one "vertex dx dy dz" line per moved vertex, like the body targets).
+# The units move the skin, the lashes, the lower teeth and the tongue (the base mesh carries teeth
+# and a tongue as helper pieces), so the mouth opens with its teeth. A key is a mix of units; a game
+# or the viewer sets each key's weight 0..1.
+
+FACE_UNITS = "face_units/faceunits"  # beside the body data folder, in assets_cc0
+EXPRESSIONS = {
+    "blink_l": {"eyeBlinkLeft": 1.0},
+    "blink_r": {"eyeBlinkRight": 1.0},
+    "blink": {"eyeBlinkLeft": 1.0, "eyeBlinkRight": 1.0},
+    "smile": {"mouthSmileLeft": 1.0, "mouthSmileRight": 1.0, "cheekSquintLeft": 0.8, "cheekSquintRight": 0.8,
+              "eyeSquintLeft": 0.35, "eyeSquintRight": 0.35, "mouthDimpleLeft": 0.3, "mouthDimpleRight": 0.3,
+              "jawOpen": 0.08},
+    "angry": {"browDownLeft": 1.0, "browDownRight": 1.0, "noseSneerLeft": 0.8, "noseSneerRight": 0.8,
+              "eyeSquintLeft": 0.5, "eyeSquintRight": 0.5, "mouthPressLeft": 0.6, "mouthPressRight": 0.6,
+              "mouthFrownLeft": 0.6, "mouthFrownRight": 0.6, "mouthUpperUpLeft": 0.2, "mouthUpperUpRight": 0.2},
+    # mouth shapes for talking: "ah", "oh", "ee" and the closed lips of m, b and p
+    "mouth_open": {"jawOpen": 0.55, "mouthLowerDownLeft": 0.2, "mouthLowerDownRight": 0.2},
+    "mouth_o": {"jawOpen": 0.3, "mouthFunnel": 0.7, "mouthPucker": 0.35},
+    "mouth_ee": {"jawOpen": 0.15, "mouthStretchLeft": 0.55, "mouthStretchRight": 0.55, "mouthSmileLeft": 0.2,
+                 "mouthSmileRight": 0.2},
+    "mouth_mbp": {"mouthPressLeft": 0.7, "mouthPressRight": 0.7, "mouthRollLower": 0.25, "mouthRollUpper": 0.2},
+}
+# the base mesh's own pieces inside the mouth: (groups, colour, roughness)
+MOUTH_PARTS = {"teeth": (("helper-upper-teeth", "helper-lower-teeth"), "#e9e3d3", 0.3),
+               "tongue": (("helper-tongue",), "#b05a5e", 0.45)}
+KEYED_PARTS = {"body": ("body",), "eyelashes": ("helper-l-eyelashes-1", "helper-l-eyelashes-2",
+                                                 "helper-r-eyelashes-1", "helper-r-eyelashes-2"),
+               "teeth": MOUTH_PARTS["teeth"][0], "tongue": MOUTH_PARTS["tongue"][0]}
+FOLLOW_SKIN = ("brows",)  # pieces laid on the skin: each vertex moves as the nearest skin vertex does
+SAME_VERTEX = 0.002       # metres: a part's vertex this close to a base-mesh vertex is that vertex
+_UNITS = {}
+
+
+def face_units_dir(root):
+    return os.path.join(os.path.dirname(os.path.normpath(root)), *FACE_UNITS.split("/"))
+
+
+def face_unit(path):
+    """One face unit's offsets as (vertex indices, offsets), unscaled, Z up, read once."""
+    if path not in _UNITS:
+        with open(path, encoding="utf-8") as f:
+            rows = [line.split() for line in f if line.strip() and not line.startswith("#")]
+        idx = np.array([int(r[0]) for r in rows], dtype=np.int64)
+        _UNITS[path] = (idx, _to_z_up([[float(x) for x in r[1:4]] for r in rows]).reshape(-1, 3))
+    return _UNITS[path]
+
+
+def expression_offsets(units_dir, recipe, count):
+    """The offsets of every base-mesh vertex (count of them) for one expression's mix of units;
+    units missing from the folder are skipped."""
+    out = np.zeros((count, 3))
+    for name, w in recipe.items():
+        path = os.path.join(units_dir, name + ".target")
+        if os.path.isfile(path):
+            idx, off = face_unit(path)
+            keep = idx < count
+            out[idx[keep]] += w * off[keep]
+    return out
+
+
+def body_scale(body, root, cache_dir=None):
+    """How much make_body scaled the shaped base mesh (to the body's height), times a drawn style's
+    head size: the face units are made for the unscaled mesh."""
+    data = body_data(root, cache_dir)
+    prop = body.get("style_proportions") or {}
+    verts = restyle(data, data.shape(body), prop)
+    faces, _ = data.faces(["body"])
+    z = verts[sorted({v for f in faces for v in f})][:, 2]
+    want = float(body.get("height_cm") or typical_height_cm(body.get("age", 25), body.get("female", 0.5))) / 100.0
+    return want / max(float(z.max() - z.min()), 1e-6) * float(prop.get("head", 1.0))
+
+
+def mouth_parts(made, rig, root, cache_dir=None):
+    """The teeth and the tongue: the base mesh's own pieces inside the mouth, skinned wholly to the
+    head (the face units open the jaw), in plain materials. Returns {name: object}."""
+    data = body_data(root, cache_dir)
+    out = {}
+    for name, (groups, colour, rough) in MOUTH_PARTS.items():
+        groups = [g for g in groups if g in data.groups]
+        faces = [f for g in groups for f in data.groups[g]["faces"]]
+        uvs = [u for g in groups for u in data.groups[g]["uvs"]]
+        if not faces:
+            continue
+        obj, _ = skinned_part(name, made, faces, uvs, rig)
+        for vg in list(obj.vertex_groups):
+            obj.vertex_groups.remove(vg)
+        obj.vertex_groups.new(name="head").add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
+        obj.data.materials.append(_material(f"{name}_mat", colour, roughness=rough, subsurface=0.1))
+        out[name] = obj
+    return out
+
+
+def add_expressions(parts, body, made, root, cache_dir=None, units_dir=None):
+    """Shape keys for every expression (EXPRESSIONS) on the body, lashes, teeth and tongue, and on
+    the pieces laid on the skin (brows). parts: {name: object}. Returns the key names made ([]
+    without the face units)."""
+    from mathutils.kdtree import KDTree
+    units_dir = units_dir or face_units_dir(root)
+    if not os.path.isdir(units_dir):
+        return []
+    data = body_data(root, cache_dir)
+    positions = np.asarray(made["vertices"])
+    count = len(positions)
+    scale = body_scale(body, root, cache_dir)
+    offsets = {k: expression_offsets(units_dir, r, count) * scale for k, r in EXPRESSIONS.items()}
+    keyed = []
+    for name, groups in KEYED_PARTS.items():
+        obj = parts.get(name)
+        cand = sorted({v for g in groups if g in data.groups for v in data.groups[g]["verts"]})
+        if obj is None or obj.type != "MESH" or not cand:
+            continue
+        tree = KDTree(len(cand))
+        for i in cand:
+            tree.insert(Vector(positions[i]), int(i))
+        tree.balance()
+        near = [tree.find(obj.matrix_world @ v.co) for v in obj.data.vertices]
+        _keys(obj, {k: [Vector(off[i]) if d < SAME_VERTEX else Vector() for _, i, d in near]
+                    for k, off in offsets.items()})
+        keyed.append(name)
+    skin = parts.get("body")
+    if skin is not None and skin.data.shape_keys is not None:
+        for name, obj in parts.items():
+            if obj is not None and obj.type == "MESH" and name.split(".")[0].startswith(FOLLOW_SKIN):
+                _follow(obj, skin)
+                keyed.append(name)
+    return list(EXPRESSIONS) if keyed else []
+
+
+def _keys(obj, deltas):
+    """A shape key per name on obj from per-vertex offsets (a Basis first), all at weight 0."""
+    if obj.data.shape_keys is None:
+        obj.shape_key_add(name="Basis", from_mix=False)
+    for key, offs in deltas.items():
+        kb = obj.shape_key_add(name=key, from_mix=False)
+        for v, d in zip(kb.data, offs):
+            v.co = v.co + d
+        kb.value = 0.0
+
+
+def _follow(obj, skin, reach=0.03):
+    """Shape keys on a piece laid on the skin: each vertex moves as the nearest skin vertex does."""
+    from mathutils.kdtree import KDTree
+    basis = skin.data.shape_keys.key_blocks[0].data
+    tree = KDTree(len(basis))
+    for i, v in enumerate(basis):
+        tree.insert(skin.matrix_world @ v.co, i)
+    tree.balance()
+    near = [tree.find(obj.matrix_world @ v.co) for v in obj.data.vertices]
+    _keys(obj, {kb.name: [(kb.data[i].co - basis[i].co) if d < reach else Vector() for _, i, d in near]
+                for kb in skin.data.shape_keys.key_blocks[1:]})
 
 
 # --- checks ---------------------------------------------------------------------------

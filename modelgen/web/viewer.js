@@ -444,6 +444,77 @@ export function createViewer(container) {
     clipPick.addEventListener('change', () => { playClip(clipPick.value); emit('clip', { clip: clipPick.value }); });
     container.appendChild(clipPick);
   }
+  // ---- a character's face: the shape keys the file carries (blink, smile, angry, mouth shapes).
+  // The eyes blink by themselves every few seconds; the face picker holds a mood or talks (the
+  // mouth shapes in a loose, random order).
+  const FACES = ['none', 'smile', 'angry', 'talk'];
+  const TALK = ['mouth_open', 'mouth_o', 'mouth_ee', 'mouth_mbp', 'mouth_open'];
+  let face = null, facePick = null;
+  function setupFace() {
+    const meshes = [];
+    if (model) model.traverse((o) => { if (o.isMesh && o.morphTargetDictionary && o.morphTargetInfluences) meshes.push(o); });
+    const names = new Set();
+    meshes.forEach((m) => Object.keys(m.morphTargetDictionary).forEach((k) => names.add(k)));
+    face = names.has('blink') ? { meshes, names, mood: 'none', want: {}, now: {}, blinkIn: 1.5, blinkT: -1,
+      talkIn: 0, talkKey: null } : null;
+  }
+  function faceKeyNames() { return face ? Array.from(face.names) : []; }
+  function setKey(name, value) {
+    if (!face) return;
+    face.meshes.forEach((m) => {
+      const i = m.morphTargetDictionary[name];
+      if (i !== undefined) m.morphTargetInfluences[i] = value;
+    });
+  }
+  function setFace(mood) {
+    if (!face || !FACES.includes(mood)) return false;
+    face.mood = mood;
+    face.talkIn = 0;
+    if (facePick && facePick.value !== mood) facePick.value = mood;
+    if (!playing) setPlaying(true);
+    return true;
+  }
+  function stepFace(dt) {
+    if (!face) return;
+    const want = {};
+    if (face.mood === 'smile' || face.mood === 'angry') want[face.mood] = 1;
+    if (face.mood === 'talk') {
+      face.talkIn -= dt;
+      if (face.talkIn <= 0) {
+        face.talkKey = Math.random() < 0.15 ? null : TALK[Math.floor(Math.random() * TALK.length)];
+        face.talkIn = 0.09 + Math.random() * 0.12;
+      }
+      if (face.talkKey) want[face.talkKey] = 0.55 + Math.random() * 0.1;
+    }
+    face.blinkIn -= dt;
+    if (face.blinkIn <= 0 && face.blinkT < 0) { face.blinkT = 0; face.blinkIn = 2.2 + Math.random() * 3.5; }
+    if (face.blinkT >= 0) {
+      face.blinkT += dt;
+      const t = face.blinkT / 0.16;   // a blink: shut in 0.08 s, open in 0.08 s
+      want.blink = t < 1 ? 1 - Math.abs(2 * t - 1) : 0;
+      if (t >= 1) face.blinkT = -1;
+    }
+    face.names.forEach((n) => {
+      const goal = want[n] || 0;
+      const was = face.now[n] || 0;
+      const v = n === 'blink' ? goal : was + (goal - was) * Math.min(1, dt * 14);   // moods ease in and out
+      if (v !== was) { face.now[n] = v; setKey(n, v); }
+    });
+  }
+  function showFacePicker() {
+    if (facePick) { facePick.remove(); facePick = null; }
+    if (!face) return;
+    facePick = document.createElement('select');
+    facePick.className = 'v3-face-pick';
+    facePick.title = 'Choose the face: a mood or talking (the eyes blink by themselves)';
+    facePick.setAttribute('aria-label', facePick.title);
+    facePick.style.cssText = 'position:absolute;left:' + (clipPick ? 196 : 8) + 'px;bottom:8px;z-index:2;max-width:120px;padding:3px 6px;'
+      + 'border:1px solid rgba(128,128,128,.45);border-radius:6px;background:rgba(255,255,255,.88);color:#222;font:12px system-ui,sans-serif';
+    FACES.forEach((n) => { const o = document.createElement('option'); o.value = n; o.textContent = n === 'none' ? 'face: still' : 'face: ' + n; facePick.appendChild(o); });
+    facePick.value = face.mood;
+    facePick.addEventListener('change', () => { setFace(facePick.value); emit('face', { face: facePick.value }); });
+    container.appendChild(facePick);
+  }
   function setPlaying(on) { playing = hasMotion() && !!on; clock.getDelta(); return playing; }
   function isPlaying() { return playing; }
 
@@ -455,6 +526,7 @@ export function createViewer(container) {
       if (mixer) mixer.update(dt);
       if (springs) springs.update(dt);
     }
+    stepFace(dt);
     fx.forEach((f) => {
       f.node.getWorldPosition(f.origin);
       f.next -= dt;
@@ -1394,6 +1466,8 @@ export function createViewer(container) {
     makeGrid();
     setupMotion(gltf);
     showClipPicker();
+    setupFace();
+    showFacePicker();
     if (!before) setView('iso', false);
     else if (!sameFrame(before, modelBox)) fit(false);
     updateDims();
@@ -1404,6 +1478,8 @@ export function createViewer(container) {
     tween = null;
     clearMotion();
     if (clipPick) { clipPick.remove(); clipPick = null; }
+    if (facePick) { facePick.remove(); facePick = null; }
+    face = null;
     if (measureOn || mpts.length) clearMeasure();
     if (section.on) setSection(null);
     if (selected != null || selMeshes.size) select(null);
@@ -1489,6 +1565,7 @@ export function createViewer(container) {
     load, clear, reset, setAutoRotate, setWireframe, setLighting, nextLighting,
     refreshBackground: background, hasModel: () => !!model,
     hasMotion, setPlaying, isPlaying, clipNames, playClip, getClip: () => currentClip,
+    faceNames: () => (face ? FACES.slice() : []), faceKeyNames, setFace, getFace: () => (face ? face.mood : null),
     on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
     fit, setView, setOrtho, isOrtho, setRotateSpeed,
     setDisplayMode, getDisplayMode: () => mode,
