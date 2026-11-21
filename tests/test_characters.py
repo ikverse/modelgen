@@ -232,6 +232,52 @@ def test_a_person_word_picks_the_person_family(text):
     assert families.guess(text) == "person" and families.person_word(text)
 
 
+DIRECTOR_REWRITE = ("A cool guy in a leather jacket. Realistic style game character. Defaults: adult man, around "
+                    "1.80 m tall, confident relaxed look, black leather biker jacket over a plain white or dark "
+                    "t-shirt, dark slim jeans, black boots, short styled dark hair, light stubble. For game use with "
+                    "a game skeleton, rendered in a neutral standing pose. Original person, not copying any named "
+                    "character.")
+
+
+@pytest.mark.parametrize("text", [DIRECTOR_REWRITE, "a woman, rigged with a game skeleton, for animation",
+                                  "a teenage girl in a T-pose, rigged for animation",
+                                  "an old man with a skeleton rig for Unity"])
+def test_a_person_described_for_a_game_rig_is_still_a_person(text):
+    assert families.guess(text) == "person"
+
+
+def test_the_title_finds_a_person_when_the_request_buries_it():
+    assert pipeline.asks_for_person("a figure for my game, standing", "cool leather jacket guy")
+    assert not pipeline.asks_for_person("a red mug", "red mug")
+
+
+def test_a_spec_that_is_a_person_goes_to_the_character_path_not_the_team(monkeypatch):
+    proj = db.create_project("dancer", "a dancing figure for my game")
+    monkeypatch.setattr(pipeline, "_research", lambda *a, **k: _none())
+    monkeypatch.setattr(pipeline, "_try_library", lambda *a, **k: _none())
+    monkeypatch.setattr(config, "blender_path", lambda: "blender.exe")
+
+    async def brief(project, request, sheet=None):
+        return {"object": "a dancer", "family": "person", "use": "game"}
+
+    called = {}
+
+    async def try_character(project, request, changes, next_version, force=False):
+        called["force"] = force
+        return {"ok": True, "character": True, "version": 1} if force else None
+
+    monkeypatch.setattr(pipeline, "_brief", brief)
+    monkeypatch.setattr(pipeline, "_try_character", try_character)
+    monkeypatch.setattr(pipeline, "_architect", lambda *a, **k: pytest.fail("the team may not plan a person"))
+    monkeypatch.setattr(ch, "available", lambda: True)
+    out = asyncio.run(pipeline._run(proj["name"], "a dancing figure for my game", None))
+    assert out["character"] and called["force"] is True
+
+
+async def _none():
+    return None
+
+
 @pytest.mark.parametrize("text, family", [("a robot man", "character"), ("a cartoon dog", "character"),
                                           ("a dragon", "character"), ("statue of a woman", "character"),
                                           ("a park with people", "scene"), ("car engine piston", "mechanical")])

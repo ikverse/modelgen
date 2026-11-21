@@ -308,7 +308,7 @@ _STYLED_CHARACTER = re.compile(r"\b(anime|manga|cartoon|toon|chibi|shonen|shoune
                                r"attack on titan)\b", re.IGNORECASE)
 _NOT_A_PERSON = re.compile(r"\b(robots?|androids?|cyborgs?|mechs?|aliens?|zombies?|monsters?|creatures?|"
                            r"dragons?(?! ?ball)|dinosaurs?|animals?|dogs?|cats?|horses?|birds?|bears?|rabbits?|"
-                           r"fish(es)?|statues?|figurines?|toys?|dolls?|mascots?|skeletons?|ghosts?|snowm[ae]n|"
+                           r"fish(es)?|statues?|figurines?|toys?|dolls?|mascots?|ghosts?|snowm[ae]n|"
                            r"scarecrows?|mannequins?)\b", re.IGNORECASE)
 
 

@@ -356,6 +356,13 @@ async def _run(project, request, changes, next_version=False):
         if changes:  # changes asked for before any version was built: they shape the first one
             request += f"\n\nThe person also asked for these changes: {changes}"
         spec = await _brief(project, request, sheet)
+        if not sheet and families.of(spec) == "person" and character.available():
+            # the words missed it, the brief did not: a person is the character path's, never the team's
+            db.add_event("warning", project=project, agent="director",
+                         data={"text": "the spec is a person: the character path builds it, not the team"})
+            made = await _try_character(project, request, None, False, force=True)
+            if made is not None:
+                return made
         if sheet:
             spec["mechanism_custom"] = custom
         db.update_project(project, spec=spec, status="planning")
@@ -963,11 +970,18 @@ async def _dress(project, text, sheet):
     return cleaned, notes
 
 
-async def _try_character(project, request, changes, next_version):
+def asks_for_person(text, title=None):
+    """Whether a request asks for a person: its text, or the project's title (the person's own
+    words, which the director's longer rewrite of a request can bury)."""
+    return families.guess(text) == "person" or bool(title and families.guess(title) == "person")
+
+
+async def _try_character(project, request, changes, next_version, force=False):
     """A person the character path builds: from the sheet a program sent (the job's character), from
     the designer's sheet for a request in plain words that asks for a person, or a change to a
     character built so. Returns the build's outcome, or None when this is not a person (or the body
-    data is missing: the team then builds a stylised figure)."""
+    data is missing: the team then builds a stylised figure). force: the brief already found a
+    person (its spec's family), whatever the words say."""
     proj = db.get_project(project) or {}
     options = proj.get("options") or {}
     if (changes or next_version) and db.versions(project):
@@ -993,7 +1007,7 @@ async def _try_character(project, request, changes, next_version):
         sheet, assumed = character.clean(options["character"])
         return await _run_character(project, sheet, (options.get("assumed") or []) + assumed)
     text = request or proj.get("request") or ""
-    if families.guess(text) != "person":
+    if not (force or asks_for_person(text, proj.get("title"))):
         return None
     if not character.available():
         db.add_event("warning", project=project, agent="director",
