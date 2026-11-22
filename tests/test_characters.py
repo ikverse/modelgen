@@ -828,6 +828,7 @@ def test_the_character_research_keeps_photos_and_runs_once(monkeypatch):
     asyncio.run(pipeline._character_research(proj["name"], sheet))
     assert len(calls) == 1 and calls[0][0] == "researcher"
     assert "REAL PEOPLE" in calls[0][1] and "leather jacket" in calls[0][1] and "never a named character" in calls[0][1]
+    assert "api.openverse.org/v1/images" in calls[0][1]  # Wikimedia refuses most downloads: Openverse first
     assert db.get_project(proj["name"])["options"]["character_research"]["kept"] == 0
 
 

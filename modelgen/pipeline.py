@@ -1229,9 +1229,13 @@ async def _character_research(project, sheet):
         "3. The outfit or its main garment as really worn (the jacket, coat, dress...), and the hair style.",
         "For a drawn style (not realistic) one picture may show the general drawing style instead; never a "
         "named character from a show, game or film.",
-        "Use freely licensed photos: Wikimedia Commons is best (read a category or search page with WebFetch "
-        "and take the direct https://upload.wikimedia.org/... address of each image). Never a photo of a "
-        "private person from social media; public-domain or Creative Commons photos only.", "",
+        "Use freely licensed photos, found through Openverse first: WebFetch "
+        "https://api.openverse.org/v1/images/?q=<a few words>&license_type=commercial&page_size=20 (for example "
+        "q=man%20leather%20jacket) returns JSON; each result's `url` is the direct address of the photo (often "
+        "live.staticflickr.com): give that to save_reference_image. Wikimedia Commons is the fallback (the direct "
+        "https://upload.wikimedia.org/... address), but it often refuses downloads (HTTP 429): after one refusal "
+        "use Openverse. Never a photo of a private person from social media; public-domain or Creative Commons "
+        "photos only.", "",
         "In submit_references say in `photos` what each kept photo shows, in the order kept, and in `notes` "
         "what the character should take from them (proportions, how the garment hangs, the hairline)."])
     sink = {}
