@@ -303,6 +303,71 @@ def test_library_stances_stand_like_the_library_and_the_face_has_its_shape_keys_
             assert len(meshes[part]["primitives"][0]["targets"]) == len(made["expressions"]), (name, part)
 
 
+DRESS_PROBE = '''
+import json
+import bpy
+OUT = {out!r}
+
+
+def assemble(parts):
+    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("mg_rig"))
+    skirt = next(o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("dress_skirt")
+                 and not o.get("mg_outline"))
+    shell = next((o for o in bpy.data.objects if o.get("mg_outline") == skirt.name), None)
+    legs = {{b: arm.data.bones[b]["mg_collider"] for b in ("thigh_l", "thigh_r", "calf_l", "calf_r")}}
+    def into_legs(p):
+        for b, r in legs.items():
+            pb = arm.pose.bones[b]
+            h, t = arm.matrix_world @ pb.head, arm.matrix_world @ pb.tail
+            ab = t - h
+            s = max(0.0, min(1.0, (p - h).dot(ab) / ab.length_squared))
+            if (p - (h + ab * s)).length < 0.8 * r:
+                return True
+        return False
+    act = bpy.data.actions["walk_loop"]
+    arm.animation_data.action = act
+    a, b = (int(v) for v in act.frame_range)
+    worst = 0
+    for f in range(a, b + 1, 2):
+        bpy.context.scene.frame_set(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = skirt.evaluated_get(dg).to_mesh()
+        worst = max(worst, sum(1 for v in me.vertices if into_legs(skirt.matrix_world @ v.co)))
+        skirt.evaluated_get(dg).to_mesh_clear()
+    hems = [json.loads(bn["mg_spring"]).get("hem") for bn in arm.data.bones if bn.get("mg_spring")
+            and bn.name.startswith("spring_dress_skirt")]
+    json.dump({{"worst": worst, "verts": len(skirt.data.vertices),
+               "shell_groups": sorted({{g.name.split("_")[0] for g in shell.vertex_groups}}) if shell else None,
+               "hems": hems}}, open(OUT, "w"))
+'''
+
+
+@pytest.mark.blender
+@needs_library
+def test_a_knee_dress_walks_without_the_legs_coming_through_or_its_inside_showing(tmp_path):
+    # the hardest case of stage 4's known issue: a drawn girl's knee dress in Walk. Its chains are
+    # one hem (neighbours may part 5%, links between joints are kept out of the legs too), and the
+    # black ink outline follows the dress onto its chains (it stood still and showed through)
+    sheet = ch.clean({"name": "anime girl", "age": 17, "sex": "female", "build": "slim", "style": "shonen_anime",
+                      "hair": {"style": "long", "colour": "#e0457b"}, "clips": ["Walk_Loop"],
+                      "outfit": [{"type": "dress", "colour": "#2b4c9a", "length": "knee"},
+                                 {"type": "flats", "colour": "#f2f2f2"}]})[0]
+    probe = tmp_path / "probe.py"
+    probe.write_text(DRESS_PROBE.format(out=str(tmp_path / "probe.json")), encoding="utf-8")
+    result = blender.run_job([ch.build_step(sheet), ch.report_step(),
+                              {"kind": "assembly", "file": str(probe), "label": "probe the dress"}], timeout=900)
+    assert result.ok, result.traceback
+    found = json.loads((tmp_path / "probe.json").read_text(encoding="utf-8"))
+    assert found["shell_groups"] and "spring" in found["shell_groups"]       # the outline swings with the dress
+    assert len(found["hems"]) == 12 and all(h and h["closed"] for h in found["hems"])
+    assert all(0.03 <= r <= 0.06 for h in found["hems"] for r in h["radii"])
+    assert found["worst"] <= 0.01 * found["verts"], found                    # no leg through the dress
+    cover = result.outputs["character"]["springs"]["cover"]
+    assert set(cover) == {"walk_loop"}
+    gates = checks.character_checks(result.outputs["character"], result.outputs["rig_report"], sheet)["gates"]
+    assert gates["clothes_cover"]["pass"], gates["clothes_cover"]
+
+
 # --- words: who is a person ------------------------------------------------------------------------
 
 @pytest.mark.parametrize("text", ["a cool guy", "old woman with a cane", "baby girl", "a nerd", "teenage boy",

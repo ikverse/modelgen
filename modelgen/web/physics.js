@@ -60,6 +60,37 @@ class Cone {
   }
 }
 
+// The closest points of segments p-q and a-b as [s on p-q, t on a-b], each 0..1.
+function closestBetween(p, q, a, b) {
+  const d1 = new THREE.Vector3().subVectors(q, p), d2 = new THREE.Vector3().subVectors(b, a), r = new THREE.Vector3().subVectors(p, a);
+  const aa = d1.dot(d1), ee = d2.dot(d2), f = d2.dot(r);
+  const clamp = (x) => Math.min(1, Math.max(0, x));
+  if (aa < 1e-12 && ee < 1e-12) return [0, 0];
+  if (aa < 1e-12) return [0, clamp(f / ee)];
+  const c = d1.dot(r);
+  if (ee < 1e-12) return [clamp(-c / aa), 0];
+  const bb = d1.dot(d2), den = aa * ee - bb * bb;
+  let s = den > 1e-12 ? clamp((bb * f - c * ee) / den) : 0;
+  let t = (bb * s + f) / ee;
+  if (t < 0) { t = 0; s = clamp(-c / aa); } else if (t > 1) { t = 1; s = clamp((bb - c) / aa); }
+  return [s, t];
+}
+
+// A chain link moved out of a capsule when the link between its two joints passes through it
+// (bpy_lib/physics_bake.py push_link_out): both ends moved in proportion to how near each is.
+function pushLinkOut(pa, pb, col) {
+  const [s, t] = closestBetween(pa.pos, pb.pos, col.a, col.b);
+  const on = new THREE.Vector3().lerpVectors(pa.pos, pb.pos, s), axis = new THREE.Vector3().lerpVectors(col.a, col.b, t);
+  const d = on.sub(axis), dist = d.length(), need = col.radius + pa.radius * (1 - s) + pb.radius * s;
+  if (dist >= need) return false;
+  const n = dist > 1e-9 ? d.divideScalar(dist) : new THREE.Vector3(0, 0, 1);
+  const wa = (1 - s) * pa.invMass, wb = s * pb.invMass, total = wa * wa + wb * wb;
+  if (total < 1e-12) return false;
+  const k = (need - dist) / total;
+  pa.pos.addScaledVector(n, k * wa); pb.pos.addScaledVector(n, k * wb);
+  return true;
+}
+
 export class Chain {
   constructor(points, { stiffness = 0.25, drag = 0.1, gravity = 1, radius = 0.01 } = {}) {
     this.stiffness = stiffness; this.drag = drag; this.gravity = gravity;
@@ -116,6 +147,43 @@ export class World {
       ch.links.forEach((c) => c.solve(ch.particles, h));
       ch.particles.slice(1).forEach((p) => this.colliders.forEach((col) => col.pushOut(p)));
     }
+    this.holdHems(h);
+  }
+  // A skirt's or coat's chains are one hem (bpy_lib/physics_bake.py HemWorld, the same rule):
+  // neighbouring joints at the same height pulled back to their longest distance when they part
+  // further, then the chains' lengths and the colliders again.
+  addHem(sims, closed, stretch = 1.05) {
+    this.hems = this.hems || [];
+    this.hemChains = (this.hemChains || []).concat(sims);
+    const n = sims.length;
+    for (let k = 0; k < n; k++) {
+      let j = k + 1;
+      if (j === n) { if (!closed || n < 3) break; j = 0; }
+      for (let i = 1; i < Math.min(sims[k].particles.length, sims[j].particles.length); i++) {
+        const a = sims[k].particles[i], b = sims[j].particles[i];
+        this.hems.push([a, b, a.pos.distanceTo(b.pos) * stretch]);
+      }
+    }
+  }
+  holdHems(h) {
+    if (!this.hems || !this.hems.length) return;
+    for (let it = 0; it < 4; it++) {   // HEM_PASSES in physics_bake.py
+      for (const [a, b, most] of this.hems) {
+        const d = tmp.subVectors(b.pos, a.pos), dist = d.length();
+        if (dist > most && dist > 1e-9) {
+          d.multiplyScalar(0.5 * (dist - most) / dist);
+          a.pos.add(d); b.pos.sub(d);
+        }
+        this.colliders.forEach((col) => pushLinkOut(a, b, col));   // the cloth across, between two chains, out of a leg too
+      }
+      for (const ch of this.hemChains) {   // a link between two joints, not only the joints, stays out of the body
+        for (let i = 0; i + 1 < ch.particles.length; i++) this.colliders.forEach((col) => pushLinkOut(ch.particles[i], ch.particles[i + 1], col));
+      }
+      for (const ch of this.chains) {
+        ch.links.forEach((c) => c.solve(ch.particles, h));
+        ch.particles.slice(1).forEach((p) => this.colliders.forEach((col) => col.pushOut(p)));
+      }
+    }
   }
 }
 
@@ -164,10 +232,17 @@ export function characterSprings(model) {
     return pts;
   }
   model.updateMatrixWorld(true);
+  const hems = {};
   for (const c of chains) {
     c.sim = new Chain(targets(c), { stiffness: c.s.stiffness, drag: c.s.drag, gravity: c.s.gravity, radius: (c.s.radius || 0.01) * scale.y });
     world.chains.push(c.sim);
+    const hem = c.s.hem;
+    if (hem) {   // a hem's joints are as wide as half the gap to their neighbours
+      (hem.radii || []).forEach((r, i) => { if (c.sim.particles[i]) c.sim.particles[i].radius = r * scale.y; });
+      (hems[hem.piece] = hems[hem.piece] || { closed: !!hem.closed, stretch: hem.stretch || 1.05, sims: [] }).sims[hem.index] = c.sim;
+    }
   }
+  Object.values(hems).forEach((h) => world.addHem(h.sims.filter(Boolean), h.closed, h.stretch));
   return {
     chainBones: new Set(chains.flatMap((c) => c.row.map((b) => b.name))),
     update(dt) {

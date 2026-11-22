@@ -1252,7 +1252,7 @@ SKIN_PARTS = ("body",)
 # shoes are built round the foot and the foot inside them is removed, and an open shoe shows the
 # instep by design: they are not cloth the skin could show through
 NOT_CLOTH = ("body", "eyes", "eyelashes", "brows", "hair", "hair_strands", "hair_spikes", "ponytail", "bun", "glasses",
-             "sneakers", "shoes", "flats", "boots")
+             "sneakers", "shoes", "flats", "boots", "teeth", "tongue")  # teeth, tongue: inside the mouth by design
 
 
 def poke_through(objs, near=0.03):

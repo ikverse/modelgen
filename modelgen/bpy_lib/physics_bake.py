@@ -30,6 +30,13 @@ KINDS = {
     "tails": {"chains": 12, "bones": 5, "stiffness": 0.12, "drag": 0.15, "gravity": 0.8, "parent": "pelvis"},
 }
 LEG_MARGIN = 1.25  # leg colliders a quarter fatter than the leg: a hem clears the knee as it comes up
+# a skirt's or coat's chains are one hem: neighbouring joints at the same height may part to this
+# much of their rest distance and no further (a leg pushes the hem aside instead of coming through
+# between two chains), and each joint is as wide as half the gap to its neighbours (within these)
+HEMS = ("skirt", "tails")
+HEM_STRETCH = 1.05
+HEM_RADIUS = (0.03, 0.06)
+HEM_PASSES = 4  # times per substep the hem, its links and the colliders are settled together
 COLLIDER_BONES = ("pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head", "thigh_l", "thigh_r", "calf_l",
                   "calf_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r")
 
@@ -168,6 +175,41 @@ def _reweight(obj, kind, names, layout, along, keep_top=0.15):
                 groups[name].add([v.index], w / total, "REPLACE")
 
 
+OUTLINE_KEY = "mg_outline"  # character_parts.OUTLINE_KEY: on a drawn style's ink copy, the name of its piece
+
+
+def _outlines_follow(obj):
+    """A drawn style's ink outline of a piece (character_parts.toonify: an inside-out copy, made
+    before the chains) takes the piece's new weights, vertex for vertex, so it swings with it
+    instead of standing where the piece was (the piece's inside showed black)."""
+    for shell in bpy.context.scene.objects:
+        if shell.type != "MESH" or shell.get(OUTLINE_KEY) != obj.name or len(shell.data.vertices) != len(obj.data.vertices):
+            continue
+        shell.vertex_groups.clear()
+        groups = {g.index: shell.vertex_groups.new(name=g.name) for g in obj.vertex_groups}
+        for v in obj.data.vertices:
+            for g in v.groups:
+                if g.weight > 0:
+                    groups[g.group].add([v.index], g.weight, "REPLACE")
+
+
+def _hem(names, chains, closed):
+    """How a hanging piece's chains hold together as one hem: for each chain, each joint's
+    collision radius (half the gap to its neighbours at that height, so the cloth between two
+    joints clears a leg too) and its neighbours (the chain before and after; round the ring when
+    the piece goes all the way round)."""
+    n = len(names)
+    radii = []
+    for k in range(n):
+        row = []
+        for i in range(len(chains[k])):
+            gaps = [math.dist(chains[k][i], chains[j % n][i]) for j in (k - 1, k + 1) if (0 <= j < n or closed) and n > 1]
+            half = 0.5 * min(gaps) if gaps else HEM_RADIUS[0]
+            row.append(round(min(HEM_RADIUS[1], max(HEM_RADIUS[0], half)), 4))
+        radii.append(row)
+    return {"closed": bool(closed), "radii": radii}
+
+
 def add_springs(rig, pieces):
     """Chains for every swinging piece: bones added, weights moved. Returns the chains as
     [{"piece", "kind", "bones": [[names root first], ...], "settings"}]."""
@@ -187,45 +229,66 @@ def add_springs(rig, pieces):
         if kind == "skirt" and outer is not None:
             _, (o_angles, o_span, o_full) = outer["names"], outer["layout"][1:]
             _reweight(obj, kind, outer["names"], (layout[0], o_angles, o_span, o_full), along)
+            _outlines_follow(obj)
             continue
         names = _add_bones(rig, spec["parent"], piece, chains)
         _reweight(obj, kind, names, layout, along)
+        _outlines_follow(obj)
         if kind == "tails":
             outer = {"names": names, "layout": layout}
         settings = {k: spec[k] for k in ("stiffness", "drag", "gravity")}
         # a joint's collision radius: the cloth's own distance from the skin, so the hem between joints clears it
         settings["radius"] = 0.02 if kind == "ponytail" else 0.03
-        for row in names:
-            rig.data.bones[row[0]]["mg_spring"] = json.dumps({**settings, "chain": row})
-        made.append({"piece": piece, "kind": kind, "bones": names, "settings": settings})
+        hem = _hem(names, chains, layout[3]) if kind in HEMS and len(names) > 1 else None
+        for k, row in enumerate(names):
+            extra = {"hem": {"piece": piece, "index": k, "count": len(names), "closed": hem["closed"],
+                             "radii": hem["radii"][k], "stretch": HEM_STRETCH}} if hem else {}
+            rig.data.bones[row[0]]["mg_spring"] = json.dumps({**settings, "chain": row, **extra})
+        made.append({"piece": piece, "kind": kind, "bones": names, "settings": settings, "hem": hem})
     return made
 
 
 # --- colliders ---------------------------------------------------------------------------------------
 
-def fit_colliders(rig, body):
-    """A capsule per main body bone, its radius the typical distance of the bone's own skin from it."""
-    out = {}
-    co = _coords(body)
-    names = [g.name for g in body.vertex_groups]
+def _owned(obj):
+    """(coordinates, vertex group names, each vertex's strongest group or -1) of a mesh."""
+    co = _coords(obj)
+    names = [g.name for g in obj.vertex_groups]
     main = np.full(len(co), -1)
     best = np.zeros(len(co))
-    for v in body.data.vertices:
+    for v in obj.data.vertices:
         for g in v.groups:
             if g.weight > best[v.index]:
                 best[v.index], main[v.index] = g.weight, g.group
+    return co, names, main
+
+
+def fit_colliders(rig, body, covers=()):
+    """A capsule per main body bone, its radius the typical distance of the bone's own skin from it.
+    Skin under clothes is removed from the body (trousers over the legs), so a bone with no skin
+    left takes its radius from the clothes over it (`covers`: the pieces that do not swing), the
+    cloth's own distance less its ease; without that a coat over trousers had no legs to meet."""
+    out = {}
+    meshes = [(_owned(body), True)] + [(_owned(o), False) for o in covers if o is not None and o.type == "MESH"]
     for bone in COLLIDER_BONES:
-        if bone not in names or bone not in rig.data.bones:
-            continue
-        idx = np.where(main == names.index(bone))[0]
-        if len(idx) < 8:
+        if bone not in rig.data.bones:
             continue
         b = rig.data.bones[bone]
         a, t = np.array(b.head_local), np.array(b.tail_local)
         ab = t - a
-        s = np.clip(((co[idx] - a) @ ab) / max(ab @ ab, 1e-9), 0, 1)
-        d = np.linalg.norm(co[idx] - (a + s[:, None] * ab), axis=1)
-        out[bone] = float(np.percentile(d, 60)) * (LEG_MARGIN if bone.startswith(("thigh", "calf")) else 0.95)
+        found = []  # (skin first, then the piece covering the bone most; its points)
+        for (co, names, main), skin in meshes:
+            if bone in names:
+                idx = np.where(main == names.index(bone))[0]
+                if len(idx) >= 8:
+                    found.append((skin, len(idx), co[idx]))
+        if not found:
+            continue
+        skin, _, pts = max(found, key=lambda f: (f[0], f[1]))
+        s = np.clip(((pts - a) @ ab) / max(ab @ ab, 1e-9), 0, 1)
+        d = float(np.percentile(np.linalg.norm(pts - (a + s[:, None] * ab), axis=1), 60))
+        leg = bone.startswith(("thigh", "calf"))
+        out[bone] = d * (LEG_MARGIN if leg else 0.95) if skin else d * (1.05 if leg else 0.9)
     return out
 
 
@@ -281,6 +344,99 @@ def _aim(rig, row, positions):
         bpy.context.view_layer.update()
 
 
+class HemWorld(ph.World):
+    """The engine's world, and after every substep the hems held together: two neighbouring joints
+    of a hem at the same height pulled back to `stretch` times their rest distance when they part
+    further (they may come closer: the hem bunches), then the chains' lengths and the colliders again."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.hems = []  # (particle, particle, longest distance)
+        self.hem_chains = []  # the hems' chains: their links, not only their joints, are kept out of the body
+
+    def add_hem(self, sims, closed, stretch=HEM_STRETCH):
+        """Tie a hem's chains (ph.Chain, in order round the piece) joint to joint, roots left out."""
+        n = len(sims)
+        self.hem_chains += list(sims)
+        for k in range(n):
+            j = k + 1
+            if j == n:
+                if not closed or n < 3:
+                    break
+                j = 0
+            for pa, pb in list(zip(sims[k].particles, sims[j].particles))[1:]:
+                self.hems.append((pa, pb, ph.length(ph.sub(pa.pos, pb.pos)) * stretch))
+
+    def _substep(self, h):
+        super()._substep(h)
+        if not self.hems:
+            return
+        for _ in range(HEM_PASSES):
+            for pa, pb, most in self.hems:
+                d = ph.sub(pb.pos, pa.pos)
+                dist = ph.length(d)
+                if dist > most and dist > 1e-9:
+                    fix = ph.mul(d, 0.5 * (dist - most) / dist)
+                    pa.pos, pb.pos = ph.add(pa.pos, fix), ph.sub(pb.pos, fix)
+                for col in self.colliders:  # the cloth across, between two chains, out of a leg too
+                    push_link_out(pa, pb, col)
+            for ch in self.hem_chains:
+                for pa, pb in zip(ch.particles, ch.particles[1:]):
+                    for col in self.colliders:
+                        push_link_out(pa, pb, col)
+            for ch in self.chains:
+                for c in ch.links:
+                    c.solve(ch.particles, h)
+                for p in ch.particles[1:]:
+                    for col in self.colliders:
+                        col.push_out(p)
+
+
+def _closest_between(p, q, a, b):
+    """The closest points of segments p-q and a-b, as (s on p-q, t on a-b), each 0..1."""
+    d1, d2, r = ph.sub(q, p), ph.sub(b, a), ph.sub(p, a)
+    aa, ee, f = ph.dot(d1, d1), ph.dot(d2, d2), ph.dot(d2, r)
+    if aa < 1e-12 and ee < 1e-12:
+        return 0.0, 0.0
+    if aa < 1e-12:
+        return 0.0, min(1.0, max(0.0, f / ee))
+    c = ph.dot(d1, r)
+    if ee < 1e-12:
+        return min(1.0, max(0.0, -c / aa)), 0.0
+    bb = ph.dot(d1, d2)
+    den = aa * ee - bb * bb
+    s = min(1.0, max(0.0, (bb * f - c * ee) / den)) if den > 1e-12 else 0.0
+    t = (bb * s + f) / ee
+    if t < 0.0:
+        t, s = 0.0, min(1.0, max(0.0, -c / aa))
+    elif t > 1.0:
+        t, s = 1.0, min(1.0, max(0.0, (bb - c) / aa))
+    return s, t
+
+
+def push_link_out(pa, pb, col):
+    """Move a chain link (two joints) out of a capsule when the link between its joints passes
+    through it (joints either side of a thigh, the cloth between them through it): both ends
+    moved along the way out in proportion to how near each is (a fixed root stays)."""
+    s, t = _closest_between(pa.pos, pb.pos, col.a, col.b)
+    on = ph.lerp(pa.pos, pb.pos, s)
+    axis = ph.lerp(col.a, col.b, t)
+    d = ph.sub(on, axis)
+    dist = ph.length(d)
+    need = col.radius + (pa.radius * (1 - s) + pb.radius * s)
+    if dist >= need:
+        return False
+    n = ph.norm(d) if dist > 1e-9 else (0.0, 0.0, -1.0)
+    wa, wb = (1 - s) * pa.inv_mass, s * pb.inv_mass
+    total = wa * wa + wb * wb
+    if total < 1e-12:
+        return False
+    k = (need - dist) / total
+    pa.pos = ph.add(pa.pos, ph.mul(n, k * wa))
+    pb.pos = ph.add(pb.pos, ph.mul(n, k * wb))
+    return True
+
+
 def bake(rig, chains, radii, fps=24):
     """Simulate every chain through every clip (each clip twice; the second pass is keyed) and key
     the chain bones into the clip. Returns {clip: frames}."""
@@ -293,18 +449,25 @@ def bake(rig, chains, radii, fps=24):
         rig.animation_data.action = action
         start, end = int(action.frame_range[0]), int(action.frame_range[1])
         scene.frame_set(start)
-        world = ph.World(substeps=4, iterations=4)
+        world = HemWorld(substeps=4, iterations=4)
         sims = []
         for c in chains:
-            for row in c["bones"]:
+            mine = []
+            for k, row in enumerate(c["bones"]):
                 for name in row:
                     rig.pose.bones[name].rotation_mode = "QUATERNION"
                     rig.pose.bones[name].rotation_quaternion = Quaternion()
                 bpy.context.view_layer.update()
                 s = c["settings"]
                 chain = ph.Chain(row[0], _targets(rig, row), s["stiffness"], s["drag"], s["gravity"], s["radius"])
+                if c.get("hem"):
+                    for p, r in zip(chain.particles, c["hem"]["radii"][k]):
+                        p.radius = r
                 world.add_chain(chain)
                 sims.append((row, chain))
+                mine.append(chain)
+            if c.get("hem"):
+                world.add_hem(mine, c["hem"]["closed"])
         for pass_no in range(2):
             for f in range(start, end + 1):
                 scene.frame_set(f)
@@ -331,10 +494,37 @@ def bake(rig, chains, radii, fps=24):
 def run(rig, pieces, body, fps=24):
     """Springs for a dressed character: chains added, colliders fitted, every clip baked."""
     chains = add_springs(rig, pieces)
-    radii = fit_colliders(rig, body)
+    swinging = {c["piece"] for c in chains}
+    radii = fit_colliders(rig, body, [o for o in pieces if o.name.split(".")[0] not in swinging and _kind(o) is None])
     for bone, r in radii.items():  # exported as extras: an engine (or the viewer) runs the springs live
         rig.data.bones[bone]["mg_collider"] = round(r, 4)
     baked = bake(rig, chains, radii, fps) if chains else {}
     return {"chains": [{"piece": c["piece"], "kind": c["kind"], "count": len(c["bones"]),
                         "bones": sum(len(r) for r in c["bones"])} for c in chains],
-            "colliders": {k: round(v, 4) for k, v in radii.items()}, "baked": baked}
+            "colliders": {k: round(v, 4) for k, v in radii.items()}, "baked": baked,
+            "cover": clip_cover(rig) if chains else {}}
+
+
+def clip_cover(rig, moments=4):
+    """How much skin shows through the clothes as every clip plays (character_body.poke_through on
+    `moments` frames spread over each clip, the springs baked in): {clip: {"worst", "frame"}}. The
+    skeleton is left on the clip it was on."""
+    from . import helpers
+    scene = bpy.context.scene
+    objs = [o for o in scene.objects if o.type == "MESH" and o.get(helpers.PART_KEY) and not o.get(OUTLINE_KEY)
+            and o.visible_get()]
+    if rig.animation_data is None:
+        return {}
+    was, out = rig.animation_data.action, {}
+    for action in cb.clip_actions(rig):
+        rig.animation_data.action = action
+        a, b = (int(v) for v in action.frame_range)
+        worst = (0.0, a)
+        for k in range(moments):
+            f = a + (b - a) * k // max(1, moments - 1)
+            scene.frame_set(f)
+            share = cb.poke_through(objs)["share"]
+            worst = max(worst, (share, f))
+        out[action.name] = {"worst": worst[0], "frame": worst[1]}
+    rig.animation_data.action = was
+    return out
