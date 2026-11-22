@@ -366,6 +366,71 @@ def restyle(data, verts, prop):
     return verts
 
 
+# a hand at rest: how far each joint of a finger bends towards the palm (degrees), knuckle first;
+# the outer fingers bend more, and the fingers close up beside each other
+FINGER_CURL = {"index": (10.0, 15.0, 10.0), "pinky": (16.0, 22.0, 14.0), "thumb": (6.0, 10.0, 8.0)}
+FINGER_CLOSE = 0.65  # share of the spread between the index and the little finger taken out
+
+
+def _rotation(axis, degrees):
+    axis = np.asarray(axis, dtype=float)
+    axis = axis / max(np.linalg.norm(axis), 1e-12)
+    a = math.radians(degrees)
+    k = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    return np.eye(3) + math.sin(a) * k + (1 - math.cos(a)) * (k @ k)
+
+
+def relax_hands(data, verts):
+    """The body model's hands are spread flat, fingers stiff and wide apart; a real hand at rest
+    curls a little and its fingers lie together. Each finger's vertices are turned about its own
+    joints (by their skin weights, as the skeleton would turn them), so the bones placed from the
+    result sit in the relaxed hand: the knuckles bend a little and more towards the little finger,
+    the index and little fingers close in towards the middle, the thumb comes in towards the index."""
+    bones = {b["name"]: b for b in data.bones(verts)}
+    if "index_01_l" not in bones:
+        return verts
+    orig = verts.copy()
+    acc = np.zeros_like(orig)
+    n = len(verts)
+    for side in ("l", "r"):
+        hand = bones.get(f"hand_{side}")
+        if hand is None:
+            continue
+        h0, h1 = np.array(hand["head"]), np.array(hand["tail"])
+        idx0, pk0 = np.array(bones[f"index_01_{side}"]["head"]), np.array(bones[f"pinky_01_{side}"]["head"])
+        normal = np.cross(h1 - h0, idx0 - pk0)
+        normal /= max(np.linalg.norm(normal), 1e-12)
+        thumb_tip = np.array(bones[f"thumb_03_{side}"]["tail"])
+        if np.dot(thumb_tip - h0, normal) < 0:  # the palm is the side the thumb comes round to
+            normal = -normal
+        d_index = np.array(bones[f"index_01_{side}"]["tail"]) - idx0
+        d_pinky = np.array(bones[f"pinky_01_{side}"]["tail"]) - pk0
+        spread = math.degrees(math.atan2(np.dot(np.cross(d_index, d_pinky), normal), np.dot(d_index, d_pinky)))
+        close = {"index": spread * FINGER_CLOSE / 2, "pinky": -spread * FINGER_CLOSE / 2,
+                 "thumb": spread * FINGER_CLOSE / 3}
+        for finger, curls in FINGER_CURL.items():
+            # each bone's transform: its parent's, then its own turn about its head
+            rot, shift = np.eye(3), np.zeros(3)
+            for k, curl in enumerate(curls):
+                name = f"{finger}_0{k + 1}_{side}"
+                b = bones.get(name)
+                if b is None:
+                    break
+                head = rot @ np.array(b["head"]) + shift
+                tail = rot @ np.array(b["tail"]) + shift
+                d = tail - head
+                turn = _rotation(np.cross(d, normal), curl)
+                if k == 0:
+                    turn = turn @ _rotation(normal, close[finger])
+                rot = turn @ rot
+                shift = turn @ (shift - head) + head
+                w = _bone_weight(data, n, [name])
+                sel = w > 0
+                # linear blend: each vertex moves by the share of it this bone carries, from where it was
+                acc[sel] += w[sel, None] * ((orig[sel] @ rot.T) + shift - orig[sel])
+    return orig + acc
+
+
 def make_body(body, root, cache_dir=None):
     """The body as data: {"vertices", "bones", "parts": {name: {"faces", "face_uvs", "verts"}},
     "uvs", "weights" (per vertex [[bone index, weight]]), "height"}. The mesh is scaled to the
@@ -373,6 +438,7 @@ def make_body(body, root, cache_dir=None):
     data = body_data(root, cache_dir)
     verts = data.shape(body)
     verts = restyle(data, verts, body.get("style_proportions") or {})
+    verts = relax_hands(data, verts)
     body_faces, body_uvs = data.faces(["body"])
     used = sorted({v for f in body_faces for v in f})
     lo, hi = verts[used].min(axis=0), verts[used].max(axis=0)
@@ -690,6 +756,11 @@ def _skin_material(sheet, marks, root):
         hair = tuple(_srgb(sheet["hair_colour"])[:3])
         cropped = M(nt, "MULTIPLY", ml._attr(nt, "mg_scalp"), rng(nt, noise(2200.0, 1.0), 0.55, 1.0, 0.38, 0.58))
         colour = mix(nt, ml._clamp01(nt, cropped), colour, tuple(base[i] * 0.25 + hair[i] * 0.6 for i in range(3)))
+    if sheet.get("hair_colour") is not None or sheet.get("brow_colour"):  # under the brow hairs (character_parts.brows)
+        brow = tuple(_srgb(sheet.get("brow_colour") or sheet["hair_colour"])[:3])
+        shade = M(nt, "MULTIPLY", ml._attr(nt, "mg_brow"), rng(nt, noise(1800.0, 1.0), 0.35, 1.0, 0.3, 0.7))
+        colour = mix(nt, ml._clamp01(nt, M(nt, "MULTIPLY", shade, 0.55)), colour,
+                     tuple(base[i] * 0.35 + brow[i] * 0.4 for i in range(3)))
     nt.links.new(colour, bsdf.inputs["Base Color"])
     if rough_socket is not None:
         nt.links.new(rough_socket, bsdf.inputs["Roughness"])

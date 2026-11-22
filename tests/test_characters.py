@@ -56,7 +56,7 @@ def test_a_bad_sheet_is_refused_by_name(raw, field):
 def test_build_sets_the_sliders_and_explicit_numbers_win():
     sheet = ch.clean({"build": "heavy", "muscle": 0.9, "ancestry": {"asian": 3, "caucasian": 1}})[0]
     assert sheet["weight"] == ch.BUILDS["heavy"][1] and sheet["muscle"] == 0.9
-    assert sheet["ancestry"] == {"african": 0.0, "asian": 0.75, "caucasian": 0.25} and sheet["skin"] == ch.SKIN["asian"]
+    assert sheet["ancestry"] == {"african": 0.0, "asian": 0.75, "caucasian": 0.25} and sheet["skin"] in ch.SKIN_RANGE["asian"]
     body = ch.body(sheet)
     assert body["asian"] == 0.75 and body["height_cm"] == sheet["height_cm"] and body["age"] == 30
 
@@ -150,7 +150,10 @@ def test_a_style_sets_proportions_face_shading_and_colours():
     assert look["shading"] == "toon" and look["outline"] > 0 and look["glint"] and look["hair"]["volume"] > 1
     real = ch.look(ch.clean(GUY)[0])
     assert real["shading"] == "pbr" and real["outline"] == 0 and not real["glint"]
-    assert ch.look(ch.clean({**GUY, "style": "gritty_anime"})[0])["skin"] != real["skin"]  # muted colours
+    gritty = ch.look(ch.clean({**GUY, "style": "gritty_anime", "hair": {"style": "short", "colour": "#6e3b22"}})[0])
+    plain = ch.look(ch.clean({**GUY, "hair": {"style": "short", "colour": "#6e3b22"}})[0])
+    assert gritty["hair"]["colour"] != plain["hair"]["colour"]  # muted colours
+    assert gritty["skin"] == plain["skin"]                      # but the skin keeps its true tone
 
 
 def test_the_tailor_and_hair_tools_check_against_the_sheet():
@@ -165,6 +168,16 @@ def test_the_tailor_and_hair_tools_check_against_the_sheet():
     assert hair.fn({"hair": {"style": "mullet", "colour": "#000000"}})["ok"] is False
     assert hair.fn({"hair": {"style": "spiky", "colour": "#000000"}, "brows": {"thickness": 0.9}})["ok"]
     assert hair_sink["brows"]["thickness"] == 0.9
+    # the new fields: how a garment is worn, a beard and a moustache
+    assert tailor.fn({"outfit": [{"type": "tshirt", "colour": "#f2f2f2", "length": "tucked"},
+                                 {"type": "leather_jacket", "colour": "#1c1c1e", "closure": "half", "details": "plain"}]})["ok"]
+    assert [g.get("closure") for g in sink["outfit"]] == [None, "half"]
+    assert tailor.fn({"outfit": [{"type": "tshirt", "colour": "#f2f2f2", "closure": "half"}]})["ok"] is False
+    assert hair.fn({"hair": {"style": "quiff", "colour": "#3b2a1e", "beard": "goatee", "moustache": "thin"}})["ok"]
+    assert hair_sink["hair"]["beard"] == "goatee" and hair_sink["hair"]["moustache"] == "thin"
+    props = tailor.schema["properties"]["outfit"]["items"]["properties"]
+    assert {"closure", "details"} <= set(props) and "tucked" in props["length"]["enum"]
+    assert "beard" in hair.schema["properties"]["hair"]["properties"]
 
 
 def test_a_person_is_scored_by_the_character_rubric():
@@ -457,17 +470,76 @@ def test_every_garment_says_how_it_hangs_and_every_shoe_how_it_is_made():
             assert 0.0 <= g["fit"] <= 1.0, name
     assert table["boots"]["height"] > table["sneakers"]["height"] > table["flats"]["height"]
     assert table["leggings"]["fit"] == 0 and table["leather_jacket"]["collar"] > 0 and table["leather_jacket"]["zip"]
-    # boots show: a shaft well up the shin, thicker than a shoe's collar
-    assert table["boots"]["height"] >= 0.18 and table["boots"]["shaft"] > 0.008
+    # ankle boots: a shaft ending about 9 cm above the ankle bone, a blunt toe, a thick sole, a pull tab
+    boots = table["boots"]
+    assert 0.07 <= boots["height"] <= 0.12 and boots["shaft"] > 0.008 and boots["sole"] >= 0.025
+    assert boots["toe_shape"] == "round" and boots["tab"] and "toe_shape" not in table["shoes"]
+    # a coat has lapels, a closed front with buttons and pockets; a onesie covers the feet
+    assert table["coat"]["lapel"] > 0 and table["coat"]["buttons"] and table["coat"]["pockets"]
+    assert table["onesie"]["feet"] and table["onesie"]["fit"] <= 0.3 and table["dress"]["flare"] > 0.18
     # an open front is a V: narrow at the hem, wider at the chest; a leather jacket is a biker's
-    for name in ("jacket", "leather_jacket", "cardigan"):
+    for name in ("jacket", "leather_jacket", "cardigan", "coat"):
         assert 0 < table[name]["open_hem"] < table[name]["open"], name
     biker = table["leather_jacket"]
     assert biker["belt"] and biker["epaulettes"] and biker["biker"] and biker["lapel"] > 0.2
     looks = ast.literal_eval(next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
                                   and any(getattr(t, "id", None) == "HAIR_LOOK" for t in n.targets)).value)
     assert set(looks) == set(ch.HAIR_STYLES) - {"bald"}
-    assert looks["undercut"]["quiff"] > 0 and looks["undercut"]["sides"]["length"] > 0  # short sides, not shaved
+    for style in ("undercut", "quiff", "fade"):  # short sides of real hair down to the ears, not shaved
+        assert looks[style]["sides"]["length"] > 0, style
+        assert looks[style]["sides"].get("fade", 0) == 0, style
+    assert looks["quiff"]["quiff"] > looks["undercut"]["quiff"] > 0
+
+
+def test_garment_fields_say_how_it_is_worn_and_are_refused_by_name():
+    outfit = [{"type": "tshirt", "colour": "#f2f2f2", "length": "tucked"}, {"type": "jeans", "colour": "#2f3e5c"},
+              {"type": "boots", "colour": "#1c1c1e"},
+              {"type": "leather_jacket", "colour": "#1c1c1e", "closure": "half", "details": "biker"}]
+    sheet = ch.clean({**GUY, "outfit": outfit})[0]
+    worn = {g["type"]: g for g in sheet["outfit"]}
+    assert worn["tshirt"]["length"] == "tucked" and worn["leather_jacket"]["closure"] == "half"
+    assert worn["leather_jacket"]["details"] == "biker" and "closure" not in worn["tshirt"]
+    plain = ch.clean({**GUY, "outfit": [{"type": "tshirt", "colour": "#f2f2f2"}, {"type": "coat", "colour": "#4a3a2c"},
+                                        {"type": "jeans", "colour": "#2f3e5c"}]})[0]
+    kinds = {g["type"]: g for g in plain["outfit"]}
+    assert kinds["tshirt"]["length"] == "normal" and kinds["coat"]["closure"] == "closed"
+    for bad, words in (({"type": "tshirt", "colour": "#ffffff", "closure": "half"}, "closure"),
+                       ({"type": "jacket", "colour": "#222222", "details": "biker"}, "details"),
+                       ({"type": "leather_jacket", "colour": "#222222", "closure": "zipped"}, "closure"),
+                       ({"type": "tshirt", "colour": "#ffffff", "length": "midi"}, "length"),
+                       ({"type": "jeans", "colour": "#222222", "length": "tucked"}, "length")):
+        with pytest.raises(ch.CharacterError, match=words):
+            ch.clean({**GUY, "outfit": [bad]})
+
+
+def test_a_beard_and_a_moustache_on_a_man_and_never_on_a_child():
+    man = ch.clean({**GUY, "hair": {"style": "quiff", "colour": "#3b2a1e", "beard": "short", "moustache": "full"}})[0]
+    assert man["hair"]["beard"] == "short" and man["hair"]["moustache"] == "full"
+    shadow = ch.clean({**GUY, "hair": {"style": "fade", "colour": "#3b2a1e", "beard": "stubble"}})[0]
+    assert shadow["hair"]["stubble"] == 0.6
+    child = ch.clean({"age": 9, "sex": "male", "hair": {"style": "short", "colour": "#3b2a1e", "beard": "full",
+                                                        "moustache": "thin"}})[0]
+    assert "beard" not in child["hair"] and "moustache" not in child["hair"]
+    with pytest.raises(ch.CharacterError, match="beard"):
+        ch.clean({**GUY, "hair": {"style": "short", "colour": "#3b2a1e", "beard": "huge"}})
+
+
+def test_an_unstated_face_skin_and_ancestry_differ_by_person_and_are_fixed_by_the_sheet():
+    people = [ch.clean({"age": a, "sex": s, "look": w}) for a, s, w in
+              ((26, "male", "a cool guy"), (17, "female", "an anime girl"), (75, "female", "a grandma"),
+               (45, "male", "a heavy man"), (0.8, "neutral", ""))]
+    assert len({p[0]["skin"] for p in people}) >= 3                      # not one skin for everyone
+    assert all(any(a.startswith("ancestry") for a in p[1]) for p in people)
+    assert all(p[0]["face"] for p in people)                              # never the average head
+    again = ch.clean({"age": 26, "sex": "male", "look": "a cool guy"})[0]
+    assert again == people[0][0] and ch.clean(again)[0] == again          # fixed, and cleaning again keeps it
+    man, woman = people[0][0]["face"], people[1][0]["face"]
+    assert man != woman and ch.face_defaults(people[0][0]) == man
+    own = ch.clean({"age": 26, "sex": "male", "face": {"nose-hump-decr-incr": 0.7}})[0]
+    assert own["face"] == {"nose-hump-decr-incr": 0.7}                     # a sheet's own face wins whole
+    for skin, ancestry in ((p[0]["skin"], p[0]["ancestry"]) for p in people):
+        main = ch._main_ancestry(ancestry)
+        assert skin in ch.SKIN_RANGE[main]
 
 
 def test_stubble_is_kept_on_a_man_and_never_on_a_child():
@@ -611,12 +683,15 @@ def test_every_style_builds_a_dressed_character_that_passes_every_check(style):
 
 @pytest.mark.blender
 def test_a_real_character_job_exports_a_skinned_animated_game_file(monkeypatch):
-    # with no library clips: the rig_test loop. The hardest look to carry into a game file: leather
-    # over cotton, denim, boots, an undercut and stubble.
-    sheet, assumed = ch.clean({**GUY, "clips": [], "hair": {"style": "undercut", "colour": "#3b2a1e", "stubble": 0.6},
-                               "outfit": [{"type": "tshirt", "colour": "#f2f2f2"}, {"type": "jeans", "colour": "#2f3e5c"},
+    # with no library clips: the rig_test loop. The hardest look to carry into a game file: a half
+    # closed biker jacket over a tucked-in tee, denim, ankle boots, a quiff and a short beard.
+    sheet, assumed = ch.clean({**GUY, "clips": [], "hair": {"style": "quiff", "colour": "#3b2a1e", "stubble": 0.5,
+                                                            "beard": "short"},
+                               "outfit": [{"type": "tshirt", "colour": "#f2f2f2", "length": "tucked"},
+                                          {"type": "jeans", "colour": "#2f3e5c"},
                                           {"type": "boots", "colour": "#1c1c1e"},
-                                          {"type": "leather_jacket", "colour": "#1c1c1e"}]})
+                                          {"type": "leather_jacket", "colour": "#1c1c1e", "closure": "half",
+                                           "details": "biker"}]})
     proj = db.create_project("cool guy", "a cool guy", options={"character": sheet, "assumed": assumed})
     real = config.get
     monkeypatch.setattr(config, "get", lambda section, key, default=None:
@@ -642,7 +717,8 @@ def test_a_real_character_job_exports_a_skinned_animated_game_file(monkeypatch):
     meshes = {m["name"].split(".")[0]: m for m in gltf["meshes"]}
     assert {"boots", "hair_locks", "jeans", "leather_jacket", "tshirt"} <= set(meshes)
     assert len(meshes["boots"]["primitives"]) == 3                       # upper, sole and laces
-    assert "hair_sides" in meshes and "brows" in meshes                  # an undercut's short sides
+    assert "hair_sides" in meshes and "brows" in meshes                  # a quiff's short sides
+    assert "hair_beard" in meshes                                        # the beard
     assert len(meshes["leather_jacket"]["primitives"]) == 2              # leather and the zip
     drawn = {m["name"] for m in gltf["materials"] if "baseColorTexture" in m.get("pbrMetallicRoughness", {})}
     assert {"jeans", "leather_jacket", "tshirt", "boots", "skin", "eye", "hair"} <= drawn  # cloth, skin, eyes: pictures

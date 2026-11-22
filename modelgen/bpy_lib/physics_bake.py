@@ -26,6 +26,9 @@ SPRING = "spring"
 KINDS = {
     "ponytail": {"chains": 1, "bones": 4, "stiffness": 0.18, "drag": 0.08, "gravity": 1.0, "parent": "head"},
     "hair_strands": {"chains": 6, "bones": 3, "stiffness": 0.25, "drag": 0.1, "gravity": 0.8, "parent": "head"},
+    # braids lie on the scalp to the nape (start: the share of their height above it), then swing
+    "hair_braids": {"chains": 6, "bones": 3, "stiffness": 0.22, "drag": 0.1, "gravity": 0.9, "parent": "head",
+                    "start": 0.4, "keep_top": 0.1},
     "skirt": {"chains": 12, "bones": 5, "stiffness": 0.12, "drag": 0.15, "gravity": 0.8, "parent": "pelvis"},
     "tails": {"chains": 12, "bones": 5, "stiffness": 0.12, "drag": 0.15, "gravity": 0.8, "parent": "pelvis"},
 }
@@ -38,8 +41,8 @@ def _kind(obj):
     name = obj.name.split(".")[0]
     if name == "ponytail":
         return "ponytail"
-    if name == "hair_strands":
-        return "hair_strands"
+    if name in ("hair_strands", "hair_braids"):
+        return name
     if name.endswith("_tails"):
         return "tails"
     if name == "skirt" or name.endswith("_skirt"):
@@ -71,9 +74,10 @@ def _plan_chains(obj, kind, rig):
     # hanging pieces: chains spread round the piece's axis, from its top ring to its bottom
     centre = np.array([co[:, 0].mean(), co[:, 1].mean()])
     top_z, low_z = float(co[:, 2].max()), float(co[:, 2].min())
+    top_z -= float(spec.get("start", 0.0)) * (top_z - low_z)
     ang = np.arctan2(co[:, 1] - centre[1], co[:, 0] - centre[0])
     n_chain, n_bone = spec["chains"], spec["bones"]
-    if kind == "hair_strands":  # only behind and beside the head
+    if kind in ("hair_strands", "hair_braids"):  # only behind and beside the head
         span = (-math.pi * 0.05, math.pi * 1.05)
     elif kind == "tails" and co[:, 1].mean() > centre[1]:
         span = (0.0, math.pi)
@@ -189,7 +193,7 @@ def add_springs(rig, pieces):
             _reweight(obj, kind, outer["names"], (layout[0], o_angles, o_span, o_full), along)
             continue
         names = _add_bones(rig, spec["parent"], piece, chains)
-        _reweight(obj, kind, names, layout, along)
+        _reweight(obj, kind, names, layout, along, keep_top=spec.get("keep_top", 0.15))
         if kind == "tails":
             outer = {"names": names, "layout": layout}
         settings = {k: spec[k] for k in ("stiffness", "drag", "gravity")}

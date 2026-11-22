@@ -634,10 +634,18 @@ def character_tailor_tools(sink, sheet):
         "outfit": {"type": "array", "items": {"type": OBJ, "properties": {
             "type": {"type": "string", "enum": list(character.GARMENT_TYPES)},
             "colour": {"type": "string"},
-            "length": {"type": "string", "enum": list(character.SKIRT_LENGTHS)}}, "required": ["type", "colour"]}},
+            "length": {"type": "string", "enum": list(character.SKIRT_LENGTHS) + list(character.TOP_LENGTHS),
+                       "description": "a skirt or a dress: mini, knee, midi, long; an inner top (tee, shirt, "
+                                      "sweater...): tucked, normal, long"},
+            "closure": {"type": "string", "enum": list(character.CLOSURES),
+                        "description": "an outer top only: open, half (done up to mid-chest), closed"},
+            "details": {"type": "string", "enum": list(character.DETAILS),
+                        "description": "a leather_jacket only: biker (diagonal zip, belt, shoulder straps) or plain"}},
+            "required": ["type", "colour"]}},
         "accessories": {"type": "array", "items": {"type": OBJ}},
         "notes": {"type": "string"}}, "required": ["outfit"]}
-    return [AgentTool("submit_outfit", "Submit what the character wears: outfit [{type, colour, length}] and "
+    return [AgentTool("submit_outfit", "Submit what the character wears: outfit [{type, colour, length, closure, "
+                      "details}] and "
                       "accessories [{type: glasses, shape, frame, colour}]. Checked at once; a mistake comes back "
                       "with the field named.", schema, submit)]
 
@@ -660,13 +668,15 @@ def character_hair_tools(sink, sheet):
         "hair": {"type": OBJ, "properties": {"style": {"type": "string", "enum": list(character.HAIR_STYLES)},
                                              "colour": {"type": "string"}, "length": {"type": "number"},
                                              "stubble": {"type": "number",
-                                                         "description": "0 clean shaven to 1 a heavy shadow"}},
+                                                         "description": "0 clean shaven to 1 a heavy shadow"},
+                                             "beard": {"type": "string", "enum": list(character.BEARDS)},
+                                             "moustache": {"type": "string", "enum": list(character.MOUSTACHES)}},
                  "required": ["style", "colour"]},
         "brows": {"type": OBJ, "properties": {"colour": {"type": "string"}, "thickness": {"type": "number"},
                                               "arch": {"type": "number"}}},
         "face": {"type": OBJ, "description": "{slider: -1..1} from the list in the request"},
         "notes": {"type": "string"}}, "required": ["hair"]}
-    return [AgentTool("submit_hair", "Submit the hair {style, colour, stubble}, brows {colour, thickness, arch} and face "
+    return [AgentTool("submit_hair", "Submit the hair {style, colour, stubble, beard, moustache}, brows {colour, thickness, arch} and face "
                       "sliders {name: -1..1}. Checked at once; a mistake comes back with the field named.",
                       schema, submit)]
 
