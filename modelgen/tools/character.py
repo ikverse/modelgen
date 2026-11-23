@@ -32,9 +32,16 @@ GARMENT_KIND = {**{t: "top" for t in ("tshirt", "tank_top", "shirt", "blouse", "
                 **{t: "bottom" for t in ("pants", "jeans", "chinos", "shorts", "leggings", "skirt")},
                 "dress": "dress", "onesie": "onesie", **{t: "shoes" for t in ("sneakers", "shoes", "flats", "boots")}}
 OUTER = ("cardigan", "jacket", "leather_jacket", "coat")  # tops worn over another top
-HAIR_STYLES = ("bald", "buzz", "short", "crew", "undercut", "medium", "bob", "long", "ponytail", "bun", "spiky",
-               "curly", "afro")
+HAIR_STYLES = ("bald", "buzz", "short", "crew", "undercut", "quiff", "fade", "side_part", "medium", "bob", "long",
+               "wavy", "ponytail", "bun", "braids", "spiky", "curly", "afro")
+BEARDS = ("none", "stubble", "short", "full", "goatee")
+MOUSTACHES = ("none", "thin", "full")
 SKIRT_LENGTHS = ("mini", "knee", "midi", "long")
+INNER_TOPS = ("tshirt", "tank_top", "shirt", "blouse", "sweater", "hoodie", "turtleneck")
+TOP_LENGTHS = ("tucked", "normal", "long")  # an inner top's hem: inside the trousers, at the hip, lower
+CLOSURES = ("open", "half", "closed")       # an outer top's front: open, done up to mid-chest, done up
+DETAILS = ("biker", "plain")                # a leather jacket: a biker's (diagonal zip, belt, straps) or plain
+CLOSURE_DEFAULT = {"coat": "closed"}
 ACCESSORIES = ("glasses",)
 # the face and body sliders the agents are shown (the body model has about 190; these shape a face)
 FACE_SLIDERS = ("head-scale-horiz-decr-incr", "head-scale-vert-decr-incr", "head-fat-decr-incr",
@@ -59,6 +66,15 @@ MALE_FACE = {"mouth-upperlip-volume-decr-incr": -0.45, "mouth-lowerlip-volume-de
 MAX_GARMENTS = 6
 # typical skin tones (sRGB) by the largest ancestry share, light to deep within each
 SKIN = {"african": "#6b4430", "asian": "#d9ae8c", "caucasian": "#e3b9a0", "mixed": "#b9876a"}
+# the range of real skin tones (light to deep) for each, one picked per character when none is given
+SKIN_RANGE = {"african": ("#a06a48", "#8d5a3b", "#6b4430", "#4f3122", "#3b2419"),
+              "asian": ("#ecc9aa", "#e0b593", "#d9ae8c", "#c49572", "#a8774f"),
+              "caucasian": ("#f3d3bf", "#ecc4ab", "#e3b9a0", "#d6a587", "#c08b6a"),
+              "mixed": ("#d4a582", "#c99a78", "#b9876a", "#a0704f", "#8a5d40")}
+# ancestries a character with none given is drawn from: one people or a mix, as people are
+ANCESTRY_PICKS = ({"african": 1.0}, {"asian": 1.0}, {"caucasian": 1.0}, {"african": 0.5, "caucasian": 0.5},
+                  {"asian": 0.5, "caucasian": 0.5}, {"african": 0.3, "asian": 0.2, "caucasian": 0.5},
+                  {"african": 0.7, "caucasian": 0.3}, {"asian": 0.7, "caucasian": 0.3})
 EYES = {"african": "#3b2416", "asian": "#3b2416", "caucasian": "#5a6e8a", "mixed": "#4a3322"}
 AGE_RANGE = (0.0, 95.0)
 HEIGHT_RANGE = (40.0, 230.0)
@@ -114,11 +130,18 @@ def typical_height_cm(age, female):
     return table[-1][1] + float(female) * (table[-1][2] - table[-1][1])
 
 
-def _ancestry(raw, assumed):
+def _seed(*parts):
+    """A number fixed by what a sheet says (the same sheet always gives the same one)."""
+    return int(hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:8], 16)
+
+
+def _ancestry(raw, assumed, seed=0):
     given = raw.get("ancestry")
     if not given:
-        assumed.append("ancestry: an even mix (not given)")
-        return {k: 0.333 for k in ANCESTRY}
+        pick = ANCESTRY_PICKS[_seed(seed, "ancestry") % len(ANCESTRY_PICKS)]
+        shares = {k: float(pick.get(k, 0.0)) for k in ANCESTRY}
+        assumed.append("ancestry: " + ", ".join(f"{k} {v:g}" for k, v in shares.items() if v) + " (not given)")
+        return shares
     if isinstance(given, str):
         key = given.strip().lower()
         if key not in ANCESTRY:
@@ -214,6 +237,27 @@ def clean_look(raw, sheet, assumed):
             if length not in SKIRT_LENGTHS:
                 raise CharacterError(f"{where}.length must be one of {', '.join(SKIRT_LENGTHS)}")
             item["length"] = length
+        elif g["type"] in INNER_TOPS:
+            length = g.get("length") or "normal"
+            if length not in TOP_LENGTHS:
+                raise CharacterError(f"{where}.length of a {g['type']} must be one of {', '.join(TOP_LENGTHS)}")
+            item["length"] = length
+        elif g.get("length"):
+            raise CharacterError(f"{where}: a {g['type']} takes no length")
+        if g["type"] in OUTER:
+            closure = g.get("closure") or CLOSURE_DEFAULT.get(g["type"], "open")
+            if closure not in CLOSURES:
+                raise CharacterError(f"{where}.closure must be one of {', '.join(CLOSURES)}")
+            item["closure"] = closure
+        elif g.get("closure"):
+            raise CharacterError(f"{where}: only an outer top ({', '.join(OUTER)}) takes a closure")
+        if g["type"] == "leather_jacket":
+            details = g.get("details") or "biker"
+            if details not in DETAILS:
+                raise CharacterError(f"{where}.details must be one of {', '.join(DETAILS)}")
+            item["details"] = details
+        elif g.get("details"):
+            raise CharacterError(f"{where}: only a leather_jacket takes details")
         kind = GARMENT_KIND[g["type"]]
         slot = "outer" if g["type"] in OUTER else kind
         if slot in kinds:
@@ -236,15 +280,25 @@ def clean_look(raw, sheet, assumed):
         out["hair"]["length"] = _num(hair, "length", 0.0, 0.4, "character.hair")
     if hair.get("stubble") is not None:  # 0 clean shaven .. 1 a heavy shadow (never on a child)
         out["hair"]["stubble"] = _num(hair, "stubble", 0.0, 1.0, "character.hair") if sheet["age"] >= 15 else 0.0
+    for field, choices in (("beard", BEARDS), ("moustache", MOUSTACHES)):  # never on a child
+        value = hair.get(field) or "none"
+        if value not in choices:
+            raise CharacterError(f"character.hair.{field} must be one of {', '.join(choices)}")
+        if value != "none" and sheet["age"] >= 15:
+            out["hair"][field] = value
+    if out["hair"].get("beard") == "stubble" and "stubble" not in out["hair"]:
+        out["hair"]["stubble"] = 0.6
     brows = given.get("brows") or {}
     if not isinstance(brows, dict):
         raise CharacterError("character.brows must be {colour, thickness, arch}")
-    age_thick = 0.05 if sheet["age"] < 2 else 0.3 if sheet["age"] < 12 else 0.5
+    female = float(sheet.get("female", 0.5))
+    age_thick = 0.05 if sheet["age"] < 2 else 0.3 if sheet["age"] < 12 else round(0.65 - 0.2 * female, 2)
+    age_arch = round(0.3 + 0.3 * female, 2) if sheet["age"] >= 14 else 0.5
     out["brows"] = {"colour": _hex(brows.get("colour") or (_lighter(out["hair"]["colour"]) if sheet["age"] < 2
                                                              else out["hair"]["colour"]), "character.brows.colour"),
                     "thickness": _num(brows, "thickness", 0, 1, "character.brows") if brows.get("thickness") is not None
                     else age_thick,
-                    "arch": _num(brows, "arch", 0, 1, "character.brows") if brows.get("arch") is not None else 0.5}
+                    "arch": _num(brows, "arch", 0, 1, "character.brows") if brows.get("arch") is not None else age_arch}
     accessories = given.get("accessories") or []
     if not isinstance(accessories, list):
         raise CharacterError("character.accessories must be a list")
@@ -261,7 +315,8 @@ def clean_look(raw, sheet, assumed):
     if not isinstance(face, dict):
         raise CharacterError("character.face must be {slider: -1..1}")
     names = set(face_sliders())
-    out["face"] = {}
+    # a face for the age and sex when the sheet gives none (a sheet that gives any keeps exactly its own)
+    out["face"] = {} if face else {k: v for k, v in face_defaults(sheet).items() if not names or k in names}
     for k, v in face.items():
         if names and k not in names:
             close = [n for n in names if n.split("-")[0] == str(k).split("-")[0]][:6]
@@ -269,6 +324,59 @@ def clean_look(raw, sheet, assumed):
                                                                          if close else ""))
         out["face"][k] = round(_num(face, k, -1.0, 1.0, "character.face"), 3)
     return out
+
+
+# the face sliders that shape a face without making it a caricature, and how far a character's own
+# variation may move each
+FACE_VARY = (("head-scale-horiz-decr-incr", 0.25), ("chin-width-decr-incr", 0.3), ("chin-prominent-decr-incr", 0.3),
+             ("chin-height-decr-incr", 0.25), ("cheek-bones-decr-incr", 0.3), ("cheek-volume-decr-incr", 0.25),
+             ("nose-scale-horiz-decr-incr", 0.3), ("nose-scale-vert-decr-incr", 0.25), ("nose-hump-decr-incr", 0.3),
+             ("nose-point-width-decr-incr", 0.25), ("mouth-scale-horiz-decr-incr", 0.25),
+             ("mouth-lowerlip-volume-decr-incr", 0.25), ("mouth-upperlip-volume-decr-incr", 0.25),
+             ("eye-scale-decr-incr", 0.2), ("eye-trans-in-out", 0.2), ("eyebrows-angle-down-up", 0.25),
+             ("forehead-scale-vert-decr-incr", 0.25), ("ear-scale-decr-incr", 0.2))
+
+
+def face_defaults(sheet):
+    """Face sliders for a sheet that leaves them out: what makes a face read as a man's, a woman's,
+    a child's or an old person's, and a small variation of the person's own (fixed by the sheet), so
+    no two characters have the average head. The sheet's own sliders win over these."""
+    import random
+    age, female = float(sheet["age"]), float(sheet.get("female", 0.5))
+    male = 1.0 - female
+    out = {}
+
+    def add(k, v):
+        out[k] = round(max(-1.0, min(1.0, out.get(k, 0.0) + v)), 3)
+
+    if age >= 14:
+        grown = min(1.0, (age - 14) / 6)
+        for k, v in (("chin-width-decr-incr", 0.35), ("chin-prominent-decr-incr", 0.25), ("chin-bones-decr-incr", 0.25),
+                     ("cheek-bones-decr-incr", 0.15), ("nose-scale-vert-decr-incr", 0.1),
+                     ("eyebrows-trans-down-up", -0.15)):
+            add(k, v * male * grown)
+        for k, v in (("mouth-lowerlip-volume-decr-incr", 0.3), ("mouth-upperlip-volume-decr-incr", 0.25),
+                     ("cheek-bones-decr-incr", 0.3), ("chin-width-decr-incr", -0.25),
+                     ("nose-scale-horiz-decr-incr", -0.2), ("eye-scale-decr-incr", 0.15)):
+            add(k, v * female * grown)
+        if age >= 16 and female < 0.35 and style(sheet.get("style", "realistic")).get("shading", "pbr") == "pbr":
+            # the body model's average face is soft and full-lipped: a grown man's starts leaner, with
+            # thinner lips and more bone to it (the variation below moves it a little, never undoes it)
+            for k, v in MALE_FACE.items():
+                out[k] = v
+    elif age >= 2:
+        for k, v in (("eye-scale-decr-incr", 0.2), ("nose-scale-horiz-decr-incr", -0.2),
+                     ("nose-scale-vert-decr-incr", -0.2), ("cheek-volume-decr-incr", 0.2)):
+            add(k, v)
+    if age >= 55:
+        old = min(1.0, (age - 55) / 25)
+        for k, v in (("head-age-decr-incr", 0.5), ("eye-bag-decr-incr", 0.4), ("mouth-laugh-lines-in-out", 0.4)):
+            add(k, v * old)
+    rng = random.Random(_seed(sheet["age"], sheet.get("female"), sheet.get("build"), sheet.get("look", "")))
+    scale = 0.5 if age < 2 else 1.0
+    for k, reach in rng.sample(FACE_VARY, 6):
+        add(k, rng.uniform(-reach, reach) * scale)
+    return {k: v for k, v in out.items() if abs(v) >= 0.02}
 
 
 def _lighter(hex_colour, amount=0.45):
@@ -306,12 +414,14 @@ def clean(raw):
     out["muscle"] = _num(raw, "muscle", 0.0, 1.0) if raw.get("muscle") is not None else muscle
     out["weight"] = _num(raw, "weight", 0.0, 1.0) if raw.get("weight") is not None else weight
     out["proportions"] = _num(raw, "proportions", 0.0, 1.0) if raw.get("proportions") is not None else 0.5
-    out["ancestry"] = _ancestry(raw, assumed)
+    seed = _seed(out["age"], out["female"], out["build"], str(raw.get("look") or ""))
+    out["ancestry"] = _ancestry(raw, assumed, seed)
     main = _main_ancestry(out["ancestry"])
     if raw.get("skin"):
         out["skin"] = _hex(raw["skin"], "character.skin")
     else:
-        out["skin"] = SKIN[main]
+        tones = SKIN_RANGE[main]
+        out["skin"] = tones[_seed(seed, "skin") % len(tones)]
         assumed.append(f"skin tone {out['skin']}")
     out["eyes"] = _hex(raw["eyes"], "character.eyes") if raw.get("eyes") else EYES[main]
     style = str(raw.get("style") or "realistic").strip().lower()
@@ -348,9 +458,21 @@ def style(name):
     return _styles().get(name) or _styles()["realistic"]
 
 
+# what the weight slider alone leaves out of a heavy build: the belly and the waist of a real heavy
+# man or woman (a heavy man's waist is about 115 cm; the weight slider at its top gives 96)
+BUILD_SHAPE = {"heavy": {"measure-waist-circ-decr-incr": 0.8, "stomach-pregnant-decr-incr": 0.35,
+                         "torso-scale-depth-decr-incr": 0.25},
+               "chubby": {"measure-waist-circ-decr-incr": 0.45, "stomach-pregnant-decr-incr": 0.2},
+               "stocky": {"measure-waist-circ-decr-incr": 0.3, "torso-scale-depth-decr-incr": 0.15}}
+# a grown woman's figure, which the slim builds and the drawn styles' big heads otherwise lose (a
+# 17-year-old in a dress read as a child): a narrower waist, fuller hips and bust
+FIGURE = {"measure-waist-circ-decr-incr": -0.2, "measure-hips-circ-decr-incr": 0.3, "measure-bust-circ-decr-incr": 0.25}
+
+
 def body(sheet):
     """The body model's sliders for a cleaned sheet (bpy_lib.character_body.coefficients), with the
-    style's proportions and face sliders added to the sheet's own."""
+    style's proportions and face sliders, the build's shape and a grown woman's figure added to the
+    sheet's own."""
     prof = style(sheet.get("style", "realistic"))
     local = dict(prof.get("face") or {})
     if prof.get("shading", "pbr") == "pbr" and sheet["age"] >= 16 and sheet["female"] < 0.35:
@@ -359,6 +481,12 @@ def body(sheet):
         for k, v in MALE_FACE.items():
             if k not in (sheet.get("face") or {}):
                 local[k] = v
+    for k, v in BUILD_SHAPE.get(sheet.get("build"), {}).items():
+        local[k] = local.get(k, 0.0) + v * (1.0 if sheet["age"] >= 16 else 0.5)
+    grown = min(1.0, max(0.0, (sheet["age"] - 13) / 5)) * max(0.0, (float(sheet.get("female", 0.5)) - 0.5) * 2)
+    if grown > 0:
+        for k, v in FIGURE.items():
+            local[k] = local.get(k, 0.0) + v * grown
     for k, v in (sheet.get("face") or {}).items():
         local[k] = max(-1.0, min(1.0, local.get(k, 0.0) + v))
     return {"age": sheet["age"], "female": sheet["female"], "muscle": sheet["muscle"], "weight": sheet["weight"],
@@ -384,7 +512,7 @@ def look(sheet):
             "hair": {**sheet["hair"], "colour": paint(sheet["hair"]["colour"]),
                      "volume": float(prof.get("hair_volume", 1.0))} if sheet.get("hair") else None,
             "brows": sheet.get("brows"), "accessories": sheet.get("accessories") or [],
-            "skin": paint(sheet["skin"]), "eyes": sheet["eyes"],
+            "skin": sheet["skin"], "eyes": sheet["eyes"],  # a drawn style keeps the skin's true tone
             "shading": prof.get("shading", "pbr"), "outline": float(prof.get("outline", 0) or 0),
             "iris_deg": float(prof.get("iris_deg", 30)), "glint": bool(prof.get("glint", False))}
 
@@ -437,20 +565,27 @@ def catalogue():
         "weight": {"min": 0, "max": 1, "default": "from build", "about": "0.5 average; overrides build"},
         "proportions": {"min": 0, "max": 1, "default": 0.5, "about": "0 idealised, 1 uncommon"},
         "ancestry": {"choices": list(ANCESTRY), "about": "a name, or shares {african, asian, caucasian}",
-                     "default": "an even mix"},
-        "skin": {"type": "colour", "default": "a typical tone for the ancestry"},
+                     "default": "one picked for the character (listed in what was filled in)"},
+        "skin": {"type": "colour", "default": "a tone from the real range for the ancestry"},
         "eyes": {"type": "colour", "default": "a typical colour for the ancestry"},
         "style": {"choices": list(STYLES), "default": "realistic",
                   "about": {k: style(k).get("about") for k in STYLES}},
         "look": {"type": "text", "about": "hair, clothes and face in words"},
-        "outfit": {"about": "[{type, colour, length}]: one inner top, one outer top, one bottom (or a dress, or a "
-                            "onesie alone), one pair of shoes", "types": list(GARMENT_TYPES),
-                   "outer": list(OUTER), "lengths": list(SKIRT_LENGTHS), "default": "plain clothes for the age"},
-        "hair": {"about": "{style, colour, stubble 0..1 (a man's beard shadow; leave out for none)}",
-                 "styles": list(HAIR_STYLES)},
-        "brows": {"about": "{colour, thickness 0..1, arch 0..1}", "default": "the hair's colour, thin for a child"},
+        "outfit": {"about": "[{type, colour, length, closure, details}]: one inner top, one outer top, one bottom "
+                            "(or a dress, or a onesie alone), one pair of shoes", "types": list(GARMENT_TYPES),
+                   "outer": list(OUTER), "lengths": list(SKIRT_LENGTHS),
+                   "top_lengths": {"of": list(INNER_TOPS), "choices": list(TOP_LENGTHS), "default": "normal"},
+                   "closure": {"of": list(OUTER), "choices": list(CLOSURES), "default": "open (a coat closed)"},
+                   "details": {"of": ["leather_jacket"], "choices": list(DETAILS), "default": "biker"},
+                   "default": "plain clothes for the age"},
+        "hair": {"about": "{style, colour, stubble 0..1 (a beard shadow), beard, moustache}; beard and moustache "
+                          "never on a child", "styles": list(HAIR_STYLES), "beards": list(BEARDS),
+                 "moustaches": list(MOUSTACHES)},
+        "brows": {"about": "{colour, thickness 0..1, arch 0..1}",
+                  "default": "the hair's colour; thin for a child, fuller and straighter for a man"},
         "accessories": {"about": "[{type: glasses, shape: round|square, frame: thin|thick, colour}]"},
-        "face": {"about": "{slider: -1..1}", "sliders": list(FACE_SLIDERS)},
+        "face": {"about": "{slider: -1..1}", "sliders": list(FACE_SLIDERS),
+                 "default": "a face for the age and sex with a variation of the person's own"},
         "clips": {"about": '"default" (an everyday set), "all", or a list of clip names from the animation library',
                   "default": "the everyday set", "choices": _clip_names()},
     }

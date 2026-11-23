@@ -384,13 +384,13 @@ def cloth(color=(0.3, 0.35, 0.5), kind="cotton", stitch=None, hem=0.012, seams=T
     hem_band = _map_range(nt, edge, 1.0, 0.0, hem * 0.85, hem)
     stitches = _near(nt, edge, hem * 0.7, 0.0011) if hem > 0 else None
     lines = None
+    seam_stitches = None
     if seams:
         on_limb = _map_range(nt, along, 0.0, 1.0, 0.1, 0.16)
         seam = _math(nt, "MULTIPLY", _near(nt, side, 0.0, 0.0012), on_limb)
         lines = seam
-        if kind in ("denim", "canvas"):
-            beside = _math(nt, "MULTIPLY", _near(nt, _math(nt, "ABSOLUTE", side, 0.0), 0.006, 0.001), on_limb)
-            stitches = beside if stitches is None else _math(nt, "MAXIMUM", stitches, beside)
+        if kind in ("denim", "canvas"):  # a side seam's stitching is the cloth's own colour, not the contrast thread
+            seam_stitches = _math(nt, "MULTIPLY", _near(nt, _math(nt, "ABSOLUTE", side, 0.0), 0.005, 0.0008), on_limb)
     x, y, z = xyz.outputs["X"], xyz.outputs["Y"], xyz.outputs["Z"]
     for mark in marks:
         if mark.get("line") == "z":
@@ -408,8 +408,11 @@ def cloth(color=(0.3, 0.35, 0.5), kind="cotton", stitch=None, hem=0.012, seams=T
         if "back" in mark:
             m = _math(nt, "MULTIPLY", m, _math(nt, "GREATER_THAN" if mark["back"] else "LESS_THAN", y, mark.get("y", 0.0)))
         stitches = m if stitches is None else _math(nt, "MAXIMUM", stitches, m)
-    if lines is not None:
-        base = _mix_color(nt, _clamp01(nt, _math(nt, "MULTIPLY", lines, 0.6)), base, _scaled(color, 0.35))
+    if lines is not None:  # a seam: a slightly darker line, as the cloth turns into it
+        base = _mix_color(nt, _clamp01(nt, _math(nt, "MULTIPLY", lines, 0.45)), base, _scaled(color, 0.62))
+    if seam_stitches is not None:
+        base = _mix_color(nt, _clamp01(nt, _math(nt, "MULTIPLY", seam_stitches, 0.5)), base,
+                          tuple(min(1.0, c * 1.25 + 0.01) for c in color))
     if stitches is not None:
         base = _mix_color(nt, _clamp01(nt, _math(nt, "MULTIPLY", stitches, 0.85)), base, stitch)
     _link(nt, base, _socket(bsdf, "base_color"))

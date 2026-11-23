@@ -22,8 +22,10 @@ The fields, their units and ranges are in the request. Give real, believable val
 - **build**: skinny, slim, average, athletic, muscular, stocky, chubby, heavy. A "cool guy" or a
   sporty person athletic; a bodybuilder muscular; a "nerd" or a "geek" usually slim; a grandma or
   grandpa average or a little heavy; babies average or chubby.
-- **ancestry** and **skin**: only when the request implies them; otherwise leave them out and the
-  tools use an even mix. Never infer ancestry from a profession or a style.
+- **ancestry** and **skin**: set them when the request implies them (a place, a people, a skin
+  tone, "pale", "dark-skinned", "freckled"); otherwise leave them out and the tools pick a believable
+  ancestry and a skin tone from its real range for this character, different from one character to
+  the next. Never infer ancestry from a profession or a style.
 - **eyes**: a colour only when asked.
 - **style**: one of the styles the request lists (realistic unless the request asks for a drawn
   look).
