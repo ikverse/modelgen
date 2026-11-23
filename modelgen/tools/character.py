@@ -27,6 +27,7 @@ STYLES = ("realistic", "cartoon", "shonen_anime", "gritty_anime")
 GARMENT_TYPES = ("tshirt", "tank_top", "shirt", "blouse", "sweater", "hoodie", "cardigan", "turtleneck", "jacket",
                  "leather_jacket", "coat", "pants", "jeans", "chinos", "shorts", "leggings", "skirt", "dress", "onesie",
                  "sneakers", "shoes", "flats", "boots",
+                 "high_tops", "runners", "oxfords", "loafers", "chelsea_boots", "work_boots", "tall_boots",
                  # Wave 2: a padded tunic (under armour), a uniform's jacket, a robe; armour; gloves; a cape;
                  # hats and helmets; bags
                  "tunic", "uniform_jacket", "robe", "cuirass", "pauldrons", "gauntlets", "greaves", "gloves", "cape",
@@ -35,7 +36,8 @@ GARMENT_KIND = {**{t: "top" for t in ("tshirt", "tank_top", "shirt", "blouse", "
                                       "turtleneck", "jacket", "leather_jacket", "coat", "tunic", "uniform_jacket")},
                 **{t: "bottom" for t in ("pants", "jeans", "chinos", "shorts", "leggings", "skirt")},
                 "dress": "dress", "robe": "dress", "onesie": "onesie",
-                **{t: "shoes" for t in ("sneakers", "shoes", "flats", "boots")},
+                **{t: "shoes" for t in ("sneakers", "shoes", "flats", "boots", "high_tops", "runners", "oxfords",
+                                        "loafers", "chelsea_boots", "work_boots", "tall_boots")},
                 "cuirass": "cuirass", "pauldrons": "pauldrons", "greaves": "greaves", "gauntlets": "hands",
                 "gloves": "hands", "cape": "back", **{t: "head" for t in ("cap", "beanie", "brimmed_hat", "pointed_hat",
                                                                            "helmet")},
@@ -45,6 +47,13 @@ ARMOUR = ("cuirass", "pauldrons", "gauntlets", "greaves", "helmet")  # rigid: ea
 MATERIALS = {"cuirass": ("plate", "leather"), "pauldrons": ("plate", "leather"), "gauntlets": ("plate", "leather"),
              "greaves": ("plate", "leather"), "helmet": ("plate", "leather"), "gloves": ("leather", "cloth")}
 MATERIAL_DEFAULT = {"gloves": "leather"}  # armour: plate
+# shoes: what the upper is made of, the toe's shape, and colours of their own for the sole, the sewn-on
+# panels (toe cap, lace stays, heel counter) and the laces (bpy_lib.character_parts SHOE_CLOTH, TOE_SHAPES)
+SHOE_TYPES = ("sneakers", "high_tops", "runners", "shoes", "oxfords", "loafers", "flats", "boots", "work_boots",
+              "chelsea_boots", "tall_boots")
+SHOE_MATERIALS = ("leather", "suede", "canvas", "patent")
+TOE_SHAPES = ("round", "almond", "square", "pointed")
+SHOE_COLOURS = ("sole_colour", "accent", "lace_colour")
 HELMET_DETAILS = ("open", "closed")  # an open face with a nose bar, or a closed face with an eye slit
 CAPE_LENGTHS = ("knee", "midi", "long")  # a cape's hem: the knee, mid-calf, the ankle
 ROBE_LENGTHS = ("midi", "long")
@@ -333,8 +342,22 @@ def clean_look(raw, sheet, assumed):
                 raise CharacterError(f"{where}.material of a {g['type']} must be one of "
                                      f"{', '.join(MATERIALS[g['type']])}")
             item["material"] = material
+        elif g["type"] in SHOE_TYPES:
+            if g.get("material"):
+                if g["material"] not in SHOE_MATERIALS:
+                    raise CharacterError(f"{where}.material of {g['type']} must be one of {', '.join(SHOE_MATERIALS)}")
+                item["material"] = g["material"]
+            if g.get("toe_shape"):
+                if g["toe_shape"] not in TOE_SHAPES:
+                    raise CharacterError(f"{where}.toe_shape must be one of {', '.join(TOE_SHAPES)}")
+                item["toe_shape"] = g["toe_shape"]
+            for key in SHOE_COLOURS:
+                if g.get(key):
+                    item[key] = _hex(g[key], f"{where}.{key}")
         elif g.get("material"):
-            raise CharacterError(f"{where}: only {', '.join(MATERIALS)} take a material")
+            raise CharacterError(f"{where}: only {', '.join(MATERIALS)} and shoes take a material")
+        if g["type"] not in SHOE_TYPES and any(g.get(k) for k in ("toe_shape",) + SHOE_COLOURS):
+            raise CharacterError(f"{where}: only shoes take a toe_shape, a sole_colour, an accent or a lace_colour")
         if g["type"] == "helmet":
             details = g.get("details") or "open"
             if details not in HELMET_DETAILS:
@@ -786,6 +809,10 @@ def catalogue():
                             "cuirass, pauldrons, greaves, gloves or gauntlets, a cape, a hat or a helmet, a bag",
                    "types": list(GARMENT_TYPES), "slots": dict(GARMENT_KIND),
                    "material": {k: list(v) for k, v in MATERIALS.items()},
+                   "shoes": {"of": list(SHOE_TYPES), "material": list(SHOE_MATERIALS), "toe_shape": list(TOE_SHAPES),
+                             "colours": list(SHOE_COLOURS),
+                             "about": "material, toe_shape, sole_colour, accent (the sewn-on panels) and "
+                                      "lace_colour are optional: each kind of shoe has its own"},
                    "helmet_details": list(HELMET_DETAILS), "cape_lengths": list(CAPE_LENGTHS),
                    "robe_lengths": list(ROBE_LENGTHS),
                    "outer": list(OUTER), "lengths": list(SKIRT_LENGTHS),

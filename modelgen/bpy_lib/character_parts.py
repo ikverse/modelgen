@@ -78,15 +78,35 @@ GARMENTS = {
     # a baby's onesie: soft jersey close to the body, one piece from the neck over the feet
     "onesie": {"kind": "onesie", "layer": "shirt", "sleeves": 0.98, "length": 0.99, "neck": "crew", "fit": 0.25,
                "ease": 0.006, "feet": True, "seams": False, "drop": 0.0},
-    "sneakers": {"kind": "shoes", "layer": "shoes", "height": 0.012, "sole": 0.022, "heel": 0.0, "toe": 0.042,
-                 "laces": True, "material": "canvas"},
-    "shoes": {"kind": "shoes", "layer": "shoes", "height": 0.0, "sole": 0.012, "heel": 0.012, "toe": 0.036,
-              "laces": True},
-    "flats": {"kind": "shoes", "layer": "shoes", "height": -0.03, "sole": 0.006, "heel": 0.004, "toe": 0.03},
+    # shoes: `height` is the collar above the ankle bone, `sole` the sole's thickness under the toes,
+    # `heel` what the heel adds, `toe` the height of the toe box; `sole_kind` is one of SOLES and
+    # `toe_shape` one of TOE_SHAPES; `throat` is how far in front of the ankle the opening ends
+    "sneakers": {"kind": "shoes", "layer": "shoes", "height": 0.012, "sole": 0.024, "heel": 0.0, "toe": 0.044,
+                 "laces": True, "material": "canvas", "toe_shape": "round", "sole_kind": "cup", "cap": True,
+                 "panel": True},
+    "high_tops": {"kind": "shoes", "layer": "shoes", "height": 0.075, "sole": 0.024, "heel": 0.0, "toe": 0.044,
+                  "laces": True, "material": "canvas", "toe_shape": "round", "sole_kind": "cup", "cap": True,
+                  "shaft": 0.006},
+    "runners": {"kind": "shoes", "layer": "shoes", "height": 0.006, "sole": 0.022, "heel": 0.014, "toe": 0.042,
+                "laces": True, "material": "canvas", "toe_shape": "almond", "sole_kind": "wedge", "panel": True},
+    "shoes": {"kind": "shoes", "layer": "shoes", "height": 0.0, "sole": 0.009, "heel": 0.018, "toe": 0.036,
+              "laces": True, "toe_shape": "almond", "sole_kind": "heeled"},
+    "oxfords": {"kind": "shoes", "layer": "shoes", "height": 0.0, "sole": 0.009, "heel": 0.02, "toe": 0.035,
+                "laces": True, "toe_shape": "almond", "sole_kind": "heeled", "cap": True},
+    "loafers": {"kind": "shoes", "layer": "shoes", "height": -0.018, "sole": 0.008, "heel": 0.016, "toe": 0.034,
+                "toe_shape": "round", "sole_kind": "heeled", "strap": True, "throat": 0.07},
+    "flats": {"kind": "shoes", "layer": "shoes", "height": -0.03, "sole": 0.006, "heel": 0.004, "toe": 0.03,
+              "toe_shape": "round", "sole_kind": "flat", "throat": 0.085},
     # ankle boots: the shaft ends about 9 cm above the ankle bone; a blunt round toe, a thick sole
-    # and a block heel; a pull tab at the back of the shaft
-    "boots": {"kind": "shoes", "layer": "shoes", "height": 0.09, "sole": 0.03, "heel": 0.025, "toe": 0.066,
-              "laces": True, "shaft": 0.012, "toe_shape": "round", "toe_round": 0.1, "tab": True},
+    # and a heel; a pull tab at the back of the shaft
+    "boots": {"kind": "shoes", "layer": "shoes", "height": 0.09, "sole": 0.026, "heel": 0.012, "toe": 0.054,
+              "laces": True, "shaft": 0.01, "toe_shape": "round", "sole_kind": "lug", "tab": True},
+    "work_boots": {"kind": "shoes", "layer": "shoes", "height": 0.13, "sole": 0.03, "heel": 0.014, "toe": 0.058,
+                   "laces": True, "shaft": 0.012, "toe_shape": "round", "sole_kind": "lug", "cap": True, "tab": True},
+    "chelsea_boots": {"kind": "shoes", "layer": "shoes", "height": 0.09, "sole": 0.01, "heel": 0.02, "toe": 0.04,
+                      "shaft": 0.007, "toe_shape": "almond", "sole_kind": "heeled", "gore": True, "tab": True},
+    "tall_boots": {"kind": "shoes", "layer": "shoes", "height": 0.3, "sole": 0.01, "heel": 0.024, "toe": 0.04,
+                   "shaft": 0.007, "toe_shape": "almond", "sole_kind": "heeled"},
     # a padded tunic, thigh-length: what is worn under armour
     "tunic": {"kind": "top", "layer": "knit", "sleeves": 0.97, "hem": "thigh", "neck": "crew", "fit": 0.85,
               "ease": 0.012, "material": "wool"},
@@ -1457,11 +1477,33 @@ def garment(spec, made, m, rig, colour, under=()):
 
 # --- shoes ------------------------------------------------------------------------------------
 #
-# A shoe is built round the foot, not cut from its skin: slices across the foot from heel to toe give
-# the foot's width and height, a shoe's cross-section (flat under, upright sides, a rounded top) is
-# put round each slice with room for the toes and a rounded toe and heel, and the slices are joined.
-# Under it goes a sole with a heel; over the instep, laces; round the leg of a boot, a shaft. The
-# shoe's top stops at its collar, so the foot and the leg come out of it there.
+# A shoe is built round the foot the way a real one is made, in its parts:
+#   the last    the foot's width and height along its length (slices from heel to toe), closed by a
+#               rounded heel and a toe of the shoe's shape (round, almond, square, pointed), its tip
+#               towards the big toe, lifted a little off the floor (the toe spring)
+#   the upper   a skin over the last from one edge of the sole over the top to the other, open where
+#               the foot goes in: a collar with a turned-in rim, higher at the heel and at the tongue
+#   the panels  raised pieces sewn on it, in their own colour: a toe cap, the lace stays, a heel
+#               counter, a side panel, a loafer's strap, a chelsea boot's elastic
+#   the sole    its own outline a welt wider than the upper: an outsole and over it a midsole, by kind
+#               (SOLES): a sneaker's flat cup with a toe bumper, a runner's wedge, a leather sole with a
+#               stacked heel, a boot's lug sole, a flat's thin one
+#   the laces   round cord from eyelet to eyelet across the tongue, tied in a bow
+#   the shaft   a boot's leg, round the shin from inside the upper to its collar
+# All plain shapes of the kind: nothing of any one maker's.
+
+TOE_SHAPES = {  # how far past the toes the tip is, the length the outline closes over, how blunt, the
+    # tip's shift to the big toe (of the half width)
+    "round": (0.012, 0.05, 2.3, 0.14), "almond": (0.02, 0.075, 1.75, 0.22),
+    "square": (0.012, 0.032, 3.6, 0.05), "pointed": (0.034, 0.1, 1.35, 0.26)}
+SOLES = {  # the welt (how much wider than the upper), the outsole's share of the wall, the toe bumper,
+    # the toe spring
+    "cup": (0.004, 0.3, 0.012, 0.006), "wedge": (0.006, 0.28, 0.006, 0.012), "heeled": (0.004, 1.0, 0.0, 0.005),
+    "lug": (0.006, 0.55, 0.0, 0.006), "flat": (0.002, 1.0, 0.0, 0.003)}
+SOLE_COLOUR = {"sneakers": "#ece9e2", "high_tops": "#ece9e2", "runners": "#f1efe9", "flats": "#2a2622"}
+SHOE_CLOTH = {"leather": "leather", "suede": "wool", "canvas": "canvas", "patent": "silk"}
+SHOE_K = 13  # points of an upper's cross-section, from one edge of the sole over the top to the other
+
 
 def shoe_top(m, spec):
     """The height of a shoe's collar (a boot's shaft top) above the floor."""
@@ -1480,60 +1522,100 @@ def _foot_frame(m, side):
     return origin, f, across, u_ball
 
 
-def _shoe_slices(m, skin, side, spec, n=24):
-    """The slices of one shoe: for each, where it is along the foot, its two sides, its top and the
-    height of the sole's underside there (the arch between the heel and the ball is lifted)."""
+def _shoe_last(m, skin, side, spec):
+    """The last of one shoe: stations along the foot (close together round the heel and the toe) and
+    at each the middle, the half width, the top, the sole's top and its underside."""
     origin, f, across, u_ball = _foot_frame(m, side)
-    collar = min(shoe_top(m, spec), m.ankle + 0.012)  # the shoe itself; above it a boot has its shaft
+    med = 1.0 if -origin[0] * across[0] > 0 else -1.0  # which way across the big toe is
+    boot = float(spec.get("height", 0.0)) > 0.05
+    collar = m.ankle + 0.035 if boot else shoe_top(m, spec)  # a boot's upper ends inside its shaft
     mine = skin & np.isin(m.main, [f"foot_{side}", f"ball_{side}", f"calf_{side}"]) & (m.v[:, 2] <= collar + 0.01)
     p = m.v[mine] - origin
     u, w, z = p @ f, p @ across, p[:, 2]
-    round_toe = spec.get("toe_shape") == "round"
-    u0, u1 = float(u.min()) - 0.007, float(u.max()) + (0.015 if round_toe else 0.012)
-    us = np.linspace(u0, u1, n)
-    half = (u1 - u0) / (n - 1) * 0.8
+    past, reach, blunt, shift = TOE_SHAPES.get(spec.get("toe_shape"), TOE_SHAPES["round"])
+    u0, u1 = float(u.min()) - 0.007, float(u.max()) + past
+    r_heel = 0.034
+    t_toe_at = np.array([0.3, 0.55, 0.75, 0.89, 0.965, 0.995])
+    us = np.concatenate([u0 + r_heel * (1 - np.cos(np.radians([10.0, 28.0, 50.0, 72.0]))),
+                         np.linspace(u0 + r_heel, u1 - reach, 11), u1 - reach * (1 - t_toe_at)])
+    n = len(us)
     lo, hi, top = (np.full(n, np.nan) for _ in range(3))
     for j, uj in enumerate(us):
-        near = np.abs(u - uj) < half
+        near = np.abs(u - uj) < 0.008
         if near.sum() >= 3:
-            lo[j], hi[j], top[j] = w[near].min() - 0.005, w[near].max() + 0.005, z[near].max() + 0.006
-    lo, hi, top = _soft(_fill(lo), 1), _soft(_fill(hi), 1), _soft(_fill(top), 1)
-    toe_h = float(spec.get("toe", 0.04))
-    room = _step(us, u_ball - 0.02, u_ball + 0.02)  # the toe box: room over the toes
-    top = np.maximum(top, toe_h * room + top * (1 - room))
-    top = _soft(np.minimum(top, collar), 1)
-    mid = (lo + hi) / 2
-    width = (hi - lo) / 2
-    # the rounded toe and heel
-    reach = float(spec.get("toe_round", 0.075))  # how far back from the tip the toe's rounding starts
+            lo[j], hi[j], top[j] = w[near].min(), w[near].max(), z[near].max()
+    ease = 0.007 if boot else 0.005
+    lo, hi, top = _soft(_fill(lo), 1) - ease, _soft(_fill(hi), 1) + ease, _soft(_fill(top), 1) + 0.006
+    mid, width = (lo + hi) / 2, (hi - lo) / 2
+    # in front of the ball the foot narrows to its toes; the shoe keeps the ball's width and closes
+    # in its own shape
+    at_ball = int(np.argmin(np.abs(us - u_ball)))
+    wide = float(width[max(0, at_ball - 2):at_ball + 2].max())
+    fore = us > us[at_ball]
+    width[fore] = np.maximum(width[fore], wide * 0.97)
+    mid[fore] = mid[at_ball]
     t_toe = np.clip((us - (u1 - reach)) / reach, 0.0, 1.0)
-    t_heel = np.clip(((u0 + 0.032) - us) / 0.032, 0.0, 1.0)
-    # a dress shoe narrows to its tip; a boot's toe is blunt and round, full nearly to its end
-    power, narrow, drop = (4.5, 0.25, 0.15) if round_toe else (2.6, 0.6, 0.5)
-    round_ = np.sqrt(1 - 0.96 * t_toe ** power) * np.sqrt(1 - 0.8 * t_heel ** 2)
-    tip_mid = float(np.mean(mid[-5:]))
-    mid = mid * (1 - t_toe * narrow) + tip_mid * t_toe * narrow
-    width = width * round_
-    top = top * ((1 - drop) + drop * np.sqrt(1 - 0.96 * t_toe ** power))
-    heel = float(spec.get("heel", 0.0))
-    heel_end = u0 + 0.3 * (u_ball - u0)
-    under = heel * _step(us, heel_end - 0.004, heel_end + 0.004) * (1 - _step(us, heel_end + 0.01, u_ball - 0.01))
+    t_heel = np.clip(((u0 + r_heel) - us) / r_heel, 0.0, 1.0)
+    width = width * np.sqrt(np.maximum(1 - t_toe ** blunt, 0.0)) * np.sqrt(1 - t_heel ** 2)
+    mid = mid + med * wide * shift * t_toe ** 1.5
+    # the sole: its top (what the upper stands on) and its underside, by kind
+    kind = spec.get("sole_kind", "cup")
+    sole, heel = float(spec.get("sole", 0.012)), float(spec.get("heel", 0.0))
+    heel_end = u0 + 0.27 * (u_ball - u0)
+    arch = _step(us, heel_end - 0.003, heel_end + 0.003) * (1 - _step(us, heel_end + 0.012, u_ball - 0.008))
+    if kind == "heeled":   # a thin sole pitched up on a heel block; lifted off the floor under the arch
+        sole_top = sole + heel * (1 - _step(us, heel_end, u_ball))
+        under = (sole_top - sole) * _step(us, heel_end - 0.003, heel_end + 0.003)
+    elif kind == "lug":    # a thick flat sole, cut away under the arch in front of its heel
+        sole_top, under = np.full(n, sole), heel * arch
+    elif kind == "wedge":  # thicker under the heel than under the toes, its back end rounded up
+        sole_top = sole + heel * (1 - _step(us, heel_end, u_ball))
+        under = 0.008 * t_heel ** 2
+    else:
+        sole_top, under = np.full(n, sole), 0.002 * t_heel
+    spring = SOLES.get(kind, SOLES["cup"])[3] * _step(us, u_ball, u1) ** 1.5  # the toe lifts off the floor
+    sole_top, under = sole_top + spring, under + spring
+    # the top: the foot's own, room over the toes, falling to the tip
+    box = max(float(spec.get("toe", 0.04)), sole + 0.022)
+    room = _step(us, u_ball - 0.02, u_ball + 0.02)
+    top = np.maximum(top, box * room + top * (1 - room))
+    top = np.minimum(top, collar + 0.014)
+    top = sole_top + np.maximum(top - sole_top, 0.018) * (0.4 + 0.6 * np.sqrt(np.maximum(1 - t_toe ** 2.5, 0.0)))
+    top = top * (1 - 0.12 * t_heel ** 2)
     return {"origin": origin, "f": f, "across": across, "u_ball": u_ball, "us": us, "mid": mid, "width": width,
-            "top": top, "under": under, "collar": collar}
+            "top": top, "sole_top": sole_top, "under": under, "collar": collar, "u0": u0, "u1": u1, "reach": reach,
+            "t_toe": t_toe, "t_heel": t_heel, "med": med, "heel_end": heel_end, "boot": boot}
 
 
-def _ring(sl, j, k, sole):
-    """The points of one slice's outline, in the foot's own directions (u, w, z)."""
-    a, top, mid = sl["width"][j], sl["top"][j], sl["mid"][j]
-    waist = min(0.42 * top, 0.03) + sole * 0.3
-    pts = []
-    for i in range(k):
-        phi = 2 * math.pi * i / k
-        c, s = math.cos(phi), math.sin(phi)
-        x = a * math.copysign(abs(c) ** 0.55, c)
-        z = waist + (top - waist) * abs(s) ** 0.85 if s >= 0 else waist - (waist - 0.002) * abs(s) ** 0.5
-        pts.append((sl["us"][j], mid + x, z))
-    return pts
+def _section(sl, uu):
+    """The last at any point along the foot: (middle, half width, sole top, top)."""
+    return tuple(float(np.interp(uu, sl["us"], sl[k])) for k in ("mid", "width", "sole_top", "top"))
+
+
+def _on_upper(sl, uu, phi, off=0.0):
+    """A point of the upper: at uu along the foot, phi round its cross-section (0 at one edge of the
+    sole, pi / 2 on top, pi at the other edge), `off` out from the surface. (u, w, z)."""
+    mid, a, zb, zt = _section(sl, uu)
+    c, s = math.cos(phi), math.sin(phi)
+    w = a * math.copysign(abs(c) ** 0.6, c)
+    z = (zt - zb) * abs(s) ** 0.8
+    if off:
+        ln = math.hypot(w, z - (zt - zb) * 0.35) or 1.0
+        w, z = w + off * w / ln, z + off * (z - (zt - zb) * 0.35) / ln
+    return (uu, mid - w, zb + z)
+
+
+def _collar_at(sl, m, spec, uu):
+    """The collar's height where the foot goes in (None where the upper is closed): from behind the
+    heel to the throat, higher at the heel and towards the tongue, lowest under the ankle bone."""
+    if sl["boot"]:
+        return None
+    ua, ub = sl["u0"] + 0.016, float(spec.get("throat", 0.05))
+    if not ua <= uu <= ub:
+        return None
+    s = (uu - ua) / (ub - ua)
+    return shoe_top(m, spec) + 0.012 * (1 - float(_step(np.array([s]), 0.0, 0.3)[0])) \
+        + 0.01 * float(_step(np.array([s]), 0.7, 1.0)[0]) - 0.006 * math.sin(math.pi * s)
 
 
 def _to_world(sl, p):
@@ -1541,7 +1623,7 @@ def _to_world(sl, p):
 
 
 def _box(bm, a, b, up, width, thick, mat):
-    """A thin bar from a to b (a lace)."""
+    """A thin bar from a to b (a pull tab)."""
     along = (b - a).normalized()
     side = along.cross(up).normalized() * (width / 2)
     lift = up.normalized() * thick
@@ -1554,12 +1636,28 @@ def _box(bm, a, b, up, width, thick, mat):
     return ring_a + ring_b
 
 
-def _shoe_mesh(bm, m, skin, side, spec, k=14):
-    """One shoe into bm: the upper (material 0), the sole (1), the laces (2), a boot's shaft (0).
-    Returns {vertex: (u along the foot, height)} for the skin weights."""
-    sole = float(spec.get("sole", 0.012))
-    sl = _shoe_slices(m, skin, side, spec)
-    n = len(sl["us"])
+def _cord(bm, pts, radius, mat, seg=4):
+    """A round cord through these points (a lace). Returns [(vertex, index of its point)]."""
+    rings, out = [], []
+    for i, p in enumerate(pts):
+        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        s = d.orthogonal().normalized()
+        o = d.cross(s)
+        ring = [bm.verts.new(p + (s * math.cos(a) + o * math.sin(a)) * radius)
+                for a in np.linspace(0, 2 * math.pi, seg, endpoint=False)]
+        rings.append(ring)
+        out += [(v, i) for v in ring]
+    for r1, r2 in zip(rings[:-1], rings[1:]):
+        for j in range(seg):
+            bm.faces.new((r1[j], r1[(j + 1) % seg], r2[(j + 1) % seg], r2[j])).material_index = mat
+    return out
+
+
+def _shoe_mesh(bm, m, skin, side, spec):
+    """One shoe into bm: the upper (material 0), the outsole (1), the laces (2), the panels (3), the
+    midsole (4). Returns {vertex: (u along the foot, height)} for the skin weights, and the last."""
+    sl = _shoe_last(m, skin, side, spec)
+    us, n, k = sl["us"], len(sl["us"]), SHOE_K
     where = {}
 
     def vert(p):
@@ -1567,122 +1665,256 @@ def _shoe_mesh(bm, m, skin, side, spec, k=14):
         where[v] = (p[0], p[2])
         return v
 
-    # the upper
-    rings = [[vert(p) for p in _ring(sl, j, k, sole)] for j in range(n)]
-    for a, b in zip(rings[:-1], rings[1:]):
-        for i in range(k):
-            bm.faces.new((a[i], a[(i + 1) % k], b[(i + 1) % k], b[i]))
-    for ring, j, out in ((rings[0], 0, -0.004), (rings[-1], n - 1, 0.004)):
-        zc = float(np.mean([where[v][1] for v in ring]))
-        tip = vert((sl["us"][j] + out, sl["mid"][j], zc))
-        for i in range(k):
-            tri = (ring[(i + 1) % k], ring[i], tip) if j == 0 else (ring[i], ring[(i + 1) % k], tip)
-            bm.faces.new(tri)
-    # the sole: wider than the upper by a welt, flat on the floor, lifted under the arch
-    welt = 0.004
-    outline = []
-    for j in range(n):
-        a = sl["width"][j] + welt
-        row = [(sl["us"][j], sl["mid"][j] - a, sl["under"][j]), (sl["us"][j], sl["mid"][j] - a, sole),
-               (sl["us"][j], sl["mid"][j] + a, sole), (sl["us"][j], sl["mid"][j] + a, sl["under"][j])]
-        outline.append([vert(p) for p in row])
-    sole_faces = []
-    for a, b in zip(outline[:-1], outline[1:]):
-        for i in range(4):
-            sole_faces.append(bm.faces.new((a[i], b[i], b[(i + 1) % 4], a[(i + 1) % 4])))
-    sole_faces += [bm.faces.new(outline[0]), bm.faces.new(outline[-1][::-1])]
-    for fc in sole_faces:
-        fc.material_index = 1
-    # the laces: crossed over the instep, from the front of the ankle to the ball of the foot
-    if spec.get("laces"):
-        start, end = 0.035, sl["u_ball"] - 0.012
-        count = 5
-        top_at = lambda uu: float(np.interp(uu, sl["us"], sl["top"]))
-        mid_at = lambda uu: float(np.interp(uu, sl["us"], sl["mid"]))
-        wide_at = lambda uu: float(np.interp(uu, sl["us"], sl["width"]))
-        step = (end - start) / count
-        for i in range(count):
-            ua, ub = start + i * step, start + (i + 0.85) * step
-            for sign in (1, -1):
-                pa = (ua, mid_at(ua) - sign * 0.36 * wide_at(ua), top_at(ua) * 0.93 + 0.0015)
-                pb = (ub, mid_at(ub) + sign * 0.36 * wide_at(ub), top_at(ub) * 0.93 + 0.0015)
-                for v, p in zip(_box(bm, _to_world(sl, pa), _to_world(sl, pb), Vector((0, 0, 1)), 0.0045, 0.003, 2),
-                                [pa] * 4 + [pb] * 4):
-                    where[v] = (p[0], p[2])
-    # a boot's shaft: rings round the leg from below the ankle up to the collar
+    def face(vs, mat=0):
+        try:
+            fc = bm.faces.new(vs)
+        except ValueError:
+            return None
+        fc.material_index = mat
+        return fc
+
+    # --- the upper: a ring per station; where the foot goes in, each side stops at the collar
+    phis = np.linspace(0.0, math.pi, k)
+    half = k // 2
+    rings, lips = [], []
+    for j, uj in enumerate(us):
+        mid, a, zb, zt = _section(sl, uj)
+        zc = _collar_at(sl, m, spec, uj)
+        if zc is not None and zb + 0.012 < zc < zt - 0.003:
+            phi_c = math.asin(min(1.0, ((zc - zb) / (zt - zb)) ** (1 / 0.8)))
+            left = [vert(_on_upper(sl, uj, phi_c * i / (half - 1))) for i in range(half)]
+            right = [vert(_on_upper(sl, uj, math.pi - phi_c * i / (half - 1))) for i in range(half)][::-1]
+            rings.append(left + [None] + right)
+            lip = []
+            for ph in (phi_c, math.pi - phi_c):  # the rim's thickness: turned in and down
+                q = _on_upper(sl, uj, ph, -0.007)
+                lip.append(vert((q[0], q[1], q[2] - 0.008)))
+            lips.append(lip)
+        else:
+            rings.append([vert(_on_upper(sl, uj, ph)) for ph in phis])
+            lips.append(None)
+    for j in range(n - 1):
+        a, b = rings[j], rings[j + 1]
+        for i in range(k - 1):
+            if None in (a[i], a[i + 1], b[i], b[i + 1]):
+                continue
+            face((a[i], a[i + 1], b[i + 1], b[i]))
+        if lips[j] and lips[j + 1]:
+            face((a[half - 1], lips[j][0], lips[j + 1][0], b[half - 1]))
+            face((lips[j][1], a[half + 1], b[half + 1], lips[j + 1][1]))
+    tips = {}
+    for j, out in ((0, -0.003), (n - 1, 0.003)):  # the heel's and the toe's own end
+        ring = rings[j]
+        mid, a, zb, zt = _section(sl, us[j])
+        tip = vert((us[j] + out + (sl["u1"] - us[j] if j else sl["u0"] - us[j]), mid, zb + (zt - zb) * 0.45))
+        tips[j] = tip
+        for i in range(k - 1):
+            face((ring[i + 1], ring[i], tip) if j == 0 else (ring[i], ring[i + 1], tip))
+
+    # --- the panels: pieces sewn on the upper, a little proud of it
+    def panel(u_from, u_to, i_from, i_to, lift=0.0018, tip=None):
+        js = [j for j in range(n) if u_from - 1e-6 <= us[j] <= u_to + 1e-6]
+        grid = {}
+        for j in js:
+            ring = rings[j]
+            for i in range(i_from, i_to + 1):
+                if ring[i] is None:
+                    continue
+                if ring[half] is None:   # an open station: its points stop at the collar
+                    q = where[ring[i]]
+                    mid, a, zb, zt = _section(sl, us[j])
+                    sign = 1.0 if i < half else -1.0
+                    grid[j, i] = vert((us[j], _w_of(ring[i]) - sign * lift, q[1]))
+                else:
+                    grid[j, i] = vert(_on_upper(sl, us[j], phis[i], lift))
+        for j0, j1 in zip(js[:-1], js[1:]):
+            for i in range(i_from, i_to):
+                if all((jj, ii) in grid for jj in (j0, j1) for ii in (i, i + 1)):
+                    face((grid[j0, i], grid[j0, i + 1], grid[j1, i + 1], grid[j1, i]), 3)
+        if tip is not None and js:
+            j = js[-1] if tip else js[0]
+            mid, a, zb, zt = _section(sl, us[j])
+            end = sl["u1"] + lift if tip else sl["u0"] - lift
+            tv = vert((end, mid, zb + (zt - zb) * 0.45))
+            for i in range(i_from, i_to):
+                if (j, i) in grid and (j, i + 1) in grid:
+                    face((grid[j, i], grid[j, i + 1], tv) if tip else (grid[j, i + 1], grid[j, i], tv), 3)
+
+    w_of = {}
+
+    def _w_of(v):
+        if v not in w_of:
+            w_of[v] = float((np.array(v.co) - sl["origin"]) @ sl["across"])
+        return w_of[v]
+
+    throat = float(spec.get("throat", 0.05))
+    if spec.get("cap"):       # a toe cap
+        panel(sl["u1"] - sl["reach"] - 0.012, sl["u1"], 0, k - 1, tip=True)
+    if spec.get("counter", True) and not sl["boot"]:  # a heel counter: round the back, up the heel
+        panel(sl["u0"], sl["u0"] + 0.06, 0, half - 2, tip=False)
+        panel(sl["u0"], sl["u0"] + 0.06, half + 2, k - 1, tip=False)
+    if spec.get("laces"):     # the lace stays, either side of the tongue
+        panel(throat - 0.004, sl["u_ball"] - 0.008, half - 2, half - 1)
+        panel(throat - 0.004, sl["u_ball"] - 0.008, half + 1, half + 2)
+    if spec.get("panel"):     # a side panel low along each side
+        panel(sl["u0"] + 0.055, sl["u_ball"] + 0.005, 0, 2)
+        panel(sl["u0"] + 0.055, sl["u_ball"] + 0.005, k - 3, k - 1)
+    if spec.get("strap"):     # a loafer's strap across the instep
+        panel(throat + 0.012, throat + 0.04, 1, k - 2, lift=0.0025)
+
+    # --- the sole: an outsole and a midsole round the upper's outline, a welt wider
+    welt, split, bumper, _spring = SOLES.get(spec.get("sole_kind", "cup"), SOLES["cup"])
+    srings = []
+    for j, uj in enumerate(us):
+        mid, a, zt, _top = _section(sl, uj)
+        zb = float(sl["under"][j])
+        aw = a + welt
+        bump = bumper * float(sl["t_toe"][j]) ** 1.5
+        cut = 0.0
+        zs = zb + (zt - zb) * (split if split < 1.0 else 0.5)
+        row = [(-(aw - 0.004 - cut), zb), (-(aw - cut), zb + 0.004 + cut), (-(aw + 0.0015), zs), (-aw, zt + bump),
+               (-(a - 0.003), zt + bump + 0.0008)]
+        row = row + [(-w, z) for w, z in row[::-1]]
+        srings.append([vert((uj, mid + w, z)) for w, z in row])
+    band = [1, 1, 4 if split < 1.0 else 1, 4 if split < 1.0 else 1, None, 4 if split < 1.0 else 1,
+            4 if split < 1.0 else 1, 1, 1, 1]
+    for a, b in zip(srings[:-1], srings[1:]):
+        for i in range(10):
+            if band[i] is not None:
+                face((a[i], b[i], b[(i + 1) % 10], a[(i + 1) % 10]), band[i])
+    for j, end in ((0, sl["u0"] - 0.006), (n - 1, sl["u1"] + 0.006)):  # just past the upper's own ends
+        ring = srings[j]
+        zm = float(np.mean([where[v][1] for v in ring]))
+        tv = vert((end, float(sl["mid"][j]), zm))
+        for i in range(10):
+            vs = (ring[i], ring[(i + 1) % 10], tv) if j == 0 else (ring[(i + 1) % 10], ring[i], tv)
+            face(vs, band[i] if band[i] is not None else band[3])
+
+    # --- a boot's shaft: rings round the leg from inside the upper to the collar, the front first
     top = shoe_top(m, spec)
-    if top > m.ankle + 0.05:
+    shaft = []  # (height, centre, radii round it from the front)
+    seg = 14
+    front = math.atan2(sl["f"][1], sl["f"][0])
+    if sl["boot"]:
         leg = skin & np.isin(m.main, [f"calf_{side}", f"foot_{side}"])
         axis = np.array(m.bones[f"calf_{side}"][1])  # the ankle end of the shin
-        seg = 14
+        thick = float(spec.get("shaft", 0.008))
+        step = 0.025 if top - m.ankle < 0.16 else 0.04
         prev = None
-        heights = list(np.arange(m.ankle - 0.03, top - 0.001, 0.025)) + [top]
-        for zi, zk in enumerate(heights):
-            near = leg & (np.abs(m.v[:, 2] - zk) < 0.02) & (np.hypot(m.v[:, 0] - axis[0], m.v[:, 1] - axis[1]) < 0.075)
+        for zk in list(np.arange(m.ankle - 0.02, top - 0.004, step)) + [top]:
+            near = leg & (np.abs(m.v[:, 2] - zk) < 0.02) & (np.hypot(m.v[:, 0] - axis[0], m.v[:, 1] - axis[1]) < 0.09)
             pts = m.v[near]
             if len(pts) < 6:
                 continue
             c = pts[:, :2].mean(axis=0)
             d = pts[:, :2] - c
-            ang = ((np.arctan2(d[:, 1], d[:, 0]) + math.pi) / (2 * math.pi) * seg).astype(int) % seg
+            ang = (np.round((np.arctan2(d[:, 1], d[:, 0]) - front) / (2 * math.pi) * seg)).astype(int) % seg
             rad = np.full(seg, np.nan)
             for b in range(seg):
                 if (ang == b).any():
                     rad[b] = np.hypot(d[ang == b, 0], d[ang == b, 1]).max()
-            rad = _soft(np.interp(np.arange(seg), np.concatenate([np.where(~np.isnan(rad))[0] - seg,
-                                                                   np.where(~np.isnan(rad))[0],
-                                                                   np.where(~np.isnan(rad))[0] + seg]),
-                                  np.tile(rad[~np.isnan(rad)], 3)), 1, wrap=True)
-            # widest where it goes down into the shoe (no step there), slimmest just over the ankle,
-            # then its own thickness up the shin
-            rise = (zk - (m.ankle - 0.03)) / max(top - (m.ankle - 0.03), 1e-6)
-            rad = rad + float(spec.get("shaft", 0.008)) * (0.75 + 0.25 * min(1.0, rise * 2.5)) \
-                + 0.014 * max(0.0, 1.0 - rise * 5.0)
+            rad = _soft(_fill(np.concatenate([rad, rad, rad]))[seg:2 * seg], 1, wrap=True) + thick
+            if zk >= top - 1e-6:
+                rad = rad + 0.002  # the collar stands a little open
+            shaft.append((float(zk), c, rad))
             ring = []
             for b in range(seg):
-                a = (b + 0.5) / seg * 2 * math.pi - math.pi
+                a = front + b / seg * 2 * math.pi
                 v = bm.verts.new(Vector((c[0] + rad[b] * math.cos(a), c[1] + rad[b] * math.sin(a), zk)))
-                where[v] = (0.0, zk)
+                where[v] = (0.0, float(zk))
                 ring.append(v)
             if prev:
                 for b in range(seg):
-                    bm.faces.new((prev[b], prev[(b + 1) % seg], ring[(b + 1) % seg], ring[b]))
-            prev, last_c, last_rad = ring, c, rad
-        if prev and spec.get("tab"):  # a pull tab at the back of the shaft, standing up from its top
-            back = int(np.argmax([math.sin((b + 0.5) / seg * 2 * math.pi - math.pi) for b in range(seg)]))
-            a = (back + 0.5) / seg * 2 * math.pi - math.pi
-            r = float(last_rad[back]) + 0.002
-            p0 = Vector((last_c[0] + r * math.cos(a), last_c[1] + r * math.sin(a), top - 0.012))
-            p1 = p0 + Vector((0.0, 0.0, 0.03))
-            for v in _box(bm, p0, p1, Vector((math.cos(a), math.sin(a), 0.0)), 0.018, 0.003, 0):
-                where[v] = (0.0, top)
+                    gore = spec.get("gore") and b in (3, 4, 10, 11) and m.ankle + 0.02 < zk
+                    face((prev[b], prev[(b + 1) % seg], ring[(b + 1) % seg], ring[b]), 3 if gore else 0)
+            prev = ring
         if prev:  # the collar's thickness: a lip turned in and down
+            zk, c, rad = shaft[-1]
             lip = []
             for b in range(seg):
-                a = (b + 0.5) / seg * 2 * math.pi - math.pi
-                v = bm.verts.new(Vector((last_c[0] + (last_rad[b] - 0.005) * math.cos(a),
-                                         last_c[1] + (last_rad[b] - 0.005) * math.sin(a), top - 0.012)))
+                a = front + b / seg * 2 * math.pi
+                v = bm.verts.new(Vector((c[0] + (rad[b] - 0.006) * math.cos(a), c[1] + (rad[b] - 0.006) * math.sin(a),
+                                         top - 0.014)))
                 where[v] = (0.0, top)
                 lip.append(v)
             for b in range(seg):
-                bm.faces.new((prev[b], prev[(b + 1) % seg], lip[(b + 1) % seg], lip[b]))
-            if spec.get("tab"):  # a pull tab at the back of the collar
-                back = max(prev, key=lambda v: v.co.y)
-                out = Vector((back.co.x - last_c[0], back.co.y - last_c[1], 0.0)).normalized()
-                for v in _box(bm, back.co + out * 0.001 - Vector((0, 0, 0.022)), back.co + out * 0.001 + Vector((0, 0, 0.016)),
-                              out, 0.014, 0.003, 0):
+                face((prev[b], prev[(b + 1) % seg], lip[(b + 1) % seg], lip[b]))
+            if spec.get("tab"):  # a pull tab standing up at the back of the collar
+                a = front + math.pi
+                out = Vector((math.cos(a), math.sin(a), 0.0))
+                p0 = Vector((c[0], c[1], top - 0.02)) + out * (float(rad[seg // 2]) + 0.0005)
+                for v in _box(bm, p0, p0 + Vector((0, 0, 0.042)), out, 0.016, 0.003, 3):
                     where[v] = (0.0, top)
+
+    def on_shaft(z, a, off=0.0):
+        """A point of the shaft at height z, `a` radians round from its front."""
+        zs = [s[0] for s in shaft]
+        i = int(np.clip(np.searchsorted(zs, z) - 1, 0, len(shaft) - 2))
+        t = float(np.clip((z - zs[i]) / max(zs[i + 1] - zs[i], 1e-6), 0.0, 1.0))
+        pos = (a / (2 * math.pi) * seg) % seg
+        b0, fr = int(pos) % seg, pos - int(pos)
+        r = [(1 - fr) * s[2][b0] + fr * s[2][(b0 + 1) % seg] for s in (shaft[i], shaft[i + 1])]
+        c = shaft[i][1] * (1 - t) + shaft[i + 1][1] * t
+        rr = r[0] * (1 - t) + r[1] * t + off
+        return Vector((c[0] + rr * math.cos(front + a), c[1] + rr * math.sin(front + a), z))
+
+    # --- the laces: cord from eyelet to eyelet across the tongue, tied in a bow at the top
+    if spec.get("laces"):
+        cord, lift = 0.0021, 0.0035
+        eye_l, eye_r = phis[half - 1] - 0.16, phis[half + 1] + 0.16
+        rows = []  # (left eyelet, right eyelet, the point between them over the tongue), world
+        u_first, u_last = sl["u_ball"] - 0.016, (0.066 if sl["boot"] else throat + 0.004)
+        count = 5 if not sl["boot"] else 4
+        for i in range(count):
+            uu = u_first + (u_last - u_first) * i / (count - 1)
+            rows.append(tuple((_to_world(sl, _on_upper(sl, uu, ph, lift)), (uu, None))
+                              for ph in (eye_l, eye_r, math.pi / 2)))
+        if shaft and spec.get("shaft_laces", True):
+            z0, z1 = m.ankle + 0.03, top - 0.016
+            for zz in np.arange(z0, z1 + 1e-6, max((z1 - z0) / max(1, round((z1 - z0) / 0.024)), 0.012)):
+                rows.append(tuple((on_shaft(float(zz), a, lift), (0.0, float(zz))) for a in (-0.42, 0.42, 0.0)))
+
+        def lace(points):
+            for v, i in _cord(bm, [p for p, _w in points], cord, 2):
+                uu, zz = points[i][1]
+                where[v] = (uu, zz if zz is not None else float(v.co.z))
+
+        def eyelet(p, w):
+            q = p[0] - Vector((0.003, 0, 0))
+            for v in _box(bm, q + Vector((0, 0, -0.0012)), q + Vector((0, 0, 0.0012)), Vector((1, 0, 0)), 0.006,
+                          0.006, 3):
+                where[v] = (w[0], w[1] if w[1] is not None else float(v.co.z))
+
+        lace([rows[0][0], rows[0][2], rows[0][1]])  # straight across at the toe end
+        for (l0, r0, _c0), (l1, r1, c1) in zip(rows[:-1], rows[1:]):
+            cross = ((c1[0] + _c0[0]) / 2 + Vector((0, 0, 0.0015)), c1[1])
+            lace([l0, cross, r1])
+            lace([r0, (cross[0] + Vector((0, 0, 0.002)), cross[1]), l1])
+        for row in rows:
+            for p in row[:2]:
+                eyelet(p, p[1])
+        # the bow: a knot between the top eyelets, a loop out to each side, an end hanging from each
+        l, r, c = rows[-1]
+        knot = c[0] + Vector((0, 0, 0.002))
+        side_dir = (r[0] - l[0]).normalized()
+        fwd = Vector(sl["f"]) if not shaft else Vector((0, 0, -1))
+        up = Vector((0, 0, 1)) if not shaft else Vector(sl["f"])
+        lace([l, (knot, c[1]), r])
+        for sgn in (-1.0, 1.0):
+            a_ = knot + side_dir * sgn * 0.022 + fwd * 0.004 + up * 0.004
+            b_ = knot + side_dir * sgn * 0.026 + fwd * 0.016 + up * 0.001
+            lace([(knot, c[1]), (a_, c[1]), (b_, c[1]), (knot + fwd * 0.006, c[1])])
+            lace([(knot, c[1]), (knot + side_dir * sgn * 0.012 + fwd * 0.02 - up * 0.004, c[1]),
+                  (knot + side_dir * sgn * 0.02 + fwd * 0.034 - up * 0.012, c[1])])
     return where, sl
 
 
-SOLE_COLOUR = {"sneakers": "#e9e6df", "flats": "#2a2622"}
-
-
 def shoes(spec, made, m, rig, colour):
-    """A pair of shoes as one skinned object: uppers, soles, laces and (boots) shafts. The toes
-    follow the ball of the foot, the rest the foot, a shaft the shin."""
+    """A pair of shoes as one skinned object: uppers, soles, panels, laces and (boots) shafts. The
+    toes follow the ball of the foot, the rest the foot, a shaft the shin."""
     from . import materials
-    name = spec.get("name") or spec["type"]
+    name = spec.get("name") or (spec["type"] if spec["type"] in ("sneakers", "shoes", "flats", "boots")
+                                else f"shoes_{spec['type']}")
     skin = np.zeros(len(m.v), dtype=bool)
     skin[[i for f in made["parts"]["body"]["faces"] for i in f]] = True
     bm = bmesh.new()
@@ -1704,6 +1936,7 @@ def shoes(spec, made, m, rig, colour):
     bpy.context.scene.collection.objects.link(obj)
     obj[helpers.PART_KEY] = name
     obj[helpers.NO_BEVEL_KEY] = True
+    obj[cb.KEEP_DETAIL] = True  # made at its own triangle count: the game files never thin a shoe's parts away
     groups = {}
     for index, w in table:
         for bone, value in w.items():
@@ -1722,17 +1955,29 @@ def shoes(spec, made, m, rig, colour):
     _put(me, SIDE, np.ones(n))
     _put(me, FOLD, np.zeros(n))
     rgb = lambda h: tuple(int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
-    kind = spec.get("material") or "leather"
-    upper = materials.cloth(rgb(colour), kind if kind in materials.CLOTH else "leather", hem=0.0, seams=False, name=name,
-                            fold_depth=0.002)
-    sole = materials.cloth(rgb(spec.get("sole_colour") or SOLE_COLOUR.get(spec["type"], "#161412")), "rubber",
-                           hem=0.0, seams=False, name=f"{name}_sole")
-    lace_colour = "#eeeae2" if spec["type"] == "sneakers" else colour
-    laces = cb._material(f"{name}_laces", lace_colour, roughness=0.8, specular=0.2)
-    for mat in (upper, sole, laces):
-        me.materials.append(mat)
+    shade = lambda c, k: tuple(min(1.0, x * k) for x in c)
+    kind = SHOE_CLOTH.get(spec.get("material") or "leather", "leather")
+    base = rgb(colour)
+    upper = materials.cloth(base, kind, hem=0.0, seams=False, name=name, fold_depth=0.002)
+    mid_colour = rgb(spec.get("sole_colour") or SOLE_COLOUR.get(spec["type"], "#161412"))
+    cup = spec.get("sole_kind") in ("cup", "wedge")
+    outsole = materials.cloth(shade(mid_colour, 0.8) if cup else mid_colour, "rubber", hem=0.0, seams=False,
+                              name=f"{name}_sole")
+    lace_colour = spec.get("lace_colour") or ("#eeeae2" if spec["type"] in ("sneakers", "high_tops", "runners")
+                                              else None)
+    laces = cb._material(f"{name}_laces", lace_colour, roughness=0.8, specular=0.2) if lace_colour else \
+        materials.cloth(shade(base, 0.8), "cotton", hem=0.0, seams=False, name=f"{name}_laces")
+    accent = rgb(spec["accent"]) if spec.get("accent") else shade(base, 0.74) if max(base) > 0.25 else \
+        tuple(min(1.0, x * 1.5 + 0.04) for x in base)
+    panels = materials.cloth(accent, kind, hem=0.0, seams=False, name=f"{name}_panels", fold_depth=0.002)
+    midsole = materials.cloth(mid_colour, "rubber", hem=0.0, seams=False, name=f"{name}_midsole")
+    used = {p.material_index for p in me.polygons}
+    order = [i for i in range(5) if i in used]
+    for i in order:
+        me.materials.append((upper, outsole, laces, panels, midsole)[i])
     for p in me.polygons:
-        p.use_smooth = p.material_index == 0
+        p.material_index = order.index(p.material_index)
+        p.use_smooth = True
     return obj
 
 
