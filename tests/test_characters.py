@@ -232,6 +232,142 @@ def test_a_character_job_carries_its_library_clips_in_every_file():
     assert (folder / "renders" / "sheet_clips.jpg").is_file()
 
 
+MOTION_PROBE = '''
+import json
+import bpy
+OUT = {out!r}
+
+
+def assemble(parts):
+    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("mg_rig"))
+    def at(name):
+        return arm.matrix_world @ arm.pose.bones[name].head
+    rest = {{f: (arm.matrix_world @ arm.data.bones[f].head_local) for f in ("foot_l", "foot_r", "thigh_l", "thigh_r")}}
+    found = {{"hips": rest["thigh_l"].x - rest["thigh_r"].x, "ankle": rest["foot_l"].z, "clips": {{}}, "keys": {{}}}}
+    for name in ("idle_loop", "punch_jab"):
+        arm.animation_data.action = bpy.data.actions[name]
+        a, b = (int(v) for v in bpy.data.actions[name].frame_range)
+        rows = []
+        for f in (a, (a + b) // 2, b):
+            bpy.context.scene.frame_set(f)
+            rows.append([at("foot_l").x - at("foot_r").x, min(at("foot_l").z, at("foot_r").z)])
+        found["clips"][name] = rows
+    for o in bpy.data.objects:
+        keys = o.data.shape_keys if o.type == "MESH" else None
+        if keys:
+            basis = keys.key_blocks[0].data
+            found["keys"][o.name] = {{kb.name: [min(kb.data[i].co.z - basis[i].co.z for i in range(len(basis))),
+                                               max((kb.data[i].co - basis[i].co).length for i in range(len(basis)))]
+                                     for kb in keys.key_blocks[1:]}}
+    json.dump(found, open(OUT, "w"))
+'''
+
+
+@pytest.mark.blender
+@needs_library
+def test_library_stances_stand_like_the_library_and_the_face_has_its_shape_keys_in_every_game_file(tmp_path):
+    # the hardest case: the leather-jacket guy (wide hips, legs splayed at rest) in Idle and Punch Jab.
+    # The library's own stance has the ankles 0.36 m apart over hips 0.18 m apart; before the legs'
+    # rest directions were matched this body stood 0.58 m wide with bowed knees.
+    sheet = ch.clean({**GUY, "clips": ["Idle_Loop", "Punch_Jab"], "hair": {"style": "undercut", "colour": "#3b2a1e"},
+                      "outfit": [{"type": "tshirt", "colour": "#f2f2f2"}, {"type": "jeans", "colour": "#2f3e5c"},
+                                 {"type": "boots", "colour": "#1c1c1e"}, {"type": "leather_jacket", "colour": "#1c1c1e"}]})[0]
+    probe = tmp_path / "probe.py"
+    probe.write_text(MOTION_PROBE.format(out=str(tmp_path / "probe.json")), encoding="utf-8")
+    blend = tmp_path / "guy.blend"
+    steps = [ch.build_step(sheet), {"kind": "assembly", "file": str(probe), "label": "probe the clips"},
+             {"kind": "save", "path": str(blend), "label": "save"}]
+    result = blender.run_job(steps, timeout=900)
+    assert result.ok, result.traceback
+    made = result.outputs["character"]
+    assert made["expressions"][:3] == ["blink_l", "blink_r", "blink"] and "mouth_open" in made["expressions"]
+    assert {"teeth", "tongue"} <= set(made["parts"])
+    found = json.loads((tmp_path / "probe.json").read_text(encoding="utf-8"))
+    for name, rows in found["clips"].items():
+        for wide, low in rows:
+            assert wide < found["hips"] + 0.26, (name, wide)              # the library's 0.18 of stance, and a little
+            assert abs(low - found["ankle"]) < 0.015, (name, low)         # the planted foot on the floor
+    keys = found["keys"]
+    assert keys["body"]["blink"][0] < -0.004                             # the upper lids come down
+    assert keys["body"]["mouth_open"][1] > 0.008 and keys["teeth"]["mouth_open"][1] > 0.004  # the jaw takes the teeth
+    assert keys["teeth"]["blink"][1] < 1e-6 and "smile" in keys["eyelashes"] and "angry" in keys["brows"]
+    result = blender.run_job([blender.game_step(tmp_path / "game", "guy", 20000, [0.5, 0.2])], open_blend=blend,
+                             timeout=900)
+    assert result.ok, result.traceback
+    for name in ("guy_game.glb", "guy_LOD2.glb"):
+        data = (tmp_path / "game" / name).read_bytes()
+        gltf = json.loads(data[20:20 + int.from_bytes(data[12:16], "little")])
+        meshes = {m["name"].split(".")[0]: m for m in gltf["meshes"]}
+        for part in ("body", "teeth", "tongue"):
+            assert "blink" in (meshes[part].get("extras") or {}).get("targetNames", []), (name, part)
+            assert len(meshes[part]["primitives"][0]["targets"]) == len(made["expressions"]), (name, part)
+
+
+DRESS_PROBE = '''
+import json
+import bpy
+OUT = {out!r}
+
+
+def assemble(parts):
+    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("mg_rig"))
+    skirt = next(o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("dress_skirt")
+                 and not o.get("mg_outline"))
+    shell = next((o for o in bpy.data.objects if o.get("mg_outline") == skirt.name), None)
+    legs = {{b: arm.data.bones[b]["mg_collider"] for b in ("thigh_l", "thigh_r", "calf_l", "calf_r")}}
+    def into_legs(p):
+        for b, r in legs.items():
+            pb = arm.pose.bones[b]
+            h, t = arm.matrix_world @ pb.head, arm.matrix_world @ pb.tail
+            ab = t - h
+            s = max(0.0, min(1.0, (p - h).dot(ab) / ab.length_squared))
+            if (p - (h + ab * s)).length < 0.8 * r:
+                return True
+        return False
+    act = bpy.data.actions["walk_loop"]
+    arm.animation_data.action = act
+    a, b = (int(v) for v in act.frame_range)
+    worst = 0
+    for f in range(a, b + 1, 2):
+        bpy.context.scene.frame_set(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = skirt.evaluated_get(dg).to_mesh()
+        worst = max(worst, sum(1 for v in me.vertices if into_legs(skirt.matrix_world @ v.co)))
+        skirt.evaluated_get(dg).to_mesh_clear()
+    hems = [json.loads(bn["mg_spring"]).get("hem") for bn in arm.data.bones if bn.get("mg_spring")
+            and bn.name.startswith("spring_dress_skirt")]
+    json.dump({{"worst": worst, "verts": len(skirt.data.vertices),
+               "shell_groups": sorted({{g.name.split("_")[0] for g in shell.vertex_groups}}) if shell else None,
+               "hems": hems}}, open(OUT, "w"))
+'''
+
+
+@pytest.mark.blender
+@needs_library
+def test_a_knee_dress_walks_without_the_legs_coming_through_or_its_inside_showing(tmp_path):
+    # the hardest case of stage 4's known issue: a drawn girl's knee dress in Walk. Its chains are
+    # one hem (neighbours may part 5%, links between joints are kept out of the legs too), and the
+    # black ink outline follows the dress onto its chains (it stood still and showed through)
+    sheet = ch.clean({"name": "anime girl", "age": 17, "sex": "female", "build": "slim", "style": "shonen_anime",
+                      "hair": {"style": "long", "colour": "#e0457b"}, "clips": ["Walk_Loop"],
+                      "outfit": [{"type": "dress", "colour": "#2b4c9a", "length": "knee"},
+                                 {"type": "flats", "colour": "#f2f2f2"}]})[0]
+    probe = tmp_path / "probe.py"
+    probe.write_text(DRESS_PROBE.format(out=str(tmp_path / "probe.json")), encoding="utf-8")
+    result = blender.run_job([ch.build_step(sheet), ch.report_step(),
+                              {"kind": "assembly", "file": str(probe), "label": "probe the dress"}], timeout=900)
+    assert result.ok, result.traceback
+    found = json.loads((tmp_path / "probe.json").read_text(encoding="utf-8"))
+    assert found["shell_groups"] and "spring" in found["shell_groups"]       # the outline swings with the dress
+    assert len(found["hems"]) == 12 and all(h and h["closed"] for h in found["hems"])
+    assert all(0.03 <= r <= 0.06 for h in found["hems"] for r in h["radii"])
+    assert found["worst"] <= 0.01 * found["verts"], found                    # no leg through the dress
+    cover = result.outputs["character"]["springs"]["cover"]
+    assert set(cover) == {"walk_loop"}
+    gates = checks.character_checks(result.outputs["character"], result.outputs["rig_report"], sheet)["gates"]
+    assert gates["clothes_cover"]["pass"], gates["clothes_cover"]
+
+
 # --- words: who is a person ------------------------------------------------------------------------
 
 @pytest.mark.parametrize("text", ["a cool guy", "old woman with a cane", "baby girl", "a nerd", "teenage boy",

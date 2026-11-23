@@ -60,10 +60,12 @@ cars:
 # builds a stylised figure instead.
 characters:
   data: assets_cc0/anny_body
-  # A motion asked for in words: true would use a text-to-motion model (NVIDIA Kimodo); it needs about
-  # 17 GB of video memory or 16 GB of memory for its text encoder, more than this PC has, so a request
-  # in words takes the closest clip from the animation library either way.
-  text_motion: false
+  # A motion asked for in words (a sheet's clip "does a spinning kick"): true makes it with the free
+  # QtMesh T2M model (CC0 weights trained on CC0/CC-BY motion; Qwen3-Embedding text encoder, Apache-2.0;
+  # about 740 MB in data\text_motion\qtmesh_t2m, runs on the processor in about 10 s). Without its files,
+  # or false, the closest clip from the animation library is used. (NVIDIA Kimodo needs about 16 GB for
+  # its text encoder, more than this PC has.)
+  text_motion: true
   # After every character version the critic scores it from the pictures on the character rubric and
   # lists changes; "Build next version" then applies them. false: only the measured checks judge it
   # (no review cost, about $0.30 to $1.00 a version).

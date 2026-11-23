@@ -2,8 +2,10 @@
 Quaternius Universal Animation Library, CC0), read without Blender from the GLB's own index.
 
 A character sheet's `clips` is "default" (an everyday set), "all", or a list of clip names; the names
-are the library's, matched case-blind. bpy_lib.retarget moves the chosen clips onto the character's
-skeleton during the build.
+are the library's, matched case-blind. A list item in words ("does a spinning kick") is made by the
+text-to-motion model (tools/text_motion.py) and kept as "text:<words>", or becomes the library clip
+that fits it best. bpy_lib.retarget moves the chosen clips onto the character's skeleton during the
+build.
 """
 
 import functools
@@ -11,6 +13,7 @@ import json
 import struct
 
 from .. import config
+from . import text_motion
 
 LIBRARIES = {"quaternius_ual": "assets_cc0/animations/quaternius_ual/Unreal-Godot/UAL1_Standard.glb"}
 DEFAULT = ("Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Jump_Start", "Jump_Loop", "Jump_Land",
@@ -59,6 +62,9 @@ def clean(raw):
     out = []
     for item in raw:
         key = str(item).strip().lower()
+        if key not in by_key and (key.startswith(text_motion.PREFIX) or " " in key):
+            out.append(from_words(str(item).strip(), names))  # a motion in words
+            continue
         if key not in by_key:
             close = [n for n in names if key.split("_")[0] in n.lower()][:5]
             raise ClipError(f"character.clips has no clip {item!r}" + (f"; for example {', '.join(close)}" if close
@@ -68,7 +74,24 @@ def clean(raw):
     return out
 
 
+def from_words(item, names):
+    """A clip asked for in words ("does a spinning kick", or "text:" and the words) as the sheet keeps
+    it: "text:<words>" when the text-to-motion model made the clip (bpy_lib.retarget puts it on the
+    skeleton), else the library clip whose name fits the words best. Raises ClipError when the model
+    cannot make it and no library clip fits."""
+    prompt = text_motion.prompt_of(item) if text_motion.is_request(item) else item
+    got = text_motion.motion_for(prompt, names)
+    if got.get("file"):
+        return text_motion.PREFIX + prompt
+    if got.get("clip"):
+        return got["clip"]
+    raise ClipError(f"character.clips: no clip fits {prompt!r} ({got['how']}); GET /v1/characters lists the clips")
+
+
 def nice(name):
-    """The name a clip gets on the character (bpy_lib.retarget._nice): lower case, underscores."""
+    """The name a clip gets on the character (bpy_lib.retarget._nice): lower case, underscores; a
+    clip made from words is named after the words."""
     import re
+    if text_motion.is_request(name):
+        return text_motion.slug(text_motion.prompt_of(name))
     return re.sub(r"[^a-z0-9]+", "_", name.split("|")[-1].lower()).strip("_") or "clip"

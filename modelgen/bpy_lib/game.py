@@ -48,10 +48,59 @@ def _weld(obj, distance=1e-5):
     obj.data.update()
 
 
-def _reduce(objs, target):
+def _save_keys(objs):
+    """The shape keys (a character's face: blink, smile, mouth shapes) of every object that has
+    them, as they are at full detail: {object: (rest positions, triangles, {key: offsets})}.
+    Reducing a mesh drops its shape keys; _restore_keys puts them back from this."""
+    saved = {}
+    for obj in objs:
+        keys = obj.data.shape_keys if obj.type == "MESH" else None
+        if keys is None or len(keys.key_blocks) < 2:
+            continue
+        basis = [v.co.copy() for v in keys.key_blocks[0].data]
+        obj.data.calc_loop_triangles()
+        tris = [tuple(t.vertices) for t in obj.data.loop_triangles]
+        offsets = {kb.name: [kb.data[i].co - basis[i] for i in range(len(basis))] for kb in keys.key_blocks[1:]}
+        saved[obj] = (basis, tris, offsets)
+    return saved
+
+
+def _restore_keys(obj, saved):
+    """Shape keys on a reduced object again: each vertex takes the offsets of the point of the full
+    mesh nearest to it (interpolated across that triangle). Collapsing edges keeps vertices on the
+    surface, so a lid's vertex still finds the lid."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils.geometry import barycentric_transform
+    if obj not in saved or obj.data.shape_keys is not None:
+        return
+    basis, tris, offsets = saved[obj]
+    tree = BVHTree.FromPolygons(basis, tris)
+    corners = []
+    for v in obj.data.vertices:
+        hit, _, i, _ = tree.find_nearest(v.co)
+        if hit is None:
+            corners.append(None)
+            continue
+        a, b, c = tris[i]
+        # weights of the triangle's corners at the hit point (a point's position in the triangle)
+        w = barycentric_transform(hit, basis[a], basis[b], basis[c], Vector((1, 0, 0)), Vector((0, 1, 0)),
+                                  Vector((0, 0, 1)))
+        corners.append(((a, b, c), w))
+    obj.shape_key_add(name="Basis", from_mix=False)
+    for name, offs in offsets.items():
+        kb = obj.shape_key_add(name=name, from_mix=False)
+        for v, cw in zip(kb.data, corners):
+            if cw is not None:
+                (a, b, c), w = cw
+                v.co = v.co + offs[a] * w.x + offs[b] * w.y + offs[c] * w.z
+        kb.value = 0.0
+
+
+def _reduce(objs, target, keys=None):
     """Collapse edges until the objects together have about `target` triangles. Small objects are
     left alone and the rest share the cut evenly, so a button keeps its shape while a dense body
-    gives up the most. Returns the triangle count reached."""
+    gives up the most. Shape keys saved in `keys` (_save_keys) are put back. Returns the triangle
+    count reached."""
     total = _total(objs)
     if total <= target:
         return total
@@ -67,7 +116,10 @@ def _reduce(objs, target):
         mod.decimate_type = "COLLAPSE"
         mod.ratio = ratio
         mod.use_collapse_triangulate = True
+        if obj.data.shape_keys is not None:  # the reduced mesh is the rest shape, keys put back below
+            obj.shape_key_clear()
         helpers.apply_modifiers(obj)
+        _restore_keys(obj, keys or {})
     return _total(objs)
 
 
@@ -133,18 +185,22 @@ def export_game(out_dir, basename="model", budget=12000, lods=(0.5, 0.2)):
     objs = rig.model_objects()
     if not objs:
         raise RuntimeError("there is no model in the scene to export")
+    keys = _save_keys(objs)
     for obj in objs:
+        if obj in keys and any(m.type != "ARMATURE" for m in obj.modifiers):
+            obj.shape_key_clear()  # applying a modifier drops the keys anyway; they are put back after
         helpers.apply_modifiers(obj)
+        _restore_keys(obj, keys)
     rig._plain_materials()
     built = _total(objs)
     shift = _centre_pivot(objs)
     _clean_names(objs)
     lo, hi = helpers.bounds(objs)
     files, triangles = {}, {"built": built}
-    triangles["game"] = _reduce(objs, int(budget))
+    triangles["game"] = _reduce(objs, int(budget), keys)
     files["game"] = _export(os.path.join(out_dir, f"{basename}_game.glb"), objs)
     for i, share in enumerate(lods, 1):
-        triangles[f"LOD{i}"] = _reduce(objs, max(12, int(triangles["game"] * float(share))))
+        triangles[f"LOD{i}"] = _reduce(objs, max(12, int(triangles["game"] * float(share))), keys)
         files[f"LOD{i}"] = _export(os.path.join(out_dir, f"{basename}_LOD{i}.glb"), objs)
     box = _collision_box(f"{basename}_collision", lo, hi)
     for o in bpy.context.scene.objects:
