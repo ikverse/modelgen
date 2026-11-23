@@ -22,7 +22,7 @@ from pathlib import Path
 from . import budget, change_router, config, db, families, runner
 from .bpy_lib.shells import car_sheet
 from .tools import agent_tools as at
-from .tools import asset_catalog, blender, car_library, car_request, character, checks, mechanism, render
+from .tools import animals, asset_catalog, blender, car_library, car_request, character, checks, mechanism, render
 from .tools import clips as clip_lib
 from .tools.files import ProjectFiles
 from .tools.library import Library
@@ -129,6 +129,8 @@ async def run(project, request=None, changes=None, on_done=None, next_version=Fa
             _report_parts(project, outcome)
         elif outcome.get("character"):
             _report_character(project, outcome)
+        elif outcome.get("animal"):
+            _report_animal(project, outcome)
         elif on_done:
             try:
                 await on_done(project, outcome)
@@ -291,6 +293,9 @@ async def _run(project, request, changes, next_version=False):
         return made
     if sheet is None:
         made = await _try_character(project, request, changes, next_version)
+        if made is not None:
+            return made
+        made = await _try_animal(project, request, changes, next_version)
         if made is not None:
             return made
     if uses_remix(project, request, changes or next_version):
@@ -551,7 +556,8 @@ def library_asset(project, number):
 
 def ready_made(project, number):
     """Whether a version was made without the build team: a generated car or a ready-made model."""
-    return remix_car(project, number) is not None or library_asset(project, number) is not None
+    return (remix_car(project, number) is not None or library_asset(project, number) is not None
+            or (animal_made(project, number) or {}).get("kind") == "animal")
 
 
 def _library_on():
@@ -700,6 +706,230 @@ def _report_library(project, outcome):
     text = (f"v{outcome['version']} is ready. {outcome['summary']} It is a free ready-made model, not one the team "
             f"built. {another}tell me a colour or a size to change it, or say \"build it from scratch\" for an "
             "original from the team.")
+    card = director.version_card(project, outcome["version"])
+    db.add_message("assistant", text, project, meta={"version": card} if card else None)
+
+
+# --- animals (tools.animals): a pack animal, or the experimental four-legged skeleton -----------
+
+def animal_made(project, number):
+    """The plan of a version the animal path made (kind "animal": a pack animal; "quadruped": the
+    four-legged skeleton), or None for any other version."""
+    plan_file = version_dir(project, number) / "plan.json" if number else None
+    plan = json.loads(plan_file.read_text(encoding="utf-8")) if plan_file and plan_file.is_file() else {}
+    return plan if plan.get("kind") in ("animal", "quadruped") else None
+
+
+def _animal_designer_caps():
+    table = (config.settings().get("caps") or {}).get("animal_designer") or {}
+    return {"max_turns": 6, "max_budget_usd": 0.30, **table}
+
+
+async def _animal_designer(project, text, before=None):
+    """The animal designer turns a request for a four-legged animal no pack has (or a change to
+    one) into the four-legged sheet. Returns {"sheet", "assumed", "notes"}."""
+    sink = {}
+    prompt = [f"Design the animal for this request.\n\n## Request\n{text}\n"]
+    if before:
+        prompt += ["## The animal as it is now (change only what the request asks)", _json(before), ""]
+    prompt += ["## What the four-legged sheet takes", _json(animals.sheet_schema())]
+    res = None
+    for _ in range(2):
+        res = await runner.run_agent("animal_designer", "\n".join(prompt), at.animal_designer_tools(sink),
+                                     project=project, doing="designing the animal", step=True,
+                                     caps=_animal_designer_caps())
+        if sink.get("sheet"):
+            return {"sheet": sink["sheet"], "assumed": sink.get("assumed") or [], "notes": sink.get("notes") or ""}
+        if _out_of_usage(res):
+            break
+        prompt.append("\nYou must call submit_animal." + (f" Last error: {res.error}" if res and res.error else ""))
+    raise PipelineError("the animal designer did not submit an animal" + _reason(res))
+
+
+async def _try_animal(project, request, changes, next_version):
+    """A real animal: the closest rigged, animated pack animal (animals.pack in config.yaml), or,
+    for a four-legged animal no pack has, the four-legged skeleton (animals.four_legged, off by
+    default: experimental). A follow-up on an animal version recolours or resizes it (changes) or
+    takes the next closest pack animal (next version). Returns the build's outcome, or None when
+    this is not an animal the path makes (the team then builds it, as before)."""
+    proj = db.get_project(project) or {}
+    pack_on = bool(config.get("animals", "pack", True)) and animals.available()
+    legs_on = bool(config.get("animals", "four_legged", False))
+    base = base_number(project) if (changes or next_version) and db.versions(project) else None
+    before = animal_made(project, base) if base else None
+    if base and before is None:
+        return None
+    if changes and FROM_SCRATCH.search(changes):
+        return None
+    size = asset_catalog.metres((proj.get("options") or {}).get("size"))
+    if before and before["kind"] == "animal":
+        candidates = before.get("candidates") or []
+        if changes:
+            made = animals.changed(before["animal"], changes)
+        else:
+            used = before["animal"]["asset"]
+            rest = candidates[candidates.index(used) + 1:] if used in candidates else []
+            entry = next((e for e in (animals.by_id(i) for i in rest) if e and animals.available(e)), None)
+            if entry is None:
+                db.update_project(project, status="done")
+                return {"ok": False, "error": "no other pack animal is close to this request; ask for a colour or a "
+                                              "size, or say \"build it from scratch\" for the team"}
+            made = animals.plan(before["animal"].get("request") or proj.get("request") or "", entry, size)
+        return await _run_animal(project, made, candidates)
+    if before:  # the four-legged skeleton: the designer makes the change on the sheet
+        if not changes:
+            return {"ok": False, "error": "this animal was built exactly from its sheet: say what to change "
+                                          "(\"longer horns\", \"darker grey\") for the next version"}
+        _phase(project, "The animal designer is changing the animal", step="spec")
+        found = await _animal_designer(project, changes, before["sheet"])
+        return await _run_quadruped(project, found["sheet"], found["assumed"], found["notes"])
+    text = request or proj.get("request") or ""
+    if changes:
+        text += f" {changes}"
+    if FROM_SCRATCH.search(text) or not (families.animal_word(text) or families.animal_word(proj.get("title"))):
+        return None
+    if not (pack_on or legs_on):
+        return None
+    got = animals.pick(text) if pack_on else None
+    if got and animals.available(got["entry"]):
+        _phase(project, "Picking the closest pack animal", step="catalog")
+        made = animals.plan(text, got["entry"], size, got["height"])
+        return await _run_animal(project, made, [c for c in got["candidates"] if animals.available(animals.by_id(c))])
+    four = families.four_legged(text)
+    if pack_on and not (four and legs_on):  # an animal word the table does not know: the caster decides
+        _phase(project, "Looking for a pack animal", step="catalog")
+        hits = [h for h in animals.shown() if animals.available(animals.by_id(h["entry"]["id"]))]
+        chosen = await _cast(project, text, hits)
+        entry = animals.by_id(chosen[0]) if chosen else None
+        if entry is not None:
+            return await _run_animal(project, animals.plan(text, entry, size), chosen)
+    if four and legs_on:
+        db.update_project(project, status="briefing")
+        _handoff(project, "director", "animal_designer", "your request")
+        _phase(project, "The animal designer is working out the animal", step="spec")
+        found = await _animal_designer(project, text)
+        return await _run_quadruped(project, found["sheet"], found["assumed"], found["notes"])
+    return None
+
+
+def _animal_version(project, spec, plan):
+    n = db.highest_version_number(project) + 1
+    folder = version_dir(project, n)
+    (folder / "exports").mkdir(parents=True, exist_ok=True)
+    files = ProjectFiles(folder)
+    files.write("spec.json", _json(spec))
+    files.write("plan.json", _json(plan))
+    db.update_project(project, spec=spec, status="building")
+    return n, folder, files
+
+
+async def _build_animal(project, n, folder, files, spec, first_step, want, note, what):
+    """One Blender run brings the animal in (or builds it), saves, measures and exports it; then
+    the game files, the clip strips and the renders, as for a character. Returns the outcome."""
+    db.add_version(project, n, note=note)
+    db.add_event("version_started", project=project, data={"version": n, "round": 1})
+    _phase(project, f"Making {what}", step="build", version=n)
+
+    def failed(error):
+        db.update_version(project, n, status="failed", note=error[:500])
+        db.add_event("version_failed", project=project, data={"version": n, "error": error[:2000]})
+        db.update_project(project, status="failed")
+        return {"ok": False, "error": error[:500]}
+
+    blend = folder / "model.blend"
+    steps = [first_step, {"kind": "save", "path": str(blend), "label": "save the .blend"}, blender.measure_step(),
+             {"kind": "export", "dir": str(files.path("exports")), "basename": project, "label": "export"}]
+    with runner.acting("assembler", project, f"making {what} for v{n}", "full_build") as act:
+        result = await blender.run_job_async(steps)
+        act.ok = result.ok
+    if not result.ok:
+        info = result.summary()
+        return failed(info.get("traceback") or info.get("error") or "Blender failed")
+    made = result.outputs.get("animal") or {}
+    budget = families.budget("animal")
+    checked = dict(made)
+    if spec.get("animal_sheet"):  # the four-legged skeleton is held to its shoulder height
+        checked["height"] = made.get("shoulder_height")
+    found = checks.animal_checks(checked, want, budget)
+    files.write("measure.json", _json(result.outputs.get("measure") or {}))
+    files.write("animal.json", _json(made))
+    files.write("clips.json", _json({"clips": made.get("clips") or [], "skeleton": f"{made.get('bones')}-bone "
+                                     + ("four-legged skeleton" if spec.get("animal_sheet") else "pack skeleton")}))
+    _phase(project, "Rendering the animal", step="render", version=n)
+
+    async def game_then_clips():
+        made_game = await _game_export(folder, project, spec)
+        await _clip_sheet(folder, project, n)
+        return made_game
+
+    (rendered, _, sheets), game = await asyncio.gather(
+        _render(project, n, blend, folder / "renders", views=["front", "right"]), game_then_clips())
+    if game:
+        found["game"] = game
+        found["triangles"] = (game.get("triangles") or {}).get("game") or found.get("triangles")
+    files.write("checks.json", _json(found))
+    if not rendered.ok or not sheets.get("turntable"):
+        info = rendered.summary()
+        return failed("rendering failed: " + (info.get("traceback") or info.get("error") or "no images"))
+    failing = [k for k, g in found["gates"].items() if not g["pass"]]
+    summary = (f"{what[0].upper()}{what[1:]}: {made.get('width', 0):.2f} x {made.get('length', 0):.2f} x "
+               f"{made.get('height', 0):.2f} m, a {made.get('bones')}-bone skeleton, {found.get('triangles')} "
+               f"triangles in the game file, clips: {', '.join(c['name'] for c in made.get('clips') or []) or 'none'}"
+               + (". Every check passed." if not failing else f". Checks that failed: {', '.join(failing)}."))
+    db.update_version(project, n, status="done", passed=int(found["passed"]), checks=found)
+    db.add_event("version_done", project=project,
+                 data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
+    db.update_project(project, status="done" if found["passed"] else "needs_changes", base_version=n)
+    return {"ok": True, "animal": True, "version": n, "score": None, "passed": found["passed"], "summary": summary,
+            "changes": [], "gates": found["gates"], "warnings": found.get("warnings") or []}
+
+
+async def _run_animal(project, made, candidates):
+    """Make a pack animal (tools.animals.plan) into this project's next version."""
+    proj = db.get_project(project) or {}
+    what = animals.describe(made)
+    spec = {"object": made["name"], "category": "animal", "family": "animal", "use": "game",
+            "request": made.get("request") or proj.get("request"), "summary": what}
+    n, folder, files = _animal_version(project, spec, {"kind": "animal", "parts": [{"name": "body"}], "animal": made,
+                                                       "candidates": candidates})
+    out = await _build_animal(project, n, folder, files, spec, animals.build_step(made), made["size"],
+                              "made from a free pack animal", what)
+    if out.get("ok"):
+        out.update(pack=made["pack_name"], more=len(candidates) > 1)
+    return out
+
+
+async def _run_quadruped(project, sheet, assumed, notes=""):
+    """Build a four-legged animal from its sheet on the four-legged skeleton (experimental)."""
+    proj = db.get_project(project) or {}
+    what = animals.describe_sheet(sheet)
+    spec = {"object": sheet["species"], "category": "animal", "family": "animal", "use": "game",
+            "request": proj.get("request"), "summary": what, "animal_sheet": sheet,
+            "motion": {"clips": list(sheet.get("clips") or [])}}
+    n, folder, files = _animal_version(project, spec, {"kind": "quadruped", "parts": [{"name": "body"}],
+                                                       "sheet": sheet})
+    files.write("animal_sheet.json", _json({"sheet": sheet, "assumed": list(assumed or []), "notes": notes}))
+    out = await _build_animal(project, n, folder, files, spec, animals.quadruped_step(sheet),
+                              {"height": sheet["shoulder_height"]}, "built on the four-legged skeleton", what)
+    if out.get("ok"):
+        out.update(quadruped=True, assumed=list(assumed or []), notes=notes)
+    return out
+
+
+def _report_animal(project, outcome):
+    """The chat message for an animal the animal path made: what it is and what can be asked next."""
+    from . import director  # director imports this module
+    if outcome.get("quadruped"):
+        tail = (" It is experimental: a smooth one-piece body on a four-legged skeleton with made-in-code walk and "
+                "idle clips, not a pack animal. Tell me what to change (size, horns, ears, colours) for the next "
+                "version.")
+        filled = outcome.get("assumed") or []
+        tail = (f" Values I chose: {'; '.join(filled[:8])}." if filled else "") + tail
+    else:
+        another = "\"Build next version\" tries the next closest pack animal; " if outcome.get("more") else ""
+        tail = (f" It is a free pack animal ({outcome.get('pack')}, CC0), not one the team built. {another}tell me a "
+                "colour or a size to change it, or say \"build it from scratch\" for the team.")
+    text = f"v{outcome['version']} is ready. {outcome['summary']}{tail}"
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta={"version": card} if card else None)
 

@@ -1,0 +1,775 @@
+[
+ {
+  "id": "quaternius_animals/Horse",
+  "name": "horse",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 2.1
+  },
+  "triangles": 2182,
+  "bones": 50,
+  "clips": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.293,
+   "length": 1.177,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/White_Horse",
+  "name": "white horse",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 2.1
+  },
+  "triangles": 2182,
+  "bones": 50,
+  "clips": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.293,
+   "length": 1.177,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_farm/Horse",
+  "name": "horse (farm pack)",
+  "pack": "quaternius_farm",
+  "kind": "four_legged",
+  "size": {
+   "height": 2.1
+  },
+  "triangles": 690,
+  "bones": 28,
+  "clips": [
+   "Death",
+   "Idle",
+   "Jump",
+   "Run",
+   "Walk",
+   "WalkSlow"
+  ],
+  "proportions": {
+   "width": 0.371,
+   "length": 1.338,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Donkey",
+  "name": "donkey",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.55
+  },
+  "triangles": 2000,
+  "bones": 50,
+  "clips": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.295,
+   "length": 1.191,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_farm/Zebra",
+  "name": "zebra",
+  "pack": "quaternius_farm",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.9
+  },
+  "triangles": 1354,
+  "bones": 28,
+  "clips": [
+   "Death",
+   "Idle",
+   "Jump",
+   "Run",
+   "Walk",
+   "WalkSlow"
+  ],
+  "proportions": {
+   "width": 0.362,
+   "length": 1.305,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Cow",
+  "name": "cow",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.5
+  },
+  "triangles": 2450,
+  "bones": 42,
+  "clips": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.504,
+   "length": 1.759,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_farm/Cow",
+  "name": "cow (farm pack)",
+  "pack": "quaternius_farm",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.5
+  },
+  "triangles": 796,
+  "bones": 28,
+  "clips": [
+   "Death",
+   "Idle",
+   "Jump",
+   "Run",
+   "Walk",
+   "WalkSlow"
+  ],
+  "proportions": {
+   "width": 0.44,
+   "length": 1.782,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Bull",
+  "name": "bull",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.6
+  },
+  "triangles": 2418,
+  "bones": 42,
+  "clips": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.548,
+   "length": 1.759,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Deer",
+  "name": "deer",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.35
+  },
+  "triangles": 2096,
+  "bones": 46,
+  "clips": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.341,
+   "length": 1.029,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Stag",
+  "name": "stag",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 2.0
+  },
+  "triangles": 2051,
+  "bones": 38,
+  "clips": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.351,
+   "length": 1.157,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Alpaca",
+  "name": "alpaca",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.5
+  },
+  "triangles": 2060,
+  "bones": 46,
+  "clips": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.234,
+   "length": 0.797,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_farm/Llama",
+  "name": "llama",
+  "pack": "quaternius_farm",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.8
+  },
+  "triangles": 661,
+  "bones": 24,
+  "clips": [
+   "Idle",
+   "Jump"
+  ],
+  "proportions": {
+   "width": 0.268,
+   "length": 0.838,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Husky",
+  "name": "husky",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 0.8
+  },
+  "triangles": 1920,
+  "bones": 49,
+  "clips": [
+   "Attack",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_2_HeadLow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_ToIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.311,
+   "length": 1.222,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Shiba_Inu",
+  "name": "shiba inu",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 0.55
+  },
+  "triangles": 1950,
+  "bones": 46,
+  "clips": [
+   "Attack",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_2_HeadLow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_ToIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.347,
+   "length": 1.348,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_farm/Pug",
+  "name": "pug",
+  "pack": "quaternius_farm",
+  "kind": "four_legged",
+  "size": {
+   "height": 0.35
+  },
+  "triangles": 644,
+  "bones": 24,
+  "clips": [
+   "Idle",
+   "Jump"
+  ],
+  "proportions": {
+   "width": 0.544,
+   "length": 1.317,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Wolf",
+  "name": "wolf",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 0.95
+  },
+  "triangles": 1962,
+  "bones": 51,
+  "clips": [
+   "Attack",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_2_HeadLow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_ToIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.395,
+   "length": 1.973,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_animals/Fox",
+  "name": "fox",
+  "pack": "quaternius_animals",
+  "kind": "four_legged",
+  "size": {
+   "height": 0.55
+  },
+  "triangles": 1848,
+  "bones": 51,
+  "clips": [
+   "Attack",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_2_HeadLow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_ToIdle",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.395,
+   "length": 2.1,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_farm/Pig",
+  "name": "pig",
+  "pack": "quaternius_farm",
+  "kind": "four_legged",
+  "size": {
+   "height": 0.9
+  },
+  "triangles": 562,
+  "bones": 24,
+  "clips": [
+   "Idle",
+   "Jump"
+  ],
+  "proportions": {
+   "width": 0.72,
+   "length": 2.13,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_farm/Sheep",
+  "name": "sheep",
+  "pack": "quaternius_farm",
+  "kind": "four_legged",
+  "size": {
+   "height": 1.0
+  },
+  "triangles": 610,
+  "bones": 24,
+  "clips": [
+   "Idle",
+   "Jump"
+  ],
+  "proportions": {
+   "width": 0.51,
+   "length": 1.356,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_fish/Dolphin",
+  "name": "dolphin",
+  "pack": "quaternius_fish",
+  "kind": "fish",
+  "size": {
+   "length": 2.5
+  },
+  "triangles": 440,
+  "bones": 13,
+  "clips": [
+   "Swim"
+  ],
+  "proportions": {
+   "width": 1.077,
+   "length": 3.018,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_fish/Whale",
+  "name": "whale",
+  "pack": "quaternius_fish",
+  "kind": "fish",
+  "size": {
+   "length": 14.0
+  },
+  "triangles": 444,
+  "bones": 13,
+  "clips": [
+   "Swim"
+  ],
+  "proportions": {
+   "width": 1.251,
+   "length": 3.124,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_fish/Shark",
+  "name": "shark",
+  "pack": "quaternius_fish",
+  "kind": "fish",
+  "size": {
+   "length": 3.5
+  },
+  "triangles": 644,
+  "bones": 8,
+  "clips": [
+   "Swim"
+  ],
+  "proportions": {
+   "width": 1.142,
+   "length": 3.056,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_fish/Manta_Ray",
+  "name": "manta ray",
+  "pack": "quaternius_fish",
+  "kind": "fish",
+  "size": {
+   "length": 4.5
+  },
+  "triangles": 696,
+  "bones": 13,
+  "clips": [
+   "Swim"
+  ],
+  "proportions": {
+   "width": 7.31,
+   "length": 10.199,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_fish/Fish_1",
+  "name": "fish",
+  "pack": "quaternius_fish",
+  "kind": "fish",
+  "size": {
+   "length": 0.4
+  },
+  "triangles": 686,
+  "bones": 6,
+  "clips": [
+   "Swim"
+  ],
+  "proportions": {
+   "width": 0.235,
+   "length": 1.92,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_fish/Fish_2",
+  "name": "fish (second kind)",
+  "pack": "quaternius_fish",
+  "kind": "fish",
+  "size": {
+   "length": 0.4
+  },
+  "triangles": 544,
+  "bones": 8,
+  "clips": [
+   "Swim"
+  ],
+  "proportions": {
+   "width": 0.436,
+   "length": 3.027,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_fish/Fish_3",
+  "name": "fish (third kind)",
+  "pack": "quaternius_fish",
+  "kind": "fish",
+  "size": {
+   "length": 0.4
+  },
+  "triangles": 502,
+  "bones": 8,
+  "clips": [
+   "Swim"
+  ],
+  "proportions": {
+   "width": 0.211,
+   "length": 1.642,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_dinosaurs/T_Rex",
+  "name": "T. rex",
+  "pack": "quaternius_dinosaurs",
+  "kind": "dinosaur",
+  "size": {
+   "length": 12.0
+  },
+  "triangles": 1820,
+  "bones": 29,
+  "clips": [
+   "Attack",
+   "Death",
+   "Idle",
+   "Jump",
+   "Run",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.556,
+   "length": 2.106,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_dinosaurs/Velociraptor",
+  "name": "velociraptor",
+  "pack": "quaternius_dinosaurs",
+  "kind": "dinosaur",
+  "size": {
+   "length": 2.0
+  },
+  "triangles": 1248,
+  "bones": 29,
+  "clips": [
+   "Attack",
+   "Death",
+   "Idle",
+   "Jump",
+   "Run",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.431,
+   "length": 2.107,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_dinosaurs/Stegosaurus",
+  "name": "stegosaurus",
+  "pack": "quaternius_dinosaurs",
+  "kind": "dinosaur",
+  "size": {
+   "length": 9.0
+  },
+  "triangles": 2282,
+  "bones": 29,
+  "clips": [
+   "Attack",
+   "Death",
+   "Idle",
+   "Jump",
+   "Run",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.442,
+   "length": 2.123,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_dinosaurs/Apatosaurus",
+  "name": "apatosaurus",
+  "pack": "quaternius_dinosaurs",
+  "kind": "dinosaur",
+  "size": {
+   "length": 22.0
+  },
+  "triangles": 1438,
+  "bones": 29,
+  "clips": [
+   "Attack",
+   "Death",
+   "Idle",
+   "Jump",
+   "Run",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.497,
+   "length": 4.294,
+   "height": 1.0
+  }
+ },
+ {
+  "id": "quaternius_dinosaurs/Parasaurolophus",
+  "name": "parasaurolophus",
+  "pack": "quaternius_dinosaurs",
+  "kind": "dinosaur",
+  "size": {
+   "length": 9.5
+  },
+  "triangles": 1412,
+  "bones": 29,
+  "clips": [
+   "Attack",
+   "Death",
+   "Idle",
+   "Jump",
+   "Run",
+   "Walk"
+  ],
+  "proportions": {
+   "width": 0.34,
+   "length": 2.102,
+   "height": 1.0
+  }
+ }
+]

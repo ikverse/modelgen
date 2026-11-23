@@ -265,6 +265,15 @@ FAMILIES = {
         "materials": "- Matte, toy-like colours (`m.matte`, `m.plastic` at roughness 0.5 or more); no skin gloss.",
         "review": "- Judge the silhouette and the pose first; then that no gap or floating piece shows at a joint.",
     },
+    # A real animal, made by the animal path (tools.animals): a rigged, animated pack animal or the
+    # four-legged skeleton. No words of its own here, so guess() never names it: the animal path
+    # finds animals with animal_word() and sets this family on what it makes (its triangle limit).
+    "animal": {
+        "what": "a real animal rigged and animated for a game: horse, dog, cow, deer, wolf, fish, rhino",
+        "words": "",
+        "budget": 20000,
+        "kit": [],
+    },
     "mechanical": {
         "what": "a mechanical part or mechanism shown working: gear, gear train, rack, shaft, bearing, pulley, "
                 "piston, crankshaft, camshaft, turbocharger, spring, bolt, valve, gearbox",
@@ -387,6 +396,67 @@ def person_unclear(text):
     if family != "character":
         return False
     return not dict(_GUESS)["character"].search(_AMBIGUOUS.sub(" ", text))
+
+
+# Real animals (the animal path, tools.animals). Four-legged ones the experimental four-legged
+# skeleton can be built for when no pack has them (bpy_lib.quadruped); the rest are other animals.
+_FOUR_LEGGED = (r"horses?|ponies|pony|foals?|stallions?|mares?|donkeys?|mules?|zebras?|cows?|cattle|calf|calves|"
+                r"bulls?|ox|oxen|bison|buffalo(es)?|yaks?|deers?|stags?|fawns?|elks?|moose|reindeers?|caribous?|"
+                r"antelopes?|gazelles?|impalas?|gnus?|wildebeests?|alpacas?|llamas?|camels?|dromedar(y|ies)|"
+                r"goats?|sheep|lambs?|rams?|pigs?|piglets?|hogs?|boars?|warthogs?|dogs?|pupp(y|ies)|hounds?|"
+                r"huskies|husky|pugs?|wol(f|ves)|fox(es)?|coyotes?|jackals?|hyenas?|cats?|kittens?|kitty|lions?|"
+                r"lioness(es)?|tigers?|leopards?|cheetahs?|jaguars?|panthers?|lynx(es)?|cougars?|pumas?|bears?|"
+                r"pandas?|raccoons?|badgers?|otters?|rats?|hamsters?|guinea pigs?|rabbits?|hares?|"
+                r"rhinos?|rhinoceros(es)?|hippos?|hippopotam(us|i|uses)|elephants?|giraffes?|okapis?|tapirs?|"
+                r"anteaters?|armadillos?|aardvarks?|meerkats?|mongooses?|ferrets?|weasels?|skunks?|porcupines?|"
+                r"hedgehogs?|beavers?|capybaras?|shiba( inu)?s?|labradors?|retrievers?|collies?|poodles?|"
+                r"beagles?|terriers?|bulldogs?|dachshunds?|chihuahuas?|greyhounds?")
+_OTHER_ANIMAL = (r"animals?|birds?|eagles?|hawks?|owls?|parrots?|crows?|ravens?|pigeons?|doves?|sparrows?|"
+                 r"chickens?|hens?|roosters?|ducks?|geese|goose|swans?|penguins?|flamingos?|ostrich(es)?|"
+                 r"fish(es)?|goldfish|sharks?|whales?|dolphins?|porpoises?|rays|manta( rays?)?s?|sting ?rays?|"
+                 r"carps?|trouts?|salmons?|tunas?|octopus(es)?|squids?|crabs?|lobsters?|seals?|walrus(es)?|"
+                 r"turtles?|tortoises?|frogs?|toads?|snakes?|lizards?|crocodiles?|alligators?|geckos?|iguanas?|"
+                 r"monkeys?|apes?|gorillas?|chimpanzees?|chimps?|orangutans?|kangaroos?|koalas?|sloths?|"
+                 r"bees?|ants?|spiders?|butterfl(y|ies)|beetles?|dinosaurs?|dinos?|t-? ?rex|tyrannosaur(us|s)?|"
+                 r"velociraptors?|raptors?|stegosaur(us|s)?|brontosaur(us|s)?|apatosaur(us|s)?|brachiosaur(us|s)?|"
+                 r"diplodocus|parasaurolophus|triceratops")
+_ANIMAL_RX = re.compile(rf"\b({_FOUR_LEGGED}|{_OTHER_ANIMAL})\b", re.IGNORECASE)
+_FOUR_LEGGED_RX = re.compile(rf"\b({_FOUR_LEGGED})\b", re.IGNORECASE)
+# Not a live animal: a likeness of one, or a thing for one ("a horse statue", "a dog bed", "a fish tank").
+_NOT_LIVE = re.compile(r"\b(statues?|sculptures?|figurines?|toys?|plush(ies|ie|y)?|stuffed|teddy|robots?|robotic|"
+                       r"mechs?|mechanical|cyborgs?|lego|origami|balloons?|logos?|icons?|emblems?|signs?|"
+                       r"skeletons?|skulls?|fossils?|bones|costumes?|masks?|mascots?|cookies?|cakes?|"
+                       r"(\w+-)?shaped|rocking|carousel|merry-go-round|weather ?vanes?|ornaments?|carvings?|"
+                       r"busts?|heads? mounted|trophies|trophy|taxiderm\w*|chess)\b", re.IGNORECASE)
+_FOR_ANIMAL = (r"beds?|houses?|kennels?|cages?|tanks?|bowls?|aquariums?|bells?|saddles?|collars?|leash(es)?|"
+               r"food|treats?|trees?|carriers?|trailers?|carts?|carriages?|feeders?|stables?|barns?|pens?|coops?|"
+               r"hutch(es)?|doors?|flaps?|shoes?|riders?|jockeys?|traps?|nets?|poles?|rods?|hooks?|boxes|crates?|"
+               r"stalls?|troughs?|harness(es)?|bridles?|blankets?|statues?|figurines?|toys?|tags?|sleds?|"
+               r"whistles?|brush(es)?|combs?|fences?|ranch(es)?|farms?")
+_ANIMAL_THING = re.compile(rf"\b({_FOUR_LEGGED}|{_OTHER_ANIMAL})[ -]+({_FOR_ANIMAL})\b|"
+                           rf"\b(horse|cow|bull|dog|cat|pig|fish|bird|sea)[ -]?(shoe|drawn|fighter|whip|hide|skin|"
+                           rf"leather|pen|house|bowl|tank|food)s?\b", re.IGNORECASE)
+
+
+def animal_word(text):
+    """Whether the text asks for a real animal (a horse, a dog, a rhino, a fish...), not a likeness
+    of one ("a horse statue", "a toy dog", "a robot dog"), a thing for one ("a dog bed", "a fish
+    tank"), a person ("a horse rider") or a scene ("a farm with cows")."""
+    text = str(text or "")
+    if not _ANIMAL_RX.search(text) or _NOT_LIVE.search(text) or _ANIMAL_THING.search(text):
+        return False
+    if person_word(_ANIMAL_RX.sub(" ", text)) or _GUESS_SCENE.search(text):
+        return False
+    family = guess(text)
+    return family in ("character", "general", "person")
+
+
+def four_legged(text):
+    """Whether the animal asked for walks on four legs (a rhino, a cat, a goat): the experimental
+    four-legged skeleton can be built for it when no pack has it."""
+    text = str(text or "")
+    found = [m for m in _ANIMAL_RX.finditer(text)]
+    return bool(found) and bool(_FOUR_LEGGED_RX.fullmatch(found[-1].group(0)))
 
 
 def mechanical_word(text):
