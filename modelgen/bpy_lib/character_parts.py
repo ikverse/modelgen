@@ -1644,12 +1644,15 @@ def _shoe_mesh(bm, m, skin, side, spec, k=14):
     top = shoe_top(m, spec)
     if top > m.ankle + 0.05:
         leg = skin & np.isin(m.main, [f"calf_{side}", f"foot_{side}"])
-        axis = np.array(m.bones[f"calf_{side}"][1])  # the ankle end of the shin
+        knee, ankle = np.array(m.bones[f"calf_{side}"][0]), np.array(m.bones[f"calf_{side}"][1])
         seg = 14
         prev = None
         shaft_rings = []
         heights = list(np.arange(m.ankle - 0.03, top - 0.001, 0.025)) + [top]
         for zi, zk in enumerate(heights):
+            # the shin's middle at this height (a tall boot's shaft follows the shin's slant)
+            t = min(1.0, max(0.0, (zk - ankle[2]) / max(knee[2] - ankle[2], 1e-6)))
+            axis = ankle + (knee - ankle) * t
             near = leg & (np.abs(m.v[:, 2] - zk) < 0.02) & (np.hypot(m.v[:, 0] - axis[0], m.v[:, 1] - axis[1]) < 0.075)
             pts = m.v[near]
             if len(pts) < 6:
@@ -3395,6 +3398,16 @@ def _palm_frame(m, side):
     return centre, grip, fwd, palm
 
 
+KNUCKLE_REACH = 0.015  # a gauntlet's back plate runs this far down each finger from its knuckle
+PALM_FACING = 0.3  # a plate gauntlet's glove: faces turned this much towards the palm stay leather
+
+
+def palm_faces(normals, palm):
+    """Of a glove's face normals, those on the palm side (leather on a plate gauntlet)."""
+    n = np.asarray(normals, dtype=float).reshape(-1, 3)
+    return n @ np.asarray(palm, dtype=float) > PALM_FACING
+
+
 def _gauntlets(spec, made, m, rig, under, colour, mat, gloves_only=False):
     material = spec.get("material", "plate" if not gloves_only else "leather")
     out = []
@@ -3411,7 +3424,15 @@ def _gauntlets(spec, made, m, rig, under, colour, mat, gloves_only=False):
         if glove is None:
             continue
         smooth_weights(glove, repeat=3)
-        glove.data.materials.append(glove_mat)
+        if gloves_only or material != "plate":
+            glove.data.materials.append(glove_mat)
+        else:  # plate gauntlets: steel over the back of the hand and the fingers, leather on the palm
+            centres, normals = _face_table(glove.data)
+            glove.data.materials.append(mat)
+            glove.data.materials.append(glove_mat)
+            palm_side = palm_faces(normals, _palm_frame(m, side)[3])
+            glove.data.polygons.foreach_set("material_index", palm_side.astype(np.int32))
+            glove.data.update()
         _to_share(glove, (TRI_SHARE["gloves"] if gloves_only else TRI_SHARE["gauntlets"] * 0.5) // 2)
         out.append(glove)
         if gloves_only:
@@ -3429,9 +3450,15 @@ def _gauntlets(spec, made, m, rig, under, colour, mat, gloves_only=False):
         # the plate over the back of the hand
         centre, grip, fwd, palm = _palm_frame(m, side)
 
-        def back(mm, idx, s, side=side, palm=palm, centre=centre):
+        knuckles = {f"{f}_01_{side}": np.array(m.bones[f"{f}_01_{side}"][0])
+                    for f in ("index", "middle", "ring", "pinky") if f"{f}_01_{side}" in m.bones}
+
+        def back(mm, idx, s, side=side, palm=palm, centre=centre, knuckles=knuckles):
             main = mm.main[idx]
-            return (main == f"hand_{side}") & (((mm.v[idx] - centre) @ palm) < -0.012)
+            on = main == f"hand_{side}"
+            for name, head in knuckles.items():  # down over the knuckles: the first 1.5 cm of each finger
+                on |= (main == name) & (np.linalg.norm(mm.v[idx] - head, axis=1) < KNUCKLE_REACH)
+            return on & (((mm.v[idx] - centre) @ palm) < -0.012)
         b = _shell(f"gauntlet_plate_{side}", made, m, rig, back, 0.009, thick, 4, (), source="body")
         if b is not None:
             b.data.materials.append(mat)
@@ -4035,14 +4062,91 @@ def cord_belt(robe, m, rig, colour="#8a7350"):
 
 # --- pieces built from scratch by the build team -------------------------------------------------
 
+GRIP_COLOUR = "#3b2416"  # a steel piece's grip: dark-brown leather wrap
+INSIDE_COLOUR = "#0b0b0c"  # a worn piece's inside: dark, so a helm's slit and holes read as openings
+GRIP_HALF = 0.055  # the grip in the fist: this far each way along Z from the origin ...
+GRIP_RADIUS = 0.024  # ... and this close to the Z axis (a guard and a pommel are wider)
+
+
+def fit_scale(size, most):
+    """How much a worn piece of `size` [w, d, h] is shrunk to fit within `most` (1.0: it fits)."""
+    if not most:
+        return 1.0
+    return min([1.0] + [float(b) / float(a) for a, b in zip(size, most) if float(a) > 1e-6])
+
+
+def grip_faces(centres):
+    """Of a held piece's face centres (its own frame), those of the grip inside the fist."""
+    c = np.asarray(centres, dtype=float).reshape(-1, 3)
+    return (np.abs(c[:, 2]) <= GRIP_HALF) & (np.hypot(c[:, 0], c[:, 1]) <= GRIP_RADIUS)
+
+
+def inside_faces(centres, normals):
+    """Of a worn piece's faces, those that face in, towards the middle of the piece (a helm's lining)."""
+    c = np.asarray(centres, dtype=float).reshape(-1, 3)
+    n = np.asarray(normals, dtype=float).reshape(-1, 3)
+    if not len(c):
+        return np.zeros(0, dtype=bool)
+    mid = (c.min(axis=0) + c.max(axis=0)) / 2
+    return np.einsum("ij,ij->i", n, mid - c) > 0
+
+
+def _piece_material(spec):
+    """The main material of a built piece: brushed steel, leather, cloth, wood or a plain colour."""
+    from . import materials
+    kind = spec.get("material") or ("plate" if not spec.get("colour") else "plain")
+    colour = spec.get("colour") or (PLATE_COLOUR if kind == "plate" else "#8a7a66")
+    if kind in ("plate", "leather"):
+        return gear_material(spec["name"], colour, kind)
+    if kind == "cloth":
+        return gear_material(spec["name"], colour, "cotton")
+    if kind == "wood":
+        return materials.wood(_rgb(colour), name=spec["name"])
+    return cb._material(spec["name"], colour, roughness=0.45)
+
+
+def _face_table(me):
+    n = len(me.polygons)
+    centres, normals = np.empty(n * 3), np.empty(n * 3)
+    me.polygons.foreach_get("center", centres)
+    me.polygons.foreach_get("normal", normals)
+    return centres.reshape(-1, 3), normals.reshape(-1, 3)
+
+
 def attach_piece(obj, rig, m, spec):
     """A piece a builder made (its own frame: a held piece has its grip's centre at the origin and
     the grip along +Z, its front (a blade's edge, a barrel) towards -Y; a worn piece is built about
     its bone's joint in the rest pose, Z up, front -Y) moved onto its bone and skinned wholly to it.
+    A worn piece bigger than spec["max_m"] (the body round its bone and a little room) is shrunk
+    about its middle to fit. Materials from the sheet (spec["material"], "colour", "grip_colour"):
+    a steel or wooden held piece's grip gets a leather wrap, a worn piece a dark inside.
     mirror: a copy on the bone's _l twin, mirrored across the body's middle. Returns the objects."""
     bone = spec["bone"]
     obj.name = spec["name"]
     me = obj.data
+    co = _coords(me)
+    if not spec.get("held") and len(co) and spec.get("max_m"):
+        low, high = co.min(axis=0), co.max(axis=0)
+        k = fit_scale(high - low, spec["max_m"])
+        if k < 1.0:
+            mid = (low + high) / 2
+            co = (co - mid) * k + mid
+            me.vertices.foreach_set("co", co.ravel())
+            me.update()
+    if not me.materials:  # a builder sets no materials: they come from the sheet
+        me.materials.append(_piece_material(spec))
+        centres, normals = _face_table(me)
+        second = None
+        if spec.get("held") and spec.get("material") in ("plate", "wood"):
+            second, extra = grip_faces(centres), gear_material(f"{spec['name']}_grip",
+                                                               spec.get("grip_colour") or GRIP_COLOUR, "leather")
+        elif not spec.get("held") and spec.get("material") in ("plate", "leather"):
+            second, extra = inside_faces(centres, normals), cb._material(f"{spec['name']}_inside", INSIDE_COLOUR,
+                                                                          roughness=0.9, specular=0.1)
+        if second is not None and second.any():
+            me.materials.append(extra)
+            me.polygons.foreach_set("material_index", second.astype(np.int32))
+            me.update()
     co = _coords(me)
     if spec.get("held"):
         side = bone[-1]
@@ -4054,9 +4158,6 @@ def attach_piece(obj, rig, m, spec):
         co = co + np.array(m.bones[bone][0])
     me.vertices.foreach_set("co", co.ravel())
     me.update()
-    if not me.materials:  # a builder sets no materials: the sheet's colour, else plain steel
-        me.materials.append(cb._material(spec["name"], spec["colour"], roughness=0.45) if spec.get("colour")
-                            else gear_material(spec["name"], PLATE_COLOUR, "plate"))
     out = [_one_bone(obj, rig, bone)]
     if spec.get("mirror") and bone.endswith("_r"):
         twin = obj.copy()
@@ -4076,10 +4177,15 @@ def attach_piece(obj, rig, m, spec):
 
 # --- the whole look ----------------------------------------------------------------------------------
 
+BOOT_HEIGHT = {"ankle": 0.09, "calf": 0.2, "knee": 0.3}  # a boot's shaft top above the ankle bone, per length
+
+
 def worn(g):
     """A garment of the look as the tools make it: its kind's defaults, then how the sheet says it is
-    worn (an inner top's length, an outer top's closure, a leather jacket's details)."""
+    worn (an inner top's length, an outer top's closure, a leather jacket's details, a boot's height)."""
     spec = {**GARMENTS[g["type"]], **g}
+    if g["type"] == "boots" and g.get("length") in BOOT_HEIGHT:
+        spec["height"] = BOOT_HEIGHT[g["length"]]
     if spec["kind"] == "top" and g.get("length") in ("tucked", "long"):
         spec["hem"] = g["length"]
     if spec["kind"] == "top" and g.get("length") in ("tucked", "normal", "long"):

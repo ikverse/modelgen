@@ -48,6 +48,10 @@ MATERIAL_DEFAULT = {"gloves": "leather"}  # armour: plate
 HELMET_DETAILS = ("open", "closed")  # an open face with a nose bar, or a closed face with an eye slit
 CAPE_LENGTHS = ("knee", "midi", "long")  # a cape's hem: the knee, mid-calf, the ankle
 ROBE_LENGTHS = ("midi", "long")
+BOOT_LENGTHS = ("ankle", "calf", "knee")  # where a boot's shaft ends: over the ankle, mid-calf, under the knee
+# what a built piece is made of (bpy_lib.character_parts.attach_piece): plate is brushed steel
+PIECE_MATERIALS = ("plate", "leather", "cloth", "wood", "plain")
+PIECE_ABOUT_MAX = 800
 HAIR_STYLES = ("bald", "buzz", "short", "crew", "undercut", "quiff", "fade", "side_part", "medium", "bob", "long",
                "wavy", "ponytail", "bun", "braids", "spiky", "curly", "afro")
 BEARDS = ("none", "stubble", "short", "full", "goatee")
@@ -356,6 +360,10 @@ def clean_look(raw, sheet, assumed):
             if length not in TOP_LENGTHS:
                 raise CharacterError(f"{where}.length of a {g['type']} must be one of {', '.join(TOP_LENGTHS)}")
             item["length"] = length
+        elif g["type"] == "boots" and g.get("length"):
+            if g["length"] not in BOOT_LENGTHS:
+                raise CharacterError(f"{where}.length of boots must be one of {', '.join(BOOT_LENGTHS)}")
+            item["length"] = g["length"]
         elif g.get("length"):
             raise CharacterError(f"{where}: a {g['type']} takes no length")
         if g["type"] in OUTER:
@@ -458,6 +466,35 @@ def _piece_name(value, where):
     return text
 
 
+PIECE_ROOM = (0.05, 0.05, 0.04)  # a worn piece: at most this much wider, deeper, taller than the body round its bone
+STEEL_WORDS = ("steel", "iron", "metal", "plate", "sword", "blade", "helm", "axe", "mace", "spear", "dagger",
+               "knife", "armour", "armor", "shield", "chrome", "silver")
+WOOD_WORDS = ("wood", "wooden", "staff", "bow", "club", "oak")
+
+
+def piece_bounds(frame):
+    """The largest [width, depth, height] in metres a worn piece may be on a bone whose body spans
+    frame["x"], frame["y"], frame["z"] ([low, high] each): the body plus PIECE_ROOM (a helm no wider
+    than the head and a couple of fingers each side). None without a measured frame."""
+    if not all(frame.get(k) for k in "xyz"):
+        return None
+    return [round(float(frame[k][1]) - float(frame[k][0]) + room, 4) for k, room in zip("xyz", PIECE_ROOM)]
+
+
+def piece_material(piece):
+    """What a built piece is made of: the sheet's word, else read from its name and words (plate for
+    a sword or a helm, wood for a staff), else plain (the sheet's colour, no finish)."""
+    if piece.get("material"):
+        return piece["material"]
+    words = f"{piece.get('name', '')} {piece.get('about', '')}".lower().replace("_", " ").split()
+    words = [w.strip(".,;:()") for w in words]
+    if any(w in STEEL_WORDS for w in words):
+        return "plate"
+    if any(w in WOOD_WORDS for w in words):
+        return "wood"
+    return "plain"
+
+
 def clean_pieces(given, sheet):
     """The pieces the build team makes from scratch and fixes to a bone (a sword in the hand, a custom
     helmet, a robot's plates), checked: [{name, about, bone, held, mirror, size_m, triangles, colour}].
@@ -477,7 +514,7 @@ def clean_pieces(given, sheet):
         if name in names or name in GARMENT_TYPES or name in ("body", "eyes", "hair", "brows", "teeth", "tongue"):
             raise CharacterError(f"{where}.name {name!r} is already taken: give each piece its own name")
         names.add(name)
-        about = str(p.get("about") or "").strip()[:400]
+        about = str(p.get("about") or "").strip()[:PIECE_ABOUT_MAX]
         if len(about) < 8:
             raise CharacterError(f"{where}.about must say in words what the piece is, its shape, size and material "
                                  "(\"a one-handed arming sword, 90 cm, steel blade, leather grip\")")
@@ -506,6 +543,14 @@ def clean_pieces(given, sheet):
         item["triangles"] = int(_num(p, "triangles", low, high, where)) if p.get("triangles") is not None else default
         if p.get("colour"):
             item["colour"] = _hex(p["colour"], f"{where}.colour")
+        if p.get("material"):
+            if p["material"] not in PIECE_MATERIALS:
+                raise CharacterError(f"{where}.material must be one of {', '.join(PIECE_MATERIALS)}")
+            item["material"] = p["material"]
+        if p.get("grip_colour"):
+            if not held:
+                raise CharacterError(f"{where}: only a held piece has a grip (grip_colour)")
+            item["grip_colour"] = _hex(p["grip_colour"], f"{where}.grip_colour")
         out.append(item)
     total = sum(p["triangles"] * (2 if p["mirror"] else 1) for p in out)
     if total > 16000:
@@ -787,7 +832,7 @@ def catalogue():
                    "types": list(GARMENT_TYPES), "slots": dict(GARMENT_KIND),
                    "material": {k: list(v) for k, v in MATERIALS.items()},
                    "helmet_details": list(HELMET_DETAILS), "cape_lengths": list(CAPE_LENGTHS),
-                   "robe_lengths": list(ROBE_LENGTHS),
+                   "robe_lengths": list(ROBE_LENGTHS), "boot_lengths": list(BOOT_LENGTHS),
                    "outer": list(OUTER), "lengths": list(SKIRT_LENGTHS),
                    "top_lengths": {"of": list(INNER_TOPS), "choices": list(TOP_LENGTHS), "default": "normal"},
                    "closure": {"of": list(OUTER), "choices": list(CLOSURES), "default": "open (a coat closed)"},
@@ -801,10 +846,15 @@ def catalogue():
         "accessories": {"about": "[{type: glasses, shape: round|square, frame: thin|thick, colour}]"},
         "face": {"about": "{slider: -1..1}", "sliders": list(FACE_SLIDERS),
                  "default": "a face for the age and sex with a variation of the person's own"},
-        "pieces": {"about": "[{name, about, bone, held, mirror, size_m, triangles, colour}]: what no garment makes, "
+        "pieces": {"about": "[{name, about, bone, held, mirror, size_m, triangles, colour, material, grip_colour}]: what "
+                            "no garment makes, "
                             "built from scratch by the build team and fixed to one bone: a sword, a staff or a gun "
                             "held in hand_r, a helmet of an unusual shape on head, a robot's plates",
-                   "bones": list(PIECE_BONES), "max": MAX_PIECES, "triangles": list(PIECE_TRIANGLES)},
+                   "bones": list(PIECE_BONES), "max": MAX_PIECES, "triangles": list(PIECE_TRIANGLES),
+                   "material": {"choices": list(PIECE_MATERIALS), "default": "plate for steel words (a sword, a helm), "
+                                "else plain"},
+                   "grip_colour": "a held piece: the colour of its grip's wrap (default dark-brown leather on a "
+                                  "steel piece)"},
         "clips": {"about": '"default" (an everyday set), "all", or a list of clip names from the animation library',
                   "default": "the everyday set", "choices": _clip_names()},
     }

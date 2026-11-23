@@ -1491,3 +1491,93 @@ def test_a_hat_or_a_helmet_covers_the_head_in_place_of_the_hair():
     bare = dict(sheet, outfit=[g for g in sheet["outfit"] if g["type"] != "brimmed_hat"])
     assert not checks.character_checks({"height": sheet["height_cm"] / 100, "ground": 0.0}, rig, bare)["gates"][
         "hair_covers"]["pass"]
+
+
+# --- the armoured knight's fixes: piece materials and sizes, plate gauntlets, tall boots -------------
+
+def _blender_side(name):
+    """A bpy_lib module imported with Blender's modules stubbed, for its plain-numpy helpers."""
+    import importlib
+    import sys
+    from unittest import mock
+    stubs = {n: mock.MagicMock() for n in ("bpy", "bmesh", "mathutils", "mathutils.bvhtree", "mathutils.kdtree",
+                                           "bpy_extras")}
+    path = str(config.PACKAGE)
+    added = [n for n in stubs if n not in sys.modules]  # only Blender's own names come and go
+    sys.modules.update({n: stubs[n] for n in added})
+    try:
+        with mock.patch.object(sys, "path", [path, *sys.path]):
+            return importlib.import_module(f"bpy_lib.{name}")
+    finally:
+        for n in added:
+            sys.modules.pop(n, None)
+
+
+def test_a_piece_keeps_a_long_description_its_material_and_its_grip_colour():
+    long_words = "a closed great helm, " + "riveted cross on the front, dark eye slit, breath holes; " * 10
+    helm = {"name": "great_helm", "about": long_words, "bone": "head", "material": "plate"}
+    sword = {"name": "longsword", "about": "an arming sword, 100 cm, steel blade", "bone": "hand_r",
+             "grip_colour": "#2a1a10"}
+    got = ch.clean({**GUY, "pieces": [helm, sword]})[0]["pieces"]
+    assert len(got[0]["about"]) == min(len(long_words.strip()), ch.PIECE_ABOUT_MAX) > 400
+    assert got[0]["material"] == "plate" and got[1]["grip_colour"] == "#2a1a10"
+    with pytest.raises(ch.CharacterError, match="material must be one of"):
+        ch.clean({**GUY, "pieces": [dict(helm, material="gold")]})
+    with pytest.raises(ch.CharacterError, match="only a held piece has a grip"):
+        ch.clean({**GUY, "pieces": [dict(helm, grip_colour="#000000")]})
+    # unsaid, the material comes from the piece's words
+    assert ch.piece_material(got[1]) == "plate"
+    assert ch.piece_material({"name": "staff", "about": "a gnarled walking staff"}) == "wood"
+    assert ch.piece_material({"name": "lantern", "about": "a glowing paper lantern"}) == "plain"
+
+
+def test_a_worn_piece_is_held_to_the_body_round_its_bone():
+    head = {"to": [0, 0, 0.155], "x": [-0.0876, 0.0876], "y": [-0.1268, 0.092], "z": [-0.0953, 0.1449]}
+    most = ch.piece_bounds(head)
+    assert most == pytest.approx([0.1752 + 0.05, 0.2188 + 0.05, 0.2402 + 0.04], abs=1e-3)
+    assert ch.piece_bounds({"to": [0, 0, 0.1]}) is None
+    frames = {"head": head}
+    drum = pipeline._piece_entry({"name": "great_helm", "about": "a great helm", "bone": "head", "held": False,
+                                  "mirror": False, "triangles": 1200, "size_m": [0.32, 0.34, 0.36]}, frames)
+    d = drum["dimensions"]
+    assert [d["width"], d["depth"], d["height"]] == pytest.approx(most)  # the designer's drum, cut to the head
+    assert "ModelGen shrinks a bigger one" in drum["description"]
+    robot = pipeline._piece_entry({"name": "robot_head", "about": "a head shell", "bone": "head", "held": False,
+                                   "mirror": False, "triangles": 900, "size_m": [0.32, 0.34, 0.36]}, frames,
+                                  bounded=False)
+    assert robot["dimensions"]["width"] == 0.32
+    parts = _blender_side("character_parts")
+    assert parts.fit_scale([0.32, 0.3, 0.3], most) == pytest.approx(most[0] / 0.32)
+    assert parts.fit_scale([0.2, 0.2, 0.2], most) == 1.0
+
+
+def test_a_built_piece_gets_a_leather_grip_and_a_dark_inside():
+    parts = _blender_side("character_parts")
+    import numpy as np
+    # a sword: grip faces near the Z axis inside the fist; the guard (wide) and the blade (high) are not
+    centres = [(0.0, 0.015, 0.0), (0.0, 0.0, 0.05), (0.1, 0.0, 0.06), (0.0, 0.004, 0.5), (0.0, 0.0, -0.09)]
+    assert list(parts.grip_faces(centres)) == [True, True, False, False, False]
+    # a helm: a ring of outer faces looking out and an inner ring looking in
+    ang = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+    out_c = np.stack([0.11 * np.cos(ang), 0.13 * np.sin(ang), np.zeros(12)], 1)
+    in_c = out_c * 0.95
+    normals = np.stack([np.cos(ang), np.sin(ang), np.zeros(12)], 1)
+    got = parts.inside_faces(np.vstack([out_c, in_c]), np.vstack([normals, -normals]))
+    assert not got[:12].any() and got[12:].all()
+
+
+def test_plate_gauntlets_are_steel_but_on_the_palm_and_boots_come_tall():
+    parts = _blender_side("character_parts")
+    palm = (0.0, 0.0, -1.0)
+    got = parts.palm_faces([(0, 0, -1), (0, 0, 1), (1, 0, 0), (0, 0.3, -0.95)], palm)
+    assert list(got) == [True, False, False, True]  # leather under the palm, steel on the back and fingers
+    sheet = ch.clean({**GUY, "outfit": [{"type": "tunic"}, {"type": "pants"},
+                                        {"type": "boots", "colour": "#2a1a10", "length": "knee"}]})[0]
+    boots = next(g for g in sheet["outfit"] if g["type"] == "boots")
+    assert boots["length"] == "knee" and parts.worn(boots)["height"] == parts.BOOT_HEIGHT["knee"]
+    plain = next(g for g in ch.clean({**GUY, "outfit": [{"type": "tunic"}, {"type": "pants"},
+                                                        {"type": "boots"}]})[0]["outfit"] if g["type"] == "boots")
+    assert "length" not in plain and parts.worn(plain)["height"] == parts.GARMENTS["boots"]["height"]
+    with pytest.raises(ch.CharacterError, match="length of boots"):
+        ch.clean({**GUY, "outfit": [{"type": "boots", "length": "thigh"}]})
+    assert set(ch.BOOT_LENGTHS) == set(parts.BOOT_HEIGHT)

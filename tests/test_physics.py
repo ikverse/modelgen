@@ -114,3 +114,42 @@ def test_a_ragdoll_knee_never_bends_past_its_limit():
         a, b, c = (w.particles[idx[n]].pos for n in ("thigh_l", "calf_l", "foot_l"))
         axis, bone = ph.norm(ph.sub(b, a)), ph.norm(ph.sub(c, b))
         assert math.degrees(math.acos(max(-1, min(1, ph.dot(axis, bone))))) <= 141
+
+
+def test_a_cape_chain_never_swings_past_its_limit_from_the_pose():
+    """bpy_lib.physics_bake.limit_swing: a link turned further than the limit from where the pose
+    holds it comes back to the limit (a cape stays along the back instead of flipping over the head)."""
+    import importlib
+    import sys
+    from unittest import mock
+
+    from modelgen import config
+    stubs = {n: mock.MagicMock() for n in ("bpy", "bmesh", "mathutils", "mathutils.bvhtree", "mathutils.kdtree",
+                                           "bpy_extras")}
+    added = [n for n in stubs if n not in sys.modules]  # only Blender's own names come and go
+    sys.modules.update({n: stubs[n] for n in added})
+    try:
+        with mock.patch.object(sys, "path", [str(config.PACKAGE), *sys.path]):
+            pb = importlib.import_module("bpy_lib.physics_bake")
+    finally:
+        for n in added:
+            sys.modules.pop(n, None)
+    hang = [(0.0, 0.0, 1.5), (0.0, 0.0, 1.3), (0.0, 0.0, 1.1), (0.0, 0.0, 0.9)]  # the pose: straight down
+    ch = ph.Chain("cape", hang, stiffness=0.0, drag=0.0, radius=0.0)
+    ch.set_targets(hang)
+    for p, z in zip(ch.particles[1:], (1.7, 1.9, 2.1)):  # flung straight up over the head
+        p.pos = (0.0, 0.0, z)
+    pb.limit_swing(ch, math.radians(60))
+    pos = ch.positions()
+    for a, b in zip(pos, pos[1:]):
+        d = ph.sub(b, a)
+        cos = ph.dot(d, (0.0, 0.0, -1.0)) / ph.length(d)
+        assert cos >= math.cos(math.radians(60)) - 1e-6  # within 60 degrees of hanging
+        assert abs(ph.length(d) - 0.2) < 1e-6  # the link keeps its length
+    assert max(p[2] for p in pos[1:]) < 1.5  # nothing above the shoulders
+    # a link within the limit is left as it is
+    ch.particles[1].pos = (0.1, 0.0, 1.5 - math.sqrt(0.04 - 0.01))
+    before = ch.particles[1].pos
+    pb.limit_swing(ch, math.radians(60))
+    assert ch.particles[1].pos == before
+    assert pb.KINDS["cape"]["max_swing"] == 60.0
