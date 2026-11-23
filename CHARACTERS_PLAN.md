@@ -164,3 +164,51 @@ a leather jacket), as agreed.
 - Hairline (approved 2026-11-22; the user marked a bald band between the forehead and the hair): every
   style has the one front hairline (`HAIRLINE`), the under-layer is full right up to it, and a row of
   locks is rooted on it every few millimetres, so hair starts on the line the tinted scalp shows.
+
+## Stage 7: judging, look, motion, routing, wardrobe and animals (approved 2026-11-20 to 2026-11-23)
+
+Built in parallel sessions on their own branches and merged here.
+
+- Judging (Wave 1 A): the critic sees face, hand and pose close-ups (`sheet_character.jpg`) and four
+  frames of each clip; the researcher finds photos of real people like the character first
+  (Openverse, then Wikimedia; `characters.research`); up to `characters.max_rounds` (3) versions are
+  built until one passes, the best kept; new gates for the scalp, planted feet and the idle stance; a
+  `/v1` character job may ask for `review: true` (a score and the critic's words, one version only).
+- Look (Wave 1 B): ankle boots; hair styles `quiff`, `fade`, `side_part`, `braids`, `wavy`; beards
+  and moustaches; brows as hair strokes over a skin shadow; a face, skin and ancestry picked per
+  character when left out; garment fields `closure`, `details`, top `length`; a one-piece coat, a
+  soft footed onesie, a fitted dress; relaxed hands; a heavy build's belly and a grown woman's figure.
+- Motion (Wave 1 C): the legs take the library's rest directions; nine face expressions with teeth
+  and tongue in the GLB and FBX; clips in words (QtMesh T2M, `characters.text_motion`); a skirt's or
+  coat's chains are one hem, kept out of the legs; leg colliders under trousers; skin through the
+  clothes measured as each clip plays.
+- Routing (Wave 1 D): role words (knight, wizard, pirate, ninja, king, samurai, superhero) are people;
+  a short AI check for unclear words; the brief labels a person `person`.
+- After the merge: the moving-cloth gate `clothes_cover_moving` (hands left out); drawn styles render
+  flat and their lit band is the colour itself (Blender, viewer and game files agree); drawn skin in
+  two tones, no ink round the eyes, one line of upper lashes, the lids grow with the eyes; an idle
+  that stands wider than a person at ease is narrowed at the thighs; the arms turn out to clear a
+  flared skirt or a coat; boots laced up the shaft; a beard's cheek line curves into the sideburns;
+  short hair lies straight; a top's hem stays under a coat's tails; the hair check counts every hair
+  piece.
+- Wardrobe (Wave 2 E): `species` (human, elf, orc, zombie, alien, robot); tunic, uniform jacket,
+  robe; plate or leather armour (cuirass, pauldrons, gauntlets, greaves, helmet); gloves; a swinging
+  cape; hats; bags; `pieces` built from scratch by the build team and fixed to a bone (a sword in the
+  hand, a robot's plates), each with a triangle share so the game file stays near 20 000.
+- Animals (Wave 2 F): see below once merged.
+
+Tested: the anime girl in a knee dress, the heavy man in a coat and the leather-jacket guy pass every
+gate; an armoured knight built end to end from "an armoured knight in plate armour with a red cape, a
+helmet and a sword" passes every gate (19 991 triangles) and scored 62.7, 67.3, 64.5 over three rounds.
+
+Known, judged against real people and real armour:
+- The knight: the built great helm is a drum almost as wide as the chest and reads as plastic; the
+  gauntlets are cuffs over bare hands; the built sword is a pale stick with a box guard (built pieces
+  get no materials pass); the cape flips over the head in the death, roll and sword-attack clips;
+  rounds 2 and 3 did not apply the critic's changes to the built pieces, the gauntlets or the shoes.
+- Drawn eyes: better, but a dark rim shows round parts of the eye; flat painted eyes would fit a
+  drawn style better than enlarged eyeballs.
+- The coat reads as a robe; a quiff's locks are blocky spikes; the cape's folds are shallow; greaves
+  are boxy; tassets small.
+- A fitted knee dress in Walk: the swinging thigh presses into the cloth (19 dress vertices within the
+  leg colliders, the test allows 14); no skin shows in the renders.

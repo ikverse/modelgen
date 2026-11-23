@@ -49,6 +49,22 @@ and the clip names. Ask it rather than hard-coding this guide's lists.
   (`cardigan`, `jacket`, `leather_jacket`, `coat`) takes `closure` `open`, `half` or `closed` (a coat
   is closed unless asked); a leather jacket takes `details` `biker` (the default: slanted zip, belt,
   shoulder straps) or `plain`.
+- **Species**: `human` (the default), `elf` (pointed tall ears, high cheekbones, slim), `orc` (a broad
+  jaw with two lower tusks, a heavy brow, grey-green skin, muscular), `zombie` (grey blotched skin, a
+  gaunt face, clouded eyes), `alien` (a tall smooth cranium, large dark eyes, grey-blue or green
+  skin) or `robot` (rigid plates built for every main bone, no skin). Every species keeps the same
+  skeleton, so the clips and the swinging parts work the same.
+- **Armour and more**: `tunic`, `uniform_jacket` and `robe` (a long robe with a rope belt); armour,
+  each plate following one bone: `cuirass` (breastplate, fauld, tassets), `pauldrons`, `gauntlets`,
+  `greaves`, `helmet`, with `material` `plate` (the default) or `leather` and, on a helmet,
+  `details` `open` (a nose bar) or `closed` (an eye slit); `gloves`; a `cape` (`length` `knee`,
+  `midi` or `long`) that swings; hats (`cap`, `beanie`, `brimmed_hat`, `pointed_hat`); bags
+  (`backpack`, `satchel`). Hair under a hat or helmet is trimmed away. A cuirass is not worn with a
+  jacket or coat. Each piece has a fixed share of the 20 000 game triangles.
+- **Pieces no garment makes**: `pieces`, up to 12 of `{name, about, bone, held, mirror, size_m,
+  triangles, colour}`, built from scratch by the build team and fixed to one bone: a sword, staff or
+  gun held in `hand_r` (it sits across the palm as in a real grip), a helmet of an unusual shape on
+  `head`, a robot's plates. Give a `colour`, or a piece is plain steel.
 - **Style**: `realistic`, `cartoon`, `shonen_anime` or `gritty_anime`. A drawn style is a general
   look (big eyes, flat cel colour, an outline); ModelGen never copies a named character from a show.
 - **Clips**: leave out for 12 everyday clips; `"all"` for all 42; a list of names; `[]` for none. A

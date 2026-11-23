@@ -164,8 +164,9 @@ The team works in English internally; the director always answers in the languag
 
 ## How a person is made
 
-A request for a person ("a cool guy", "an old grandma", "baby girl", "a nerd") goes to the
-**character path**, not the team. The character designer agent turns your words into a character
+A request for a person ("a cool guy", "an old grandma", "baby girl", "a nerd", and role words such as
+a knight, wizard, pirate, ninja, king, samurai or superhero; a short AI check settles unclear words)
+goes to the **character path**, not the team. The character designer agent turns your words into a character
 sheet (age, sex, height, build, ancestry, skin tone), and the body is built from it exactly in one
 Blender run: MakeHuman's free body data (CC0, as packaged by the Anny body model, in
 `assets_cc0\anny_body`) covers a newborn to a 90-year-old, at the real height for the age and sex
@@ -173,16 +174,23 @@ unless you give one. Every character gets a **53-bone game skeleton** (the usual
 `spine_01`, `upperarm_l`, fingers...) and skin weights, kept in the GLB and FBX files and in the game
 files (20,000 triangles, lower-detail versions keep the skeleton). The viewer plays its clips; a
 clip picker appears when it has more than one. Annie then reviews it from its pictures and scores it
-on the character rubric (`characters.review` in `config.yaml` turns that off); "Build next version"
-makes her changes, or ask for your own in words ("make her ten years older"). A robot, an animal, a statue or a monster is not a person: the team builds those as
-stylised figures.
+on the character rubric (`characters.review` in `config.yaml` turns that off), judging it against
+photos of real people like it that the researcher finds first, with close-ups of the face, the hands
+and the pose and frames of its clips. Up to `characters.max_rounds` (3) versions are built, the
+designer making her changes each time, until one passes; "Build next version" makes more, or ask for
+your own in words ("make her ten years older"). Elves, orcs, zombies, aliens and humanoid robots are
+characters too (a `species` on the same skeleton; a robot is rigid plates built for each bone).
+A statue, a monster or an animal is not a person: the team builds those.
 
 A tailor agent chooses the clothes and a hair agent the hair, stubble, brows and face from the
 designer's words; the tools cut every garment from shells that already fit the body and then give it
 its cut (a jacket hangs from the shoulders, trouser legs fall straight, cloth spans the hollows of the
 body), its cloth (denim, leather, cotton, knit, with folds, hems, seams and stitches), a collar, a zip
 and belt loops where it has them. Shoes are built round the foot: a toe box, a sole with a heel,
-laces, a boot's shaft. Hair is locks lying over the scalp with a soft hairline; skin has lips, pores,
+laces, a boot's shaft. Armour (a cuirass, pauldrons, gauntlets, greaves, a helmet, in plate or
+leather) is rigid plates, each following one bone; capes and robes swing; hats and bags are worn over
+it all. What no garment makes (a sword in the hand, an unusual helmet) the build team makes from
+scratch and the build fixes to its bone. Hair is locks lying over the scalp, starting on one hairline; skin has lips, pores,
 stubble and lines of age; eyes have a drawn iris. All of it is baked into pictures in the game file,
 so it looks the same in a game engine as in the renders, and everything moves with the skeleton. Four styles: realistic, cartoon, shonen anime and gritty anime (bigger heads and eyes,
 cel shading and an ink outline for the drawn ones; never a copy of a named character). Ponytails,
@@ -190,8 +198,11 @@ long hair, skirts and coat tails swing on spring chains run by ModelGen's own sm
 (`modelgen\physics`): baked into every clip for game engines, and run live in the viewer, whose clip
 picker also has a "ragdoll drop". Every character gets 12 everyday animation clips (idle, walk, jog,
 sprint, jumps, a punch, talking, dancing, sitting, crouching) from the free Quaternius Universal
-Animation Library, moved onto its own skeleton; ask for "all" 42 or name the ones you want. Honest
-limits: faces have no expressions, hair is locks rather than single strands, cloth does not wrinkle
+Animation Library, moved onto its own skeleton; ask for "all" 42 or name the ones you want. Faces carry nine expressions as shape keys (blink, smile, angry, four mouth shapes for talking), and
+a clip may be asked for in words ("waves hello"; made by a small text-to-motion model when
+`characters.text_motion` is on). Every character is measured before it is kept, including skin
+showing through the clothes as each clip plays and an idle stance with the feet under the hips.
+Honest limits: hair is locks rather than single strands, cloth does not wrinkle
 anew as the body moves (its folds are drawn in), and the drawn styles are a general look, not a
 studio's art.
 
