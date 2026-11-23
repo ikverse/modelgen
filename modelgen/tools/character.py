@@ -52,6 +52,10 @@ FACE_SLIDERS = ("head-scale-horiz-decr-incr", "head-scale-vert-decr-incr", "head
                 "mouth-upperlip-volume-decr-incr", "mouth-cupidsbow-decr-incr", "mouth-laugh-lines-in-out",
                 "mouth-dimples-in-out", "mouth-trans-down-up", "forehead-scale-vert-decr-incr",
                 "forehead-temple-decr-incr", "ear-wing-decr-incr", "neck-double-decr-incr")
+# where a grown man's face starts from, in a realistic style (see body())
+MALE_FACE = {"mouth-upperlip-volume-decr-incr": -0.45, "mouth-lowerlip-volume-decr-incr": -0.4,
+             "cheek-bones-decr-incr": 0.25, "chin-bones-decr-incr": 0.3, "cheek-volume-decr-incr": -0.25,
+             "chin-width-decr-incr": 0.2}
 MAX_GARMENTS = 6
 # typical skin tones (sRGB) by the largest ancestry share, light to deep within each
 SKIN = {"african": "#6b4430", "asian": "#d9ae8c", "caucasian": "#e3b9a0", "mixed": "#b9876a"}
@@ -349,6 +353,12 @@ def body(sheet):
     style's proportions and face sliders added to the sheet's own."""
     prof = style(sheet.get("style", "realistic"))
     local = dict(prof.get("face") or {})
+    if prof.get("shading", "pbr") == "pbr" and sheet["age"] >= 16 and sheet["female"] < 0.35:
+        # the body model's average face is soft and full-lipped: a grown man's starts leaner, with
+        # thinner lips and more bone to it. A slider the sheet sets itself is the sheet's alone.
+        for k, v in MALE_FACE.items():
+            if k not in (sheet.get("face") or {}):
+                local[k] = v
     for k, v in (sheet.get("face") or {}).items():
         local[k] = max(-1.0, min(1.0, local.get(k, 0.0) + v))
     return {"age": sheet["age"], "female": sheet["female"], "muscle": sheet["muscle"], "weight": sheet["weight"],

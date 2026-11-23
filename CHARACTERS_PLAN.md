@@ -152,3 +152,15 @@ a leather jacket), as agreed.
   shoulder straps, cuff zips and chest pocket zips (`_biker`); boots have a taller, thicker shaft and
   trousers stop above the ankle over them; brows are a core with hairs brushed over it; stubble shows
   from 0.35; the hair agent may push the two or three sliders that carry a face to 0.8.
+
+- Stage 6, third pass (approved 2026-11-22; the user: "its a man why a man has an eyeliner and a woman's
+  lips"): a man has no lashes under the eye and short brown ones above, no darkened lids, lips near his
+  skin tone and matt, and a face that starts leaner with thinner lips (`character.MALE_FACE`; a woman's
+  lashes and lips are fuller and rosier by the sheet's sex). Brows are denser. Hair locks are thicker
+  clumps; an undercut's sides run up under the top and fade into the tinted scalp at their edge. A
+  collar stands and folds and lies outside the cloth; a belted hem is drawn in; boots have a rounder
+  toe, a shaft that widens into the shoe and a pull tab; trousers lie flat down the front.
+
+- Hairline (approved 2026-11-22; the user marked a bald band between the forehead and the hair): every
+  style has the one front hairline (`HAIRLINE`), the under-layer is full right up to it, and a row of
+  locks is rooted on it every few millimetres, so hair starts on the line the tinted scalp shows.

@@ -651,18 +651,18 @@ def _skin_material(sheet, marks, root):
         flush = M(nt, "MAXIMUM", flush, ears)
     colour = mix(nt, M(nt, "MULTIPLY", flush, 0.32), colour, warm)
     socket = blob(marks["eye_x"], eye[1] - 0.012, eye[2] + 0.01 * D, 0.2 * D, True)
-    lids = mask("eyelids")
-    if lids is not None:
-        socket = M(nt, "MAXIMUM", socket, M(nt, "MULTIPLY", lids, 0.8))
-    colour = mix(nt, M(nt, "MULTIPLY", socket, 0.28), colour, (base[0] * 0.66, base[1] * 0.56, base[2] * 0.56))
+    # a soft shadow in the socket only: darkened eyelids read as eyeliner
+    colour = mix(nt, M(nt, "MULTIPLY", socket, 0.2), colour, (base[0] * 0.72, base[1] * 0.62, base[2] * 0.6))
     rough = 0.5
     rough_socket = None
     lips = mask("lips")
     female = float(sheet.get("female", 0.5) or 0.0)
     if lips is not None:
-        lip = (min(1.0, base[0] * 0.95 + 0.06), base[1] * 0.52, base[2] * 0.5)
-        colour = mix(nt, M(nt, "MULTIPLY", lips, 0.55 + 0.3 * female), colour, lip)
-        rough_socket = rng(nt, lips, rough, 0.34)
+        his = (base[0] * 0.86, base[1] * 0.7, base[2] * 0.66)                      # darker and browner, no pink
+        hers = (min(1.0, base[0] * 0.95 + 0.06), base[1] * 0.52, base[2] * 0.5)    # rosy
+        lip = tuple(his[i] + (hers[i] - his[i]) * female for i in range(3))
+        colour = mix(nt, M(nt, "MULTIPLY", lips, 0.5 + 0.35 * female), colour, lip)
+        rough_socket = rng(nt, lips, rough, 0.47 - 0.13 * female)                  # a man's lips are matt
     for name in ("fingernails", "toenails"):
         nails = mask(name)
         if nails is not None:
@@ -751,7 +751,8 @@ def _eye_material(sheet):
     iris = mix(nt, fibres, tuple(v * 0.55 for v in c), light)
     iris = mix(nt, rng(nt, r, 0.45, 0.0, 0.38, 0.75), iris, light)               # lighter round the pupil
     iris = mix(nt, rng(nt, r, 0.0, 0.9, 0.8, 1.0), iris, tuple(v * 0.12 for v in c))  # the dark ring
-    white = mix(nt, rng(nt, r, 0.0, 0.5, 1.6, 3.2), (0.84, 0.8, 0.76), (0.7, 0.45, 0.4))
+    # the white darkens into the corners (they sit in the lids' shadow; left white they show as specks)
+    white = mix(nt, rng(nt, r, 0.0, 0.85, 1.5, 2.7), (0.84, 0.8, 0.76), (0.42, 0.27, 0.24))
     colour = mix(nt, rng(nt, r, 1.0, 0.0, 0.97, 1.06), white, iris)
     colour = mix(nt, rng(nt, r, 1.0, 0.0, PUPIL_DEG / IRIS_DEG - 0.04, PUPIL_DEG / IRIS_DEG + 0.03), colour,
                  (0.004, 0.004, 0.005))
@@ -783,9 +784,10 @@ def _eye_directions(eyes):
     return left
 
 
-def _fine_lashes(lashes, eyes, keep=0.5):
+def _fine_lashes(lashes, eyes, keep=0.5, lower=True):
     """Shorter, finer lashes: every lash tip is drawn back towards the lid (the base mesh's are made
-    for a see-through lash picture; as solid shapes they are heavy black fringes)."""
+    for a see-through lash picture; as solid shapes they are heavy black fringes that read as
+    eyeliner). lower=False takes the lashes under the eye away altogether (a man's, a boy's)."""
     me = lashes.data
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)
@@ -806,6 +808,17 @@ def _fine_lashes(lashes, eyes, keep=0.5):
             co[i] = co[near] + (co[i] - co[near]) * keep
     me.vertices.foreach_set("co", co.ravel())
     me.update()
+    if not lower:
+        import bmesh
+        centres = {sign: eco[eco[:, 0] * sign > 0].mean(axis=0) for sign in (1, -1) if (eco[:, 0] * sign > 0).any()}
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        under = [f for f in bm.faces
+                 if f.calc_center_median().z < centres.get(1 if f.calc_center_median().x > 0 else -1, eco.mean(axis=0))[2]]
+        bmesh.ops.delete(bm, geom=under, context="FACES")
+        bm.to_mesh(me)
+        bm.free()
+        me.update()
 
 
 def dress(parts, sheet, data=None, root=None):
@@ -824,10 +837,13 @@ def dress(parts, sheet, data=None, root=None):
     lashes = parts.get("eyelashes")
     eyes = parts.get("eyes")
     if lashes is not None:
-        lashes.data.materials.append(_material("eyelashes", "#1a1410", 0.6))
+        female = float(sheet.get("female", 0.5) or 0.0)
+        child = float(sheet.get("age") or 30) < 13
+        # a woman's lashes are dark and full; a man's short, brown and only above the eye
+        lashes.data.materials.append(_material("eyelashes", "#1a1410" if female >= 0.5 or toon else "#3a2c22", 0.7))
         lashes[KEEP_DETAIL] = True
         if eyes is not None and not toon:
-            _fine_lashes(lashes, eyes, 0.3 if float(sheet.get("age") or 30) < 13 else 0.5)
+            _fine_lashes(lashes, eyes, 0.3 if child else 0.2 + 0.3 * female, lower=female >= 0.5)
     if eyes is None:
         return
     eyes[KEEP_DETAIL] = True

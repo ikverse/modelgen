@@ -468,6 +468,8 @@ def test_every_garment_says_how_it_hangs_and_every_shoe_how_it_is_made():
                                   and any(getattr(t, "id", None) == "HAIR_LOOK" for t in n.targets)).value)
     assert set(looks) == set(ch.HAIR_STYLES) - {"bald"}
     assert looks["undercut"]["quiff"] > 0 and looks["undercut"]["sides"]["length"] > 0  # short sides, not shaved
+    # one front hairline for every style (hair starts on it: no style has its own, higher one)
+    assert source.count("HAIRLINE") >= 2 and "hairline = eye_z + HAIRLINE * (m.top - eye_z)" in source
 
 
 def test_stubble_is_kept_on_a_man_and_never_on_a_child():
@@ -478,6 +480,20 @@ def test_stubble_is_kept_on_a_man_and_never_on_a_child():
     with pytest.raises(ch.CharacterError):
         ch.clean({**GUY, "hair": {**hair, "stubble": 3}})
     assert ch.look(ch.clean({**GUY, "hair": hair})[0])["hair"]["stubble"] == 0.6
+
+
+def test_a_grown_mans_face_starts_leaner_with_thinner_lips_and_the_sheet_still_decides():
+    man = ch.body(ch.clean(GUY)[0])["local"]
+    assert man["mouth-upperlip-volume-decr-incr"] < 0 and man["mouth-lowerlip-volume-decr-incr"] < 0
+    assert man["cheek-bones-decr-incr"] > 0 and set(ch.MALE_FACE) <= set(ch.face_sliders() or ch.MALE_FACE)
+    woman = ch.body(ch.clean({**GUY, "sex": "female"})[0])["local"]
+    boy = ch.body(ch.clean({"age": 9, "sex": "male"})[0])["local"]
+    assert not set(ch.MALE_FACE) & set(woman) and not set(ch.MALE_FACE) & set(boy)
+    # a slider the sheet sets is the sheet's alone; a drawn style keeps its own face
+    full = ch.body(ch.clean({**GUY, "face": {"mouth-lowerlip-volume-decr-incr": 0.5}})[0])["local"]
+    assert full["mouth-lowerlip-volume-decr-incr"] == 0.5 and full["mouth-upperlip-volume-decr-incr"] < 0
+    drawn = ch.body(ch.clean({**GUY, "style": "shonen_anime"})[0])["local"]
+    assert "mouth-upperlip-volume-decr-incr" not in drawn
 
 
 def test_the_face_sliders_offered_cover_the_whole_face_and_all_exist():

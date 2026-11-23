@@ -77,7 +77,7 @@ GARMENTS = {
               "laces": True},
     "flats": {"kind": "shoes", "layer": "shoes", "height": -0.03, "sole": 0.006, "heel": 0.004, "toe": 0.03},
     "boots": {"kind": "shoes", "layer": "shoes", "height": 0.2, "sole": 0.024, "heel": 0.018, "toe": 0.05,
-              "laces": True, "shaft": 0.013},
+              "laces": True, "shaft": 0.013, "toe_round": 0.1, "tab": True},
 }
 ROUGHNESS = {"cotton": 0.8, "denim": 0.85, "leather": 0.35, "knit": 0.95, "silk": 0.3, "wool": 0.9, "rubber": 0.6}
 
@@ -605,6 +605,29 @@ def drape_seat(co, sel, m, fit, top, bottom, n_theta=64, dz=0.012, span=5):
     co[idx, 1] = uy * r_new + y0
 
 
+def _flat_front(co, sel, m, half=0.05):
+    """The front of a pair of trousers is flat: down the middle, between the belt and the crotch, the
+    cloth comes no further forward than the cloth on either side of it at that height."""
+    cy = float(m.bones["pelvis"][0][1])
+    lo, hi = m.crotch - 0.05, m.belt - 0.03
+    front = sel & (co[:, 1] < cy) & (co[:, 2] > lo) & (co[:, 2] < hi)
+    mid = np.where(front & (np.abs(co[:, 0]) < half))[0]
+    side = np.where(front & (np.abs(co[:, 0]) >= half + 0.01) & (np.abs(co[:, 0]) < half + 0.06))[0]
+    if len(mid) < 4 or len(side) < 8:
+        return
+    bins = max(2, int((hi - lo) / 0.02))
+    which = np.minimum(((co[side, 2] - lo) / (hi - lo) * bins).astype(int), bins - 1)
+    ref = np.full(bins, np.nan)
+    for b in range(bins):
+        if (which == b).any():
+            ref[b] = np.percentile(co[side[which == b], 1], 20)  # how far forward the cloth beside it comes
+    ref = _soft(_fill(ref), 1)
+    centre = lo + (np.arange(bins) + 0.5) / bins * (hi - lo)
+    limit = np.interp(co[mid, 2], centre, ref) - 0.004
+    w = (1.0 - _step(np.abs(co[mid, 0]), half * 0.5, half)) * _step(co[mid, 2], lo, lo + 0.03)
+    co[mid, 1] += w * np.maximum(limit - co[mid, 1], 0.0)
+
+
 def drape(obj, m, spec):
     """Give a piece its cut (see the note above): the torso, the seat, the sleeves and the legs."""
     fit = float(spec.get("fit", 0.0) or 0.0)
@@ -620,6 +643,13 @@ def drape(obj, m, spec):
         if body.any():
             chest = m.neck - 0.38 * (m.neck - m.waist)
             drape_torso(co, body, m, fit, chest, float(co[body][:, 2].min()))
+        if spec.get("belt") and body.any():
+            hem = float(co[body][:, 2].min())
+            cy = float(m.bones["pelvis"][0][1])
+            idx = np.where(body & (co[:, 2] < hem + 0.09))[0]
+            pull = 0.07 * (1.0 - _step(co[idx, 2], hem + 0.03, hem + 0.09))
+            co[idx, 0] *= 1.0 - pull
+            co[idx, 1] = cy + (co[idx, 1] - cy) * (1.0 - pull)
         end = float(spec.get("sleeves", 0.4))
         for code in (1, 2):
             pts = [np.array(m.bones[b][0]) for b in CHAINS[code]]
@@ -627,6 +657,7 @@ def drape(obj, m, spec):
     if kind in ("bottom", "onesie"):
         lower = (region == 0) | (region == 3) | (region == 4)
         drape_seat(co, lower, m, min(1.0, fit + 0.3), m.belt, m.crotch - 0.04)
+        _flat_front(co, lower, m)
         end = float(spec.get("length", 0.98))
         for code in (3, 4):
             pts = [np.array(m.bones[b][0]) for b in CHAINS[code]]
@@ -708,11 +739,19 @@ def _collar(obj, m, spec):
         for v, c in new.items():
             v.co = v.co * 0.4 + c * 0.6
 
-    def turn(edges, out, down):
+    from mathutils.bvhtree import BVHTree
+    bm.normal_update()
+    cloth = BVHTree.FromBMesh(bm)  # the piece as it is before its collar: the collar must lie outside it
+    new_verts = []
+
+    def turn(edges, out, down, neck_only=False):
         made = bmesh.ops.extrude_edge_only(bm, edges=edges)["geom"]
         verts = [g for g in made if isinstance(g, bmesh.types.BMVert)]
+        new_verts.extend(verts)
         for v in verts:
             share = float(_step(np.array([v.co.z]), low, line - 0.02)[0])  # lapels thin out down the front
+            if neck_only:  # a collar stands only round the neck; down the front a lapel lies flat
+                share *= float(_step(np.array([v.co.z]), line - 0.07, line - 0.02)[0])
             d = Vector((v.co.x, v.co.y - cy, 0.0))
             d = d.normalized() if d.length > 1e-6 else Vector((0, 1, 0))
             v.co += d * out * (0.4 + 0.6 * share) + Vector((0, 0, down * share))
@@ -720,12 +759,22 @@ def _collar(obj, m, spec):
                 v[edge_layer] = 0.3  # no hem band drawn across the collar's fold
         return [g for g in made if isinstance(g, bmesh.types.BMEdge)]
 
-    roll = turn(rim, 0.012, 0.008)
-    tip = turn(roll, 0.012 + 0.3 * depth, -depth)
+    stand = turn(rim, 0.003, 0.4 * depth, neck_only=True)   # up from the neckline: the collar's stand
+    roll = turn(stand, 0.012, 0.006)             # over the top: the fold
+    tip = turn(roll, 0.01 + 0.3 * depth, -(1.05 * depth))  # and down outside it: the collar's fall
     if edge_layer is not None:
         for e in tip:
             for v in e.verts:
                 v[edge_layer] = 0.0
+    # the collar and the lapels lie on the cloth, never in it: a fall that drops below a sloping
+    # shoulder would cut through the jacket and show as a crack across the chest
+    for v in new_verts:
+        loc, nrm, _, dist = cloth.find_nearest(v.co, 0.08)
+        if loc is None:
+            continue
+        ahead = (v.co - loc).dot(nrm)
+        if ahead < 0.005 and dist < 0.08:
+            v.co = v.co + nrm * (0.005 - ahead)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     bm.to_mesh(obj.data)
     bm.free()
@@ -1193,13 +1242,14 @@ def _shoe_slices(m, skin, side, spec, n=24):
     mid = (lo + hi) / 2
     width = (hi - lo) / 2
     # the rounded toe and heel
-    t_toe = np.clip((us - (u1 - 0.075)) / 0.075, 0.0, 1.0)
+    reach = float(spec.get("toe_round", 0.075))  # how far back from the tip the toe's rounding starts
+    t_toe = np.clip((us - (u1 - reach)) / reach, 0.0, 1.0)
     t_heel = np.clip(((u0 + 0.032) - us) / 0.032, 0.0, 1.0)
-    round_ = np.sqrt(1 - 0.96 * t_toe ** 2.6) * np.sqrt(1 - 0.8 * t_heel ** 2)
+    round_ = np.sqrt(1 - 0.96 * t_toe ** 2.1) * np.sqrt(1 - 0.8 * t_heel ** 2)
     tip_mid = float(np.mean(mid[-5:]))
     mid = mid * (1 - t_toe * 0.6) + tip_mid * t_toe * 0.6
     width = width * round_
-    top = top * (0.5 + 0.5 * np.sqrt(1 - 0.96 * t_toe ** 2.6))
+    top = top * (0.5 + 0.5 * np.sqrt(1 - 0.96 * t_toe ** 2.1))
     heel = float(spec.get("heel", 0.0))
     heel_end = u0 + 0.3 * (u_ball - u0)
     under = heel * _step(us, heel_end - 0.004, heel_end + 0.004) * (1 - _step(us, heel_end + 0.01, u_ball - 0.01))
@@ -1317,7 +1367,12 @@ def _shoe_mesh(bm, m, skin, side, spec, k=14):
             rad = _soft(np.interp(np.arange(seg), np.concatenate([np.where(~np.isnan(rad))[0] - seg,
                                                                    np.where(~np.isnan(rad))[0],
                                                                    np.where(~np.isnan(rad))[0] + seg]),
-                                  np.tile(rad[~np.isnan(rad)], 3)), 1, wrap=True) + float(spec.get("shaft", 0.008))
+                                  np.tile(rad[~np.isnan(rad)], 3)), 1, wrap=True)
+            # widest where it goes down into the shoe (no step there), slimmest just over the ankle,
+            # then its own thickness up the shin
+            rise = (zk - (m.ankle - 0.03)) / max(top - (m.ankle - 0.03), 1e-6)
+            rad = rad + float(spec.get("shaft", 0.008)) * (0.75 + 0.25 * min(1.0, rise * 2.5)) \
+                + 0.014 * max(0.0, 1.0 - rise * 5.0)
             ring = []
             for b in range(seg):
                 a = (b + 0.5) / seg * 2 * math.pi - math.pi
@@ -1338,6 +1393,12 @@ def _shoe_mesh(bm, m, skin, side, spec, k=14):
                 lip.append(v)
             for b in range(seg):
                 bm.faces.new((prev[b], prev[(b + 1) % seg], lip[(b + 1) % seg], lip[b]))
+            if spec.get("tab"):  # a pull tab at the back of the collar
+                back = max(prev, key=lambda v: v.co.y)
+                out = Vector((back.co.x - last_c[0], back.co.y - last_c[1], 0.0)).normalized()
+                for v in _box(bm, back.co + out * 0.001 - Vector((0, 0, 0.022)), back.co + out * 0.001 + Vector((0, 0, 0.016)),
+                              out, 0.014, 0.003, 0):
+                    where[v] = (0.0, top)
     return where, sl
 
 
@@ -1419,6 +1480,7 @@ def _eye_centres(made):
     return left.mean(axis=0), right.mean(axis=0)
 
 
+HAIRLINE = 0.55   # the front hairline: this share of the way from the eyes up to the top of the head
 LAST_SCALP = {}  # how many head vertices each test of the last scalp_mask kept (for checking it)
 
 
@@ -1433,7 +1495,7 @@ def scalp_mask(m, made, style):
     head_idx = np.where((m.main == "head") & skin)[0]
     v = m.v[head_idx]
     centre = np.array([0.0, float(v[:, 1].min() + v[:, 1].max()) / 2, eye_z])  # the middle of the skull
-    hairline = eye_z + (0.55 if style not in ("undercut", "buzz") else 0.62) * (m.top - eye_z)
+    hairline = eye_z + HAIRLINE * (m.top - eye_z)  # the same for every style: where hair grows from
     half_w = float(np.abs(v[:, 0]).max())
     d = v - centre
     d /= np.maximum(np.linalg.norm(d, axis=1), 1e-9)[:, None]
@@ -1469,8 +1531,8 @@ HAIR_LOOK = {
     "crew": {"cap": 0.004, "locks": 150, "length": 0.028, "flow": "crown", "lift": 0.003, "wave": 0.2, "width": 0.018},
     "short": {"cap": 0.007, "locks": 150, "length": 0.05, "flow": "side", "lift": 0.004, "wave": 0.2, "width": 0.022},
     # an undercut: a longer top swept back, fuller and higher at the front (a quiff), over short sides
-    "undercut": {"cap": 0.012, "locks": 180, "length": 0.07, "flow": "back", "lift": 0.007, "wave": 0.12,
-                 "width": 0.024, "tint": 0.9, "quiff": 1.0,
+    "undercut": {"cap": 0.014, "locks": 200, "length": 0.07, "flow": "back", "lift": 0.004, "wave": 0.1,
+                 "width": 0.032, "tint": 0.9, "quiff": 1.0,
                  "sides": {"length": 0.004, "fade": 0.3}},
     "spiky": {"cap": 0.008, "locks": 0},
     "medium": {"cap": 0.012, "locks": 150, "length": 0.15, "flow": "part", "lift": 0.003, "wave": 0.15, "width": 0.028},
@@ -1556,15 +1618,38 @@ def _locks(cap, rig, look, style, centre, eye_z, top, mat, seed=11, name="hair_l
     if areas.sum() <= 0:
         return None
     faces = rng.choice(len(me.polygons), size=count, p=areas / areas.sum())
+    roots = []
+    for fi in faces:
+        poly = me.polygons[int(fi)]
+        w = rng.dirichlet(np.ones(len(poly.vertices)))
+        roots.append((sum((me.vertices[v].co * float(wi) for v, wi in zip(poly.vertices, w)), Vector()),
+                      poly.normal.copy(), False))
+    if look.get("front_row", True) and weight is None:
+        # the front hairline: the cap's open edge over the forehead. A lock is rooted every few
+        # millimetres along it, so the hair starts on the hairline with no thin band behind it
+        h = top - eye_z
+        bm_cap = bmesh.new()
+        bm_cap.from_mesh(me)
+        for e in bm_cap.edges:
+            if not e.is_boundary:
+                continue
+            a, b = e.verts[0].co, e.verts[1].co
+            mid = (a + b) / 2
+            if mid.y > centre[1] - 0.05 * h or mid.z < eye_z + 0.3 * h:
+                continue
+            n = e.link_faces[0].normal
+            if n.dot((mid - middle).normalized()) < 0.2:
+                continue  # the cap's inner side
+            steps = max(1, int((b - a).length / 0.006))
+            for k in range(steps):
+                roots.append((a.lerp(b, (k + 0.5) / steps) + n * 0.0005, n.copy(), True))
+        bm_cap.free()
     length, lift, wave, width = (float(look[k]) for k in ("length", "lift", "wave", "width"))
     segs = 4
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
-    for li, fi in enumerate(faces):
-        poly = me.polygons[int(fi)]
-        w = rng.dirichlet(np.ones(len(poly.vertices)))
-        p = sum((me.vertices[v].co * float(wi) for v, wi in zip(poly.vertices, w)), Vector())
-        n = poly.normal.copy()
+    for li, (p, n, on_line) in enumerate(roots):
+        p, n = p.copy(), n.copy()
         front = min(1.0, max(0.0, (centre[1] + 0.25 * (top - eye_z) - p.y) / (0.9 * (top - eye_z))))
         quiff = float(look.get("quiff", 0.0)) * front
         long_ = length * (0.75 + 0.5 * rng.random()) * (1.0 + 0.9 * quiff - 0.25 * float(look.get("quiff", 0.0)))
@@ -1578,11 +1663,16 @@ def _locks(cap, rig, look, style, centre, eye_z, top, mat, seed=11, name="hair_l
         rows, last_dir, last_across = [], None, None
         for k in range(segs + 1):
             t = k / segs
-            d = _flow(look["flow"], p, centre, eye_z, top, rng)
-            d = d - n * d.dot(n)
-            if d.length < 1e-6:
-                d = last_dir or Vector((0, 1, 0))
-            d.normalize()
+            if free:  # off the scalp a lock falls: straight down, keeping a little of the way it was going
+                d = (Vector((0.0, 0.0, -1.0)) + (last_dir or Vector((0, 1, 0))) * 0.12).normalized()
+                n = (n - d * n.dot(d))
+                n = n.normalized() if n.length > 1e-6 else Vector((0, 1, 0))
+            else:
+                d = _flow(look["flow"], p, centre, eye_z, top, rng)
+                d = d - n * d.dot(n)
+                if d.length < 1e-6:
+                    d = last_dir or Vector((0, 1, 0))
+                d.normalize()
             across = d.cross(n).normalized()
             if last_across is not None and across.dot(last_across) < 0:
                 across = -across  # a lock never twists over
@@ -1599,29 +1689,33 @@ def _locks(cap, rig, look, style, centre, eye_z, top, mat, seed=11, name="hair_l
                 if loc is not None and dist < 0.6 * seg:
                     p, n = loc, (nrm if nrm.dot(n) > 0 else -nrm)
                     continue
-                if not hangs:
+                # long hair falls past the scalp's edge behind the face only: never over the forehead,
+                # the eyes or the cheeks
+                if not hangs or p.y < centre[1] - 0.1 * (top - eye_z):
                     break
                 free = True
-            p = step + Vector((0, 0, -0.35 * seg))
+                continue
+            p = step
         if len(rows) < 3:
             continue
         # widest a quarter of the way along: the root is narrow and sunk in the hair, the tip a point
-        shape = lambda t: (0.35 + 0.65 * min(1.0, t / 0.25)) * (1.0 - 0.9 * t ** 1.6)
+        base = 0.9 if on_line else 0.35  # a lock on the hairline is wide from its root: it is the hair's edge
+        shape = lambda t: (base + (1.0 - base) * min(1.0, t / 0.25)) * (1.0 - 0.9 * t ** 1.6)
         rows = [(c - nn * (0.003 if i == 0 else 0.0), a, nn, wide * shape(i / (len(rows) - 1)), i / (len(rows) - 1))
                 for i, (c, a, nn, _, _) in enumerate(rows)]
         prev = None
         for (c, across, nrm, wd, t) in rows[:-1]:
             # a rounded clump: its middle stands proud, its two edges sink into the hair under it
-            ridge = 0.0035 + 0.12 * wd
-            row = [bm.verts.new(c - across * wd / 2 - nrm * 0.003), bm.verts.new(c + nrm * ridge),
-                   bm.verts.new(c + across * wd / 2 - nrm * 0.003)]
+            ridge = 0.005 + 0.24 * wd
+            row = [bm.verts.new(c - across * wd / 2 - nrm * 0.005), bm.verts.new(c + nrm * ridge),
+                   bm.verts.new(c + across * wd / 2 - nrm * 0.005)]
             if prev:
                 for a in range(2):
                     f = bm.faces.new((prev[0][a], prev[0][a + 1], row[a + 1], row[a]))
                     for loop, (uu, vv) in zip(f.loops, ((a / 2, prev[1]), ((a + 1) / 2, prev[1]), ((a + 1) / 2, t), (a / 2, t))):
                         loop[uv].uv = (li + uu, vv)
             prev = (row, t)
-        tip = bm.verts.new(rows[-1][0])
+        tip = bm.verts.new(rows[-1][0] - rows[-1][2] * 0.003)  # the tip dips back into the hair
         for a in range(2):
             f = bm.faces.new((prev[0][a], prev[0][a + 1], tip))
             for loop, (uu, vv) in zip(f.loops, ((a / 2, prev[1]), ((a + 1) / 2, prev[1]), (0.5, 1.0))):
@@ -1642,7 +1736,7 @@ def _locks(cap, rig, look, style, centre, eye_z, top, mat, seed=11, name="hair_l
     return _rigid(obj, rig)
 
 
-def _short_sides(made, m, rig, top_mask_, look, colour):
+def _short_sides(made, m, rig, top_mask_, look, colour, skin=None):
     """Short hair on the sides and the back of the head, below a longer top: a thin layer of hair
     over the scalp, its strands running down, thickest under the top and thinning to nothing at its
     lower edge, which stops above the ears and the nape: below it the tinted scalp carries the hair's
@@ -1651,13 +1745,21 @@ def _short_sides(made, m, rig, top_mask_, look, colour):
     grows, _, _ = scalp_mask(m, made, "short")
     ok = {i: bool(grows[i]) for f in body["faces"] for i in f}
     high = {i: bool(top_mask_[i]) for f in body["faces"] for i in f}
+    beside = {}
+    for f in body["faces"]:
+        for v in f:
+            beside.setdefault(v, set()).update(f)
+    for _ in range(2):  # the top drawn in by two rings: the sides run up under its edge, no skin between
+        high = {v: is_top and all(high.get(w, False) for w in beside.get(v, ())) for v, is_top in high.items()}
     chosen = [i for i in _faces_with(body["faces"], ok) if not all(high.get(v, False) for v in body["faces"][i])]
     if not chosen:
         return None
     zs = [min(m.v[v][2] for v in body["faces"][i]) for i in chosen]
     low, top = min(zs), max(zs)
     mid_y = float(m.bones["head"][0][1])
-    brow = lambda i: all(abs(m.v[v][0]) < 0.06 and m.v[v][1] < mid_y for v in body["faces"][i])
+    # across the forehead the top's own hairline is the edge: the sides stop at the temples (within
+    # 3.5 cm of the middle they would only lie under the top's front row)
+    brow = lambda i: all(abs(m.v[v][0]) < 0.035 and m.v[v][1] < mid_y for v in body["faces"][i])
     chosen = [i for i, z in zip(chosen, zs) if z >= low + float(look.get("fade", 0.3)) * (top - low) and not brow(i)]
     if not chosen:
         return None
@@ -1673,7 +1775,9 @@ def _short_sides(made, m, rig, top_mask_, look, colour):
             np.clip((co[:, 2] - floor) / (0.35 * span), 0.15, 1.0)
 
     _push(sides, float(look.get("length", 0.004)), 0.0, smooth=1, top_bias=bias)
-    sides.data.materials.append(_strand_material(colour, name="hair_sides", fine=True))
+    co = _coords(sides.data)
+    _put(sides.data, EDGE, np.clip(np.minimum(edge / 3.0 + 1.2 * (co[:, 2] - floor) / span, 1.0), 0.0, 1.0))
+    sides.data.materials.append(_strand_material(colour, name="hair_sides", fine=True, fade_to=skin))
     return sides
 
 
@@ -1700,9 +1804,12 @@ def hair(spec, made, m, rig):
     smooth_edges(cap, 8)
     edge = _rings_from_edge(cap, 4)
 
-    def bias(co):  # more hair on the crown than at the hairline, thinning out to nothing at its edge
+    def bias(co):  # more hair on the crown; thinning to nothing at its edge beside the ears and at the nape,
+        # but full right up to the front hairline: hair starts on that line, not a few centimetres behind it
         crown = 0.35 + 0.65 * np.clip((co[:, 2] - eye_z) / max(top - eye_z, 1e-6), 0.0, 1.0)
-        return crown * (0.15 + 0.85 * np.clip(edge / 4.0, 0.0, 1.0))
+        brow = _step(centre[1] - 0.05 * (top - eye_z) - co[:, 1], 0.0, 0.25 * (top - eye_z))  # 1 over the forehead
+        rim = 0.15 + 0.85 * np.clip(edge / 4.0, 0.0, 1.0)
+        return np.maximum(crown * rim, brow * (0.55 + 0.45 * np.clip(edge / 2.0, 0.0, 1.0)))
 
     _push(cap, volume, 0.002, smooth=2, top_bias=bias)
     mat = _hair_material(colour)
@@ -1713,7 +1820,7 @@ def hair(spec, made, m, rig):
     if locks is not None:
         out.append(locks)
     if look.get("sides"):
-        sides = _short_sides(made, m, rig, full, look["sides"], colour)
+        sides = _short_sides(made, m, rig, full, look["sides"], colour, spec.get("skin"))
         if sides is not None:
             out.append(sides)
     shell = made["helpers"].get("helper-hair")
@@ -1721,7 +1828,12 @@ def hair(spec, made, m, rig):
         cut = {"bob": eye_z - 0.6 * (eye_z - m.neck), "medium": m.neck - 0.02,
                "long": m.bones["spine_03"][0][2] - float(spec.get("length", 0.0) or 0.0)}[style]
         idx = np.array(sorted({v for fc in shell["faces"] for v in fc}))
-        okh = dict(zip(idx.tolist(), (m.v[idx][:, 2] >= cut).tolist()))
+        # the shell hangs all round the head, in front of the face too: there it is kept only above the
+        # hairline (hair falls beside and behind a face, not over the eyes and the mouth)
+        pts = m.v[idx]
+        h = top - eye_z
+        over_face = (pts[:, 1] < centre[1] - 0.12 * h) & (pts[:, 2] < eye_z + 0.5 * h)
+        okh = dict(zip(idx.tolist(), ((pts[:, 2] >= cut) & ~over_face).tolist()))
         chosen = _faces_with(shell["faces"], okh)
         if chosen:
             f2, u2 = _subset(shell["faces"], shell["face_uvs"], chosen)
@@ -1798,7 +1910,7 @@ def _hair_material(colour, under=False):
     return mat
 
 
-def _strand_material(colour, name="hair_strands", fine=False):
+def _strand_material(colour, name="hair_strands", fine=False, fade_to=None):
     """Hair whose strands run down it: long hanging hair (the fitted hair shell, a ponytail, a bun)
     and, fine and matt, the short hair of cropped sides."""
     from . import materials as ml
@@ -1814,8 +1926,19 @@ def _strand_material(colour, name="hair_strands", fine=False):
     mp.inputs["Scale"].default_value = (420.0, 420.0, 30.0) if fine else (190.0, 190.0, 5.0)
     nt.links.new(coord.outputs["Object"], mp.inputs["Vector"])
     strands = ml._noise(nt, mp.outputs["Vector"], 1.0, 2.0, 0.6).outputs["Fac"]
-    nt.links.new(ml._ramp(nt, strands, tuple(v * 0.55 for v in c), tuple(min(1.0, v * 1.5 + 0.015) for v in c), 0.3, 0.72),
-                 bsdf.inputs["Base Color"])
+    tone = ml._ramp(nt, strands, tuple(v * 0.55 for v in c), tuple(min(1.0, v * 1.5 + 0.015) for v in c), 0.3, 0.72)
+    if fade_to:
+        # towards its open edge (mg_edge: 0 there) the hair thins to dots of hair on skin, as the tinted
+        # scalp beyond the edge is drawn (character_body._skin_material), so no line shows where it ends
+        skin = tuple(cb._srgb(fade_to)[:3])
+        dots = nt.nodes.new("ShaderNodeMapping")
+        dots.inputs["Scale"].default_value = (2200.0, 2200.0, 2200.0)
+        nt.links.new(coord.outputs["Object"], dots.inputs["Vector"])
+        speck = ml._map_range(nt, ml._noise(nt, dots.outputs["Vector"], 1.0, 1.0).outputs["Fac"], 0.55, 1.0, 0.38, 0.58)
+        scalp = ml._mix_color(nt, ml._math(nt, "MULTIPLY", speck, 0.9), skin,
+                              tuple(skin[i] * 0.25 + c[i] / 0.75 * 0.6 for i in range(3)))
+        tone = ml._mix_color(nt, ml._map_range(nt, ml._attr(nt, "mg_edge"), 0.0, 1.0, 0.1, 0.75), scalp, tone)
+    nt.links.new(tone, bsdf.inputs["Base Color"])
     ml._bump(nt, bsdf, strands, 0.6, 0.0012)
     return mat
 
@@ -1938,7 +2061,7 @@ def brows(spec, made, m, rig, body_obj):
         upper, lower = [], []
         for i in range(n):
             t = i / (n - 1)
-            narrow = 0.42 * math.sin(math.pi * (0.08 + 0.84 * t)) ** 0.6
+            narrow = 0.62 * math.sin(math.pi * (0.08 + 0.84 * t)) ** 0.6
             up, low = spot(e, side, t, narrow), spot(e, side, t, -narrow)
             if up and low:
                 upper.append(bm.verts.new(up[0]))
@@ -1948,7 +2071,7 @@ def brows(spec, made, m, rig, body_obj):
             bm.faces.new(face if side > 0 else tuple(reversed(face)))
         # the hairs: short strokes from inside the core up and outwards past its edge, and a thinner
         # row brushed down along the lower edge; the brow's outline is their tips, not a line
-        for row, (v0, v1, lean, count) in enumerate(((-0.3, 0.78, 0.08, 26), (0.1, -0.62, 0.06, 16))):
+        for row, (v0, v1, lean, count) in enumerate(((-0.4, 1.0, 0.08, 34), (0.2, -0.85, 0.06, 22))):
             for k in range(count):
                 t = min(0.97, max(0.0, (k + 0.5 * rng.random()) / count * 0.95))
                 root, tip = spot(e, side, t, v0), spot(e, side, min(1.0, t + lean * (0.7 + 0.6 * rng.random())),
@@ -1958,7 +2081,7 @@ def brows(spec, made, m, rig, body_obj):
                 along = (tip[0] - root[0])
                 if along.length < 1e-6:
                     continue
-                wide = along.cross(root[2]).normalized() * (0.13 * root[1] + 0.0005)
+                wide = along.cross(root[2]).normalized() * (0.16 * root[1] + 0.0006)
                 lift = root[2] * 0.0004 * (1 + row)
                 tri = (bm.verts.new(root[0] - wide + lift), bm.verts.new(root[0] + wide + lift), bm.verts.new(tip[0] + lift))
                 bm.faces.new(tri)
@@ -2221,7 +2344,7 @@ def dress_up(look, made, rig, parts):
                 worn.append(obj)
     hidden = hide_covered(parts["body"], made, m, outfit) if outfit else 0
     if look.get("hair"):
-        for obj in hair(look["hair"], made, m, rig):
+        for obj in hair({**look["hair"], "skin": look.get("skin")}, made, m, rig):
             made_parts[obj.name] = obj
     if look.get("brows", {"colour": (look.get("hair") or {}).get("colour", "#2a1e16")}) is not None:
         brow_spec = look.get("brows") or {"colour": (look.get("hair") or {}).get("colour", "#2a1e16")}
