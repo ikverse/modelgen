@@ -81,7 +81,7 @@ GARMENTS = {
     # shoes: `height` is the collar above the ankle bone, `sole` the sole's thickness under the toes,
     # `heel` what the heel adds, `toe` the height of the toe box; `sole_kind` is one of SOLES and
     # `toe_shape` one of TOE_SHAPES; `throat` is how far in front of the ankle the opening ends
-    "sneakers": {"kind": "shoes", "layer": "shoes", "height": 0.012, "sole": 0.024, "heel": 0.0, "toe": 0.044,
+    "sneakers": {"kind": "shoes", "layer": "shoes", "height": 0.018, "sole": 0.024, "heel": 0.0, "toe": 0.044,
                  "laces": True, "material": "canvas", "toe_shape": "round", "sole_kind": "cup", "cap": True,
                  "panel": True},
     "high_tops": {"kind": "shoes", "layer": "shoes", "height": 0.075, "sole": 0.024, "heel": 0.0, "toe": 0.044,
@@ -100,9 +100,10 @@ GARMENTS = {
     # ankle boots: the shaft ends about 9 cm above the ankle bone; a blunt round toe, a thick sole
     # and a heel; a pull tab at the back of the shaft
     "boots": {"kind": "shoes", "layer": "shoes", "height": 0.09, "sole": 0.026, "heel": 0.012, "toe": 0.054,
-              "laces": True, "shaft": 0.01, "toe_shape": "round", "sole_kind": "lug", "tab": True},
+              "laces": True, "shaft": 0.01, "toe_shape": "round", "sole_kind": "lug", "tab": True, "backstay": True},
     "work_boots": {"kind": "shoes", "layer": "shoes", "height": 0.13, "sole": 0.03, "heel": 0.014, "toe": 0.058,
-                   "laces": True, "shaft": 0.012, "toe_shape": "round", "sole_kind": "lug", "cap": True, "tab": True},
+                   "laces": True, "shaft": 0.012, "toe_shape": "round", "sole_kind": "lug", "cap": True, "tab": True,
+                   "backstay": True, "collar": True},
     "chelsea_boots": {"kind": "shoes", "layer": "shoes", "height": 0.09, "sole": 0.01, "heel": 0.02, "toe": 0.04,
                       "shaft": 0.007, "toe_shape": "almond", "sole_kind": "heeled", "gore": True, "tab": True},
     "tall_boots": {"kind": "shoes", "layer": "shoes", "height": 0.3, "sole": 0.01, "heel": 0.024, "toe": 0.04,
@@ -1579,7 +1580,7 @@ def _shoe_last(m, skin, side, spec):
     box = max(float(spec.get("toe", 0.04)), sole + 0.022)
     room = _step(us, u_ball - 0.02, u_ball + 0.02)
     top = np.maximum(top, box * room + top * (1 - room))
-    top = np.minimum(top, collar + 0.014)
+    top = np.minimum(top, collar + (0.014 if boot else 0.01))
     top = sole_top + np.maximum(top - sole_top, 0.018) * (0.4 + 0.6 * np.sqrt(np.maximum(1 - t_toe ** 2.5, 0.0)))
     top = top * (1 - 0.12 * t_heel ** 2)
     return {"origin": origin, "f": f, "across": across, "u_ball": u_ball, "us": us, "mid": mid, "width": width,
@@ -1592,10 +1593,11 @@ def _section(sl, uu):
     return tuple(float(np.interp(uu, sl["us"], sl[k])) for k in ("mid", "width", "sole_top", "top"))
 
 
-def _on_upper(sl, uu, phi, off=0.0):
+def _on_upper(sl, uu, phi, off=0.0, top=None):
     """A point of the upper: at uu along the foot, phi round its cross-section (0 at one edge of the
     sole, pi / 2 on top, pi at the other edge), `off` out from the surface. (u, w, z)."""
     mid, a, zb, zt = _section(sl, uu)
+    zt = zt if top is None else top
     c, s = math.cos(phi), math.sin(phi)
     w = a * math.copysign(abs(c) ** 0.6, c)
     z = (zt - zb) * abs(s) ** 0.8
@@ -1606,16 +1608,17 @@ def _on_upper(sl, uu, phi, off=0.0):
 
 
 def _collar_at(sl, m, spec, uu):
-    """The collar's height where the foot goes in (None where the upper is closed): from behind the
-    heel to the throat, higher at the heel and towards the tongue, lowest under the ankle bone."""
-    if sl["boot"]:
-        return None
+    """The height of the opening's edge where the foot goes in (None in front of the throat and
+    behind the heel, where the upper is closed over): one smooth line, higher at the heel and
+    towards the tongue, lowest under the ankle bone. A boot's shaft grows from this edge."""
     ua, ub = sl["u0"] + 0.016, float(spec.get("throat", 0.05))
     if not ua <= uu <= ub:
         return None
+    if sl["boot"]:
+        return m.ankle + 0.02
     s = (uu - ua) / (ub - ua)
-    return shoe_top(m, spec) + 0.012 * (1 - float(_step(np.array([s]), 0.0, 0.3)[0])) \
-        + 0.01 * float(_step(np.array([s]), 0.7, 1.0)[0]) - 0.006 * math.sin(math.pi * s)
+    return shoe_top(m, spec) + 0.006 * (1 - float(_step(np.array([s]), 0.0, 0.35)[0])) \
+        + 0.008 * float(_step(np.array([s]), 0.65, 1.0)[0]) - 0.004 * math.sin(math.pi * s)
 
 
 def _to_world(sl, p):
@@ -1676,32 +1679,167 @@ def _shoe_mesh(bm, m, skin, side, spec):
     # --- the upper: a ring per station; where the foot goes in, each side stops at the collar
     phis = np.linspace(0.0, math.pi, k)
     half = k // 2
-    rings, lips = [], []
+    rings = []
     for j, uj in enumerate(us):
         mid, a, zb, zt = _section(sl, uj)
         zc = _collar_at(sl, m, spec, uj)
-        if zc is not None and zb + 0.012 < zc < zt - 0.003:
+        if zc is not None:
+            zc = max(zc, zb + 0.014)
+            # the walls go nearly straight up to the edge (a dome's would lean in, inside the ankle)
+            zt = max(zt, zb + (zc - zb) / 0.55)
             phi_c = math.asin(min(1.0, ((zc - zb) / (zt - zb)) ** (1 / 0.8)))
-            left = [vert(_on_upper(sl, uj, phi_c * i / (half - 1))) for i in range(half)]
-            right = [vert(_on_upper(sl, uj, math.pi - phi_c * i / (half - 1))) for i in range(half)][::-1]
+            left = [vert(_on_upper(sl, uj, phi_c * i / (half - 1), top=zt)) for i in range(half)]
+            right = [vert(_on_upper(sl, uj, math.pi - phi_c * i / (half - 1), top=zt)) for i in range(half)][::-1]
             rings.append(left + [None] + right)
-            lip = []
-            for ph in (phi_c, math.pi - phi_c):  # the rim's thickness: turned in and down
-                q = _on_upper(sl, uj, ph, -0.007)
-                lip.append(vert((q[0], q[1], q[2] - 0.008)))
-            lips.append(lip)
         else:
             rings.append([vert(_on_upper(sl, uj, ph)) for ph in phis])
-            lips.append(None)
     for j in range(n - 1):
         a, b = rings[j], rings[j + 1]
         for i in range(k - 1):
             if None in (a[i], a[i + 1], b[i], b[i + 1]):
                 continue
             face((a[i], a[i + 1], b[i + 1], b[i]))
-        if lips[j] and lips[j + 1]:
-            face((a[half - 1], lips[j][0], lips[j + 1][0], b[half - 1]))
-            face((lips[j][1], a[half + 1], b[half + 1], lips[j + 1][1]))
+
+    # --- where the foot goes in: the loop of the opening's edge, drawn in to the leg. A low shoe's
+    # collar rolls over onto the leg all the way round; a boot's shaft goes on up from the loop, the
+    # same surface, from the foot's shape to the leg's
+    top = shoe_top(m, spec)
+    front = math.atan2(sl["f"][1], sl["f"][0])
+    shaft = bool(sl["boot"])
+    thick = float(spec.get("shaft", 0.008))
+    open_js = [j for j in range(n) if rings[j][half] is None]
+    shaft_point = None
+    if open_js and open_js[0] > 0 and open_js[-1] < n - 1:
+        jb, jf = open_js[0] - 1, open_js[-1] + 1
+        loop = ([rings[j][half - 1] for j in open_js] + [rings[jf][half - 1], rings[jf][half], rings[jf][half + 1]]
+                + [rings[j][half + 1] for j in reversed(open_js)]
+                + [rings[jb][half + 1], rings[jb][half], rings[jb][half - 1]])
+        axis = np.array(m.bones[f"calf_{side}"][1])  # the ankle end of the shin
+        near_leg = skin & np.isin(m.main, [f"calf_{side}", f"foot_{side}"]) \
+            & (np.hypot(m.v[:, 0] - axis[0], m.v[:, 1] - axis[1]) < 0.1)
+        ref = near_leg & (np.abs(m.v[:, 2] - (m.ankle + 0.03)) < 0.02)
+        c0 = m.v[ref][:, :2].mean(axis=0) if ref.sum() >= 6 else axis[:2]
+        seg = 16
+        lz = np.arange(m.ankle - 0.03, top + 0.06, 0.02)
+        pts = m.v[near_leg]
+        d = pts[:, :2] - c0
+        ang = np.round(np.arctan2(d[:, 1], d[:, 0]) / (2 * math.pi) * seg).astype(int) % seg
+        dist = np.hypot(d[:, 0], d[:, 1])
+        table = np.full((len(lz), seg), 0.04)
+        for zi, zk in enumerate(lz):  # the leg's radius round c0, by height and direction
+            row = np.full(seg, np.nan)
+            level = np.abs(pts[:, 2] - zk) < 0.015
+            for b in range(seg):
+                pick = level & (ang == b)
+                if pick.any():
+                    row[b] = dist[pick].max()
+            if np.isnan(row).all():
+                table[zi] = table[zi - 1] if zi else table[zi]
+            else:
+                full = _fill(np.concatenate([row, row, row]))[seg:2 * seg]
+                table[zi] = np.maximum(full, _soft(full, 1, wrap=True))  # smoothed, never inside the leg
+
+        def leg_r(theta, z):
+            zi = float(np.clip((z - lz[0]) / 0.02, 0.0, len(lz) - 1.001))
+            i0, tz = int(zi), zi - int(zi)
+            pos = (theta / (2 * math.pi) * seg) % seg
+            b0, fr = int(pos) % seg, pos - int(pos)
+            at = lambda i: (1 - fr) * table[i][b0] + fr * table[i][(b0 + 1) % seg]
+            return float(at(i0) * (1 - tz) + at(min(i0 + 1, len(lz) - 1)) * tz)
+
+        polar = lambda v: (math.atan2(v.co.y - c0[1], v.co.x - c0[0]), math.hypot(v.co.x - c0[0], v.co.y - c0[1]))
+        reach = thick + 0.02 if shaft else 0.014
+        for v in loop:  # the edge leans in to the leg: no gap behind the heel or at the sides
+            th, r = polar(v)
+            leg_here = leg_r(th, v.co.z)
+            lim = min(max(r, leg_here + (thick if shaft else 0.007)), leg_here + reach)  # never inside the leg
+            if abs(lim - r) > 1e-6:
+                v.co.x, v.co.y = c0[0] + lim * math.cos(th), c0[1] + lim * math.sin(th)
+        th_l = np.array([polar(v)[0] for v in loop])
+        r_l = np.array([polar(v)[1] for v in loop])
+        z_l = np.array([v.co.z for v in loop])
+        order = np.argsort(th_l)
+        ths, rs, zs_ = th_l[order], r_l[order], z_l[order]
+        count = len(loop)
+
+        def shaft_point(theta, z, off=0.0):
+            """A point of the shaft: over the loop's own shape at its edge, the leg's a little higher."""
+            rl = float(np.interp(theta, ths, rs, period=2 * math.pi))
+            zl = float(np.interp(theta, ths, zs_, period=2 * math.pi))
+            b = float(_step(np.array([(z - zl) / 0.045]), 0.0, 1.0)[0])
+            r = rl * (1 - b) + (leg_r(theta, z) + thick) * b + off
+            return Vector((c0[0] + r * math.cos(theta), c0[1] + r * math.sin(theta), z))
+
+        def band(lower, upper, mat=0):
+            for i in range(count):
+                face((lower[i], lower[(i + 1) % count], upper[(i + 1) % count], upper[i]), mat)
+
+        def at(v, th, r, z):
+            nv = bm.verts.new(Vector((c0[0] + r * math.cos(th), c0[1] + r * math.sin(th), z)))
+            where[nv] = (where[v][0], z)
+            return nv
+
+        if not shaft:  # the padded collar: rolled over onto the leg, then down inside
+            # (clear of the skin all the way: where the two cross, the edge would show ragged)
+            inner = [at(v, th, min(r - 0.003, leg_r(th, z) + 0.004), z + 0.002) for v, th, r, z in zip(loop, th_l, r_l, z_l)]
+            tuck = [at(v, th, min(r - 0.003, leg_r(th, z - 0.012) + 0.004), z - 0.012)
+                    for v, th, r, z in zip(loop, th_l, r_l, z_l)]
+            band(loop, inner)
+            band(inner, tuck)
+        else:
+            levels = max(2, int(math.ceil((top - float(z_l.mean())) / 0.028)))
+            prev = loop
+            for lv in range(1, levels + 1):
+                ring = []
+                for v, th, zl in zip(loop, th_l, z_l):
+                    z = zl + (top - zl) * lv / levels
+                    nv = bm.verts.new(shaft_point(th, z, 0.002 if lv == levels else 0.0))
+                    where[nv] = (0.0, float(z))
+                    ring.append(nv)
+                band(prev, ring)
+                prev = ring
+            lip = []  # the collar's thickness: turned in and down
+            for th in th_l:
+                nv = bm.verts.new(shaft_point(th, top - 0.014, -0.006))
+                where[nv] = (0.0, top)
+                lip.append(nv)
+            band(prev, lip)
+
+            def strip(a0, a1, z0, z1, off, cols, mat=3):
+                """A piece sewn on the shaft: from a0 to a1 round it (from its front), z0 to z1 up it."""
+                rows = max(1, int(round((z1 - z0) / 0.03)))
+                grid = []
+                for r_ in range(rows + 1):
+                    z = z0 + (z1 - z0) * r_ / rows
+                    line = []
+                    for c in range(cols + 1):
+                        nv = bm.verts.new(shaft_point(front + a0 + (a1 - a0) * c / cols, z, off))
+                        where[nv] = (0.0, float(z))
+                        line.append(nv)
+                    grid.append(line)
+                for la, lb in zip(grid[:-1], grid[1:]):
+                    for c in range(cols):
+                        face((la[c], la[c + 1], lb[c + 1], lb[c]), mat)
+
+            z_base = float(z_l.max()) + 0.004
+            z_stop = top - (0.03 if spec.get("collar") else 0.004)
+            if spec.get("laces"):     # the lace stays go on up the shaft, either side of the tongue
+                strip(0.2, 0.62, z_base, z_stop, 0.002, 2)
+                strip(-0.62, -0.2, z_base, z_stop, 0.002, 2)
+            if spec.get("backstay"):  # a strip up the back seam
+                strip(math.pi - 0.22, math.pi + 0.22, z_base, z_stop, 0.002, 2)
+            if spec.get("collar"):    # a padded band round the top
+                strip(0.0, 2 * math.pi, top - 0.03, top + 0.001, 0.0045, 16)
+            if spec.get("gore"):      # a chelsea boot's elastic, each side
+                strip(1.1, 1.95, m.ankle + 0.035, top - 0.008, 0.0015, 3)
+                strip(-1.95, -1.1, m.ankle + 0.035, top - 0.008, 0.0015, 3)
+            if spec.get("tab"):       # a pull loop standing up at the back of the collar
+                p0 = shaft_point(front + math.pi, top - 0.02, 0.005)
+                out = Vector((math.cos(front + math.pi), math.sin(front + math.pi), 0.0))
+                for v in _box(bm, p0, p0 + Vector((0, 0, 0.04)), out, 0.016, 0.003, 3):
+                    where[v] = (0.0, top)
+    shaft = shaft and shaft_point is not None
+
     tips = {}
     for j, out in ((0, -0.003), (n - 1, 0.003)):  # the heel's and the toe's own end
         ring = rings[j]
@@ -1721,10 +1859,10 @@ def _shoe_mesh(bm, m, skin, side, spec):
                 if ring[i] is None:
                     continue
                 if ring[half] is None:   # an open station: its points stop at the collar
-                    q = where[ring[i]]
-                    mid, a, zb, zt = _section(sl, us[j])
                     sign = 1.0 if i < half else -1.0
-                    grid[j, i] = vert((us[j], _w_of(ring[i]) - sign * lift, q[1]))
+                    nv = bm.verts.new(Vector(ring[i].co) - Vector(sl["across"]) * sign * lift)
+                    where[nv] = where[ring[i]]
+                    grid[j, i] = nv
                 else:
                     grid[j, i] = vert(_on_upper(sl, us[j], phis[i], lift))
         for j0, j1 in zip(js[:-1], js[1:]):
@@ -1739,13 +1877,6 @@ def _shoe_mesh(bm, m, skin, side, spec):
             for i in range(i_from, i_to):
                 if (j, i) in grid and (j, i + 1) in grid:
                     face((grid[j, i], grid[j, i + 1], tv) if tip else (grid[j, i + 1], grid[j, i], tv), 3)
-
-    w_of = {}
-
-    def _w_of(v):
-        if v not in w_of:
-            w_of[v] = float((np.array(v.co) - sl["origin"]) @ sl["across"])
-        return w_of[v]
 
     throat = float(spec.get("throat", 0.05))
     if spec.get("cap"):       # a toe cap
@@ -1790,73 +1921,9 @@ def _shoe_mesh(bm, m, skin, side, spec):
             vs = (ring[i], ring[(i + 1) % 10], tv) if j == 0 else (ring[(i + 1) % 10], ring[i], tv)
             face(vs, band[i] if band[i] is not None else band[3])
 
-    # --- a boot's shaft: rings round the leg from inside the upper to the collar, the front first
-    top = shoe_top(m, spec)
-    shaft = []  # (height, centre, radii round it from the front)
-    seg = 14
-    front = math.atan2(sl["f"][1], sl["f"][0])
-    if sl["boot"]:
-        leg = skin & np.isin(m.main, [f"calf_{side}", f"foot_{side}"])
-        axis = np.array(m.bones[f"calf_{side}"][1])  # the ankle end of the shin
-        thick = float(spec.get("shaft", 0.008))
-        step = 0.025 if top - m.ankle < 0.16 else 0.04
-        prev = None
-        for zk in list(np.arange(m.ankle - 0.02, top - 0.004, step)) + [top]:
-            near = leg & (np.abs(m.v[:, 2] - zk) < 0.02) & (np.hypot(m.v[:, 0] - axis[0], m.v[:, 1] - axis[1]) < 0.09)
-            pts = m.v[near]
-            if len(pts) < 6:
-                continue
-            c = pts[:, :2].mean(axis=0)
-            d = pts[:, :2] - c
-            ang = (np.round((np.arctan2(d[:, 1], d[:, 0]) - front) / (2 * math.pi) * seg)).astype(int) % seg
-            rad = np.full(seg, np.nan)
-            for b in range(seg):
-                if (ang == b).any():
-                    rad[b] = np.hypot(d[ang == b, 0], d[ang == b, 1]).max()
-            rad = _soft(_fill(np.concatenate([rad, rad, rad]))[seg:2 * seg], 1, wrap=True) + thick
-            if zk >= top - 1e-6:
-                rad = rad + 0.002  # the collar stands a little open
-            shaft.append((float(zk), c, rad))
-            ring = []
-            for b in range(seg):
-                a = front + b / seg * 2 * math.pi
-                v = bm.verts.new(Vector((c[0] + rad[b] * math.cos(a), c[1] + rad[b] * math.sin(a), zk)))
-                where[v] = (0.0, float(zk))
-                ring.append(v)
-            if prev:
-                for b in range(seg):
-                    gore = spec.get("gore") and b in (3, 4, 10, 11) and m.ankle + 0.02 < zk
-                    face((prev[b], prev[(b + 1) % seg], ring[(b + 1) % seg], ring[b]), 3 if gore else 0)
-            prev = ring
-        if prev:  # the collar's thickness: a lip turned in and down
-            zk, c, rad = shaft[-1]
-            lip = []
-            for b in range(seg):
-                a = front + b / seg * 2 * math.pi
-                v = bm.verts.new(Vector((c[0] + (rad[b] - 0.006) * math.cos(a), c[1] + (rad[b] - 0.006) * math.sin(a),
-                                         top - 0.014)))
-                where[v] = (0.0, top)
-                lip.append(v)
-            for b in range(seg):
-                face((prev[b], prev[(b + 1) % seg], lip[(b + 1) % seg], lip[b]))
-            if spec.get("tab"):  # a pull tab standing up at the back of the collar
-                a = front + math.pi
-                out = Vector((math.cos(a), math.sin(a), 0.0))
-                p0 = Vector((c[0], c[1], top - 0.02)) + out * (float(rad[seg // 2]) + 0.0005)
-                for v in _box(bm, p0, p0 + Vector((0, 0, 0.042)), out, 0.016, 0.003, 3):
-                    where[v] = (0.0, top)
-
     def on_shaft(z, a, off=0.0):
         """A point of the shaft at height z, `a` radians round from its front."""
-        zs = [s[0] for s in shaft]
-        i = int(np.clip(np.searchsorted(zs, z) - 1, 0, len(shaft) - 2))
-        t = float(np.clip((z - zs[i]) / max(zs[i + 1] - zs[i], 1e-6), 0.0, 1.0))
-        pos = (a / (2 * math.pi) * seg) % seg
-        b0, fr = int(pos) % seg, pos - int(pos)
-        r = [(1 - fr) * s[2][b0] + fr * s[2][(b0 + 1) % seg] for s in (shaft[i], shaft[i + 1])]
-        c = shaft[i][1] * (1 - t) + shaft[i + 1][1] * t
-        rr = r[0] * (1 - t) + r[1] * t + off
-        return Vector((c[0] + rr * math.cos(front + a), c[1] + rr * math.sin(front + a), z))
+        return shaft_point(front + a, z, off)
 
     # --- the laces: cord from eyelet to eyelet across the tongue, tied in a bow at the top
     if spec.get("laces"):
@@ -1870,7 +1937,8 @@ def _shoe_mesh(bm, m, skin, side, spec):
             rows.append(tuple((_to_world(sl, _on_upper(sl, uu, ph, lift)), (uu, None))
                               for ph in (eye_l, eye_r, math.pi / 2)))
         if shaft and spec.get("shaft_laces", True):
-            z0, z1 = m.ankle + 0.03, top - 0.016
+            z0 = float(np.interp(front, ths, zs_, period=2 * math.pi)) + 0.012
+            z1 = top - (0.04 if spec.get("collar") else 0.016)
             for zz in np.arange(z0, z1 + 1e-6, max((z1 - z0) / max(1, round((z1 - z0) / 0.024)), 0.012)):
                 rows.append(tuple((on_shaft(float(zz), a, lift), (0.0, float(zz))) for a in (-0.42, 0.42, 0.0)))
 
