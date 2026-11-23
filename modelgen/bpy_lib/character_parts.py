@@ -2871,7 +2871,7 @@ def toonify(objs, rig, outline=0.004):
 
 GEAR_KINDS = ("cuirass", "pauldrons", "greaves", "hands", "back", "bag", "head")
 PLATE = {"plate": (0.028, 0.003), "leather": (0.022, 0.0045)}  # how far off what is under it, how thick
-TRI_SHARE = {"cuirass": 2600, "pauldrons": 1000, "gauntlets": 1300, "greaves": 1100, "gloves": 1400, "cape": 1300,
+TRI_SHARE = {"cuirass": 2600, "pauldrons": 1000, "gauntlets": 1300, "greaves": 1100, "gloves": 1400, "cape": 1700,
              "helmet": 1500, "cap": 700, "beanie": 700, "brimmed_hat": 900, "pointed_hat": 900, "backpack": 900,
              "satchel": 700}
 PLATE_COLOUR = "#9a9ea3"
@@ -3352,39 +3352,139 @@ def _gauntlets(spec, made, m, rig, under, colour, mat, gloves_only=False):
     return out
 
 
+def _leg_frame(a, b):
+    """Down a leg bone from joint a to joint b: (unit axis down, front, outward side (+X for the
+    left leg, -X for the right), both square to the axis)."""
+    axis = (b - a).normalized()
+    front = Vector((0, -1, 0))
+    front = (front - axis * front.dot(axis)).normalized()
+    side = axis.cross(front).normalized()
+    if side.x * (1 if a.x >= 0 else -1) < 0:
+        side = -side
+    return axis, front, side
+
+
+def _ring_loft(cloud, centres, front, side, thetas, gap, floor_r, slab=0.03):
+    """Rings round a limb: at each centre, a point at every angle (0 = the front, then towards
+    `side`), each as far out as the cloud there plus `gap`; only the cloud's points within `slab` of
+    the ring's own plane count (not a boot's toe below it). Returns (points, radii, directions)."""
+    F, S = np.array(tuple(front)), np.array(tuple(side))
+    A = np.cross(F, S)
+    dirs = np.cos(thetas)[:, None] * F[None, :] + np.sin(thetas)[:, None] * S[None, :]
+    radii = []
+    for c in centres:
+        c0 = np.array(tuple(c))
+        near = cloud[np.abs((cloud - c0) @ A) < slab] if len(cloud) else cloud
+        radii.append(_wrap(near, c, dirs, gap, floor_r, 0.6))
+    radii = np.stack(radii)
+    pts = np.array([[np.array(tuple(c)) + d * r for d, r in zip(dirs, row)] for c, row in zip(centres, radii)])
+    return pts, radii, dirs
+
+
 def _greaves(spec, made, m, rig, under, colour, mat, body):
-    """A greave round each shin from below the knee down to the boot's shaft (or the ankle),
-    following the calf, and a knee guard (a small dome) over the front of the knee; both on the calf."""
+    """Each leg: a greave and a knee guard, the way real leg armour is made.
+    The greave is one closed steel tube from just under the knee to over the boot's top: it follows
+    the calf (widest in its upper third, narrow at the ankle; steel bridges the hollows), with a ridge
+    down the front of the shin, sides a little flatter, a small flare over the boot. On the calf.
+    The knee guard is a cup over the kneecap (about 12 cm) with a wing on the outer side and a narrow
+    lame under it (on the calf) and one over it (on the thigh, so the knee can bend)."""
     material = spec.get("material", "plate")
-    gap, thick = PLATE[material]
+    gap, _thick = PLATE[material]
+    gap = min(gap, 0.006)  # a greave fits close: a shin has no folds of cloth over it
     out = []
     boots = [o for o in under if o.name.startswith(("boots", "shoes", "sneakers", "flats"))]
-    top_of_boot = max((float(_coords(o.data)[:, 2].max()) for o in boots), default=m.ankle + 0.03)
-    low = max(m.ankle + 0.03, top_of_boot - 0.025)  # over the boot's top edge, not flared round its shaft
+    top_of_boot = max((float(_coords(o.data)[:, 2].max()) for o in boots), default=m.ankle + 0.04)
+    nth = 16
+    thetas = np.linspace(0, 2 * math.pi, nth, endpoint=False)
+    thetas = np.where(thetas > math.pi, thetas - 2 * math.pi, thetas)  # -pi..pi, 0 at the front
     for side, chain in (("l", LEG_L), ("r", LEG_R)):
-        def shin(mm, idx, s, chain=chain):
-            z = mm.v[idx, 2]
-            return (mm.main[idx] == chain[1]) & (mm.along[idx] >= 0.58) & (z >= low)
-        g = _shell(f"greave_{side}", made, m, rig, shin, 0.012, thick, 10,
-                   [o for o in under if not o.name.startswith(("boots", "shoes", "sneakers", "flats"))],
-                   shape=_tube(m, chain[:3], 0.6, 0.004, 0.95))
-        if g is not None:
-            g.data.materials.append(mat)
-            out.append(_to_share(_one_bone(g, rig, chain[1]), TRI_SHARE["greaves"] * 0.35))
-        knee = Vector(m.bones[chain[1]][0])
-        centre = knee + Vector((0, 0.025, 0.0))
-        body_pts = _body_points(made, m, chain[:2])
-        cloud = _cloud([*under, *out], centre, 0.15, body_pts)
-        phis = np.linspace(0.0, 0.95, 5)
-        thetas = np.linspace(0, 2 * math.pi, 14, endpoint=False)
-        pts = _dome(cloud, centre, Vector((0, -1, 0.1)), Vector((0, 0, 1)), phis, thetas, 0.006, 0.05, cone=0.3)
-        flat = pts.reshape(-1, 3)
-        cop = _mesh(f"knee_guard_{side}", [tuple(p) for p in flat], _grid_faces(len(phis), len(thetas), wrap=True),
-                    mat)
-        _flip_out(cop, centre)
-        _lip(cop, 0.002)
-        _thicken(cop, thick)
-        out.append(_to_share(_one_bone(cop, rig, chain[1]), TRI_SHARE["greaves"] * 0.15))
+        hip, knee, ankle = (Vector(m.bones[b][0]) for b in chain[:3])
+        axis, front, out_side = _leg_frame(knee, ankle)
+        sgn = 1.0 if knee.x >= 0 else -1.0
+
+        def own(pts, sgn=sgn):  # this leg's points only (the other leg is not under this greave)
+            return pts[pts[:, 0] * sgn > 0.01] if len(pts) else pts
+        body_pts = _body_points(made, m, chain[:3])
+        cloud = own(_cloud(under, (knee + ankle) / 2, 0.45, body_pts))
+        # the greave: rings from under the knee to just over the boot's top edge
+        z_top = knee.z - 0.06
+        z_bot = min(z_top - 0.18, top_of_boot - 0.025)  # down over the boot's top, no gap at its edge
+        rings = 10
+        zs = np.linspace(z_top, z_bot, rings)
+        centres = [knee + axis * ((knee.z - z) / max(1e-6, -axis.z)) for z in zs]
+        _pts, radii, dirs = _ring_loft(cloud, centres, front, out_side, thetas, gap, 0.035)
+        need = radii.copy()  # never inside this: what it must clear
+        # the calf's own profile, smoothed outward only (steel bridges the hollows, never dips in)
+        r = _smooth_grid(radii, 1, wrap=True, outward=True)
+        flat = 1.0 - 0.05 * np.sin(thetas) ** 2  # flatter sides
+        r = np.maximum(r * flat[None, :], need)
+        ridge = 0.007 * np.clip(1.0 - np.abs(thetas) / 0.5, 0.0, 1.0)  # down the front of the shin
+        r += ridge[None, :] * np.linspace(0.6, 1.0, rings)[:, None]
+        r[-1] += 0.006  # a small flare over the boot
+        r[-2] += 0.002
+        r[0] += 0.003  # a turned top edge
+        pts = np.array([[np.array(tuple(c)) + d * rr for d, rr in zip(dirs, row)] for c, row in zip(centres, r)])
+        g = _mesh(f"greave_{side}", [tuple(p) for p in pts.reshape(-1, 3)], _grid_faces(rings, nth, wrap=True), mat)
+        _flip_out(g, (knee + ankle) / 2)
+        _lip(g, 0.003)
+        out.append(_to_share(_one_bone(g, rig, chain[1]), TRI_SHARE["greaves"] * 0.32))
+        # the knee guard's cup with its outer wing: a dome looking forward from the knee joint, each
+        # column reaching further round on the outer side
+        kcloud = own(_cloud(under, knee, 0.16, _body_points(made, m, chain[:2])))
+        kcloud = kcloud[np.abs(kcloud[:, 2] - knee.z) < 0.08] if len(kcloud) else kcloud  # not the tunic or tassets above
+        ncol, nrow = 12, 5
+        cth = np.linspace(0, 2 * math.pi, ncol, endpoint=False)
+        F, S, U = np.array(tuple(front)), np.array(tuple(out_side)), np.array(tuple(-axis))
+        cup = np.zeros((nrow, ncol, 3))
+        for j, th in enumerate(cth):
+            wing = max(0.0, math.cos(th)) ** 2  # th = 0: towards the outer side
+            phi_max = 1.0 + 0.5 * wing
+            for i in range(nrow):
+                ph = phi_max * i / (nrow - 1)
+                d = F * math.cos(ph) + (S * math.cos(th) + U * math.sin(th)) * math.sin(ph)
+                cup[i, j] = d
+        dirs_c = cup.reshape(-1, 3)
+        rc = _wrap(kcloud, knee, dirs_c, 0.018, 0.05, 0.3).reshape(nrow, ncol)  # clear of the trousers as the knee bends
+        rc = np.minimum(rc, 0.075)  # a knee, not the thigh above it
+        rc = np.maximum(_smooth_grid(rc, 2, wrap=True, outward=True), rc)
+        kpts = np.array(tuple(knee)) + cup * rc[..., None]
+        kpts[0] += F * 0.006  # a low boss on the kneecap
+        guard = _mesh(f"knee_guard_{side}", [tuple(p) for p in kpts.reshape(-1, 3)], _grid_faces(nrow, ncol, wrap=True),
+                      mat)
+        bm = bmesh.new()  # the dome's pole: one point, not a fan of empty faces
+        bm.from_mesh(guard.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
+        bm.to_mesh(guard.data)
+        bm.free()
+        _flip_out(guard, knee)
+        _lip(guard, 0.002)
+        # the lames: narrow bands round the front of the leg, under the cup (on the calf, over the
+        # greave's top) and over it (on the thigh)
+        lth = np.linspace(-1.75, 1.75, 9)
+        for name, a, b, z0, z1, bone, over in (
+                (f"knee_guard_{side}", knee, ankle, knee.z - 0.045, knee.z - 0.08, chain[1], [g, guard]),
+                (f"knee_lame_{side}", hip, knee, knee.z + 0.075, knee.z + 0.045, chain[0], [guard])):
+            ax, fr, sd = _leg_frame(a, b)
+            lcloud = own(_cloud([*under, *over], knee, 0.2, _body_points(made, m, chain[:2])))
+            zz = [z0, (z0 + z1) / 2, z1]
+            cs = [a + ax * ((a.z - z) / max(1e-6, -ax.z)) for z in zz]
+            lp, lr, ld = _ring_loft(lcloud, cs, fr, sd, lth, 0.012, 0.045)
+            lr = np.maximum(_smooth_grid(lr, 2, wrap=False, outward=True), lr)
+            lr = np.repeat(lr.max(axis=0, keepdims=True), 3, axis=0)
+            lr[1] += 0.003  # a rounded band
+            lp = np.array([[np.array(tuple(c)) + d * rr for d, rr in zip(ld, row)] for c, row in zip(cs, lr)])
+            band = _mesh(name + "_band", [tuple(p) for p in lp.reshape(-1, 3)], _grid_faces(3, len(lth)), mat)
+            _flip_out(band, a + (b - a) * 0.5)
+            if name == guard.name:  # the lower lame joins the cup: one piece on the calf
+                bpy.ops.object.select_all(action="DESELECT")
+                guard.select_set(True)
+                band.select_set(True)
+                bpy.context.view_layer.objects.active = guard
+                bpy.ops.object.join()
+            else:
+                band.name = band.data.name = name
+                out.append(_to_share(_one_bone(band, rig, bone), TRI_SHARE["greaves"] * 0.04))
+        out.append(_to_share(_one_bone(guard, rig, chain[1]), TRI_SHARE["greaves"] * 0.14))
     return out
 
 
@@ -3670,7 +3770,9 @@ def cape(spec, made, m, rig, under, colour, body):
     hem = CAPE_HEM.get(spec.get("length", "midi"), CAPE_HEM["midi"])(m)
     top = m.neck - 0.03
     cy = float(m.bones["spine_03"][0][1])
-    rows, cols = 16, 17
+    # made at its triangle share (thickened: about 4 (rows-1)(cols-1) triangles), so the export never
+    # thins it and smooths its folds away
+    rows, cols = 13, 31
     zs = np.concatenate([np.linspace(top, m.neck - 0.08, 3), np.linspace(m.neck - 0.12, hem, rows - 3)])
     pts = np.zeros((rows, cols, 3))
     radii = np.zeros((rows, cols))
@@ -3697,10 +3799,16 @@ def cape(spec, made, m, rig, under, colour, body):
         for j in range(cols):
             a = angles[i, j]
             pts[i, j] = (math.sin(a) * radii[i, j], cy - math.cos(a) * radii[i, j], z)
-    # gathered folds down the back: a gentle wave across, growing to the hem
+    # the folds a heavy wool cape falls in: six rounded ridges out from the back with sharp creases
+    # between them, of uneven size, flat at the shoulder blades and growing to the hem (so the hem
+    # waves); never in, so nothing under it shows through
     u_ = np.linspace(0, 1, cols)
-    wave = 0.7 * np.sin(u_ * math.pi * 3.5) + 0.3 * np.sin(u_ * math.pi * 7.3 + 1.0)  # folds of uneven size
-    depth = np.concatenate([np.zeros(3), np.linspace(0.2, 1.0, rows - 3) ** 0.7]) * 0.07
+    warp = u_ + 0.035 * np.sin(u_ * math.pi * 2.3 + 0.4)  # folds of uneven width
+    ridge = np.abs(np.sin(warp * math.pi * 6.0)) ** 0.55  # round on the outside, a crease between
+    ridge *= 0.8 + 0.2 * np.sin(u_ * math.pi * 4.7 + 1.3)  # of uneven depth
+    ridge *= _step(u_, 0.0, 0.08) * _step(1.0 - u_, 0.0, 0.08)  # the front edges hang plain
+    wave = ridge
+    depth = np.concatenate([np.zeros(3), np.linspace(0.0, 1.0, rows - 3) ** 0.8]) * 0.075
     for i in range(rows):
         for j in range(cols):
             a = angles[i, j]
@@ -4024,7 +4132,7 @@ def dress_up(look, made, rig, parts):
     rank = lambda g: (2 if g["kind"] == "shoes" else 0 if g["kind"] == "bottom" else 1, LAYERS[g["layer"]][0])
     if any(g["kind"] == "greaves" for g in worn_over):
         # under greaves the trousers close round the calf like hose, so the plate can hug the shin
-        outfit = [{**g, "ease": 0.004} if g["kind"] == "bottom" else g for g in outfit]
+        outfit = [{**g, "ease": 0.004, "fit": 0.2} if g["kind"] == "bottom" else g for g in outfit]
     if any(g["kind"] == "shoes" and float(g.get("height", 0)) > 0.06 for g in outfit):
         # over boots, trousers stop above the ankle: their hem rests on the boot's shaft, about 5 cm
         # above the ankle bone, and the shaft shows below it
