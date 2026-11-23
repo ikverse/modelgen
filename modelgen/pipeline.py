@@ -972,8 +972,41 @@ async def _dress(project, text, sheet):
 
 def asks_for_person(text, title=None):
     """Whether a request asks for a person: its text, or the project's title (the person's own
-    words, which the director's longer rewrite of a request can bury)."""
-    return families.guess(text) == "person" or bool(title and families.guess(title) == "person")
+    words, which the director's longer rewrite of a request can bury). True or False when the words
+    decide, None when they cannot tell (no person word and nothing that rules one out): then
+    _sort_request asks a small agent."""
+    if families.guess(text) == "person" or bool(title and families.guess(title) == "person"):
+        return True
+    if families.person_unclear(text) and (not title or families.person_unclear(title)):
+        return None
+    return False
+
+
+SORT_KINDS = ("person", "humanoid_creature", "non_humanoid", "thing")
+
+
+async def _sort_request(project, text, title=None):
+    """The short AI check for a request whose words cannot tell whether it is a person: a small
+    fast agent answers one of SORT_KINDS. Returns that answer, or None when it fails or runs too
+    long (the request then goes on as if it were not a person, as before)."""
+    sink = {}
+    prompt = f"## The request\n{text}\n" + (f"\n## Its title\n{title}\n" if title and title != text else "")
+    prompt += "\nCall `classify` once."
+    limit = float(config.get("characters", "sort_timeout_s", 20))
+    try:
+        res = await asyncio.wait_for(
+            runner.run_agent("sorter", prompt, at.sorter_tools(sink), project=project,
+                             doing="telling whether this is a person",
+                             caps={"max_turns": 2, "max_budget_usd": 0.03}), limit)
+    except asyncio.TimeoutError:
+        res = None
+    kind = sink.get("kind")
+    if kind not in SORT_KINDS:
+        why = (res.error if res and getattr(res, "error", None) else "no answer in time") or "no answer"
+        db.add_event("warning", project=project, agent="director",
+                     data={"text": f"the person check did not decide ({str(why)[:200]}): not built as a person"})
+        return None
+    return kind
 
 
 async def _try_character(project, request, changes, next_version, force=False):
@@ -1012,7 +1045,10 @@ async def _try_character(project, request, changes, next_version, force=False):
         sheet, assumed = character.clean(options["character"])
         return await _run_character(project, sheet, (options.get("assumed") or []) + assumed)
     text = request or proj.get("request") or ""
-    if not (force or asks_for_person(text, proj.get("title"))):
+    person = True if force else asks_for_person(text, proj.get("title"))
+    if person is None:  # the words cannot tell: a short AI check, only when a person could be built
+        person = character.available() and await _sort_request(project, text, proj.get("title")) == "person"
+    if not person:
         return None
     if not character.available():
         db.add_event("warning", project=project, agent="director",

@@ -688,6 +688,24 @@ def caster_tools(sink, ids):
                       _schema({"asset": {"type": "string"}, "reason": {"type": "string"}}, ["asset"]), choose)]
 
 
+def sorter_tools(sink):
+    """classify: the sorter says whether a request is a person, a humanoid creature, another
+    creature or animal, or a thing."""
+    kinds = ["person", "humanoid_creature", "non_humanoid", "thing"]
+
+    def classify(args):
+        kind = str(args.get("kind") or "").strip().lower()
+        if kind not in kinds:
+            return {"ok": False, "error": f"kind must be one of {kinds}"}
+        sink["kind"] = kind
+        return {"ok": True, "kind": kind}
+
+    return [AgentTool("classify", "Say what the request asks for: a person, a humanoid creature, a non-humanoid "
+                      "creature or animal, or a thing.",
+                      _schema({"kind": {"type": "string", "enum": kinds}, "reason": {"type": "string"}}, ["kind"]),
+                      classify)]
+
+
 RESEARCH_SCHEMA = _schema({"research": {"type": OBJ, "properties": {
     "object": {"type": "string"},
     "dimensions": {"type": OBJ, "description": "the real overall size in metres",

@@ -372,8 +372,149 @@ def test_the_designer_writes_the_sheet_for_a_request_in_words(monkeypatch):
 
 def test_a_request_that_is_not_a_person_is_left_to_the_other_paths(monkeypatch):
     proj = db.create_project("hydrant", "fire hydrant")
-    monkeypatch.setattr(runner, "run_agent", lambda *a, **k: pytest.fail("no designer for a hydrant"))
+    called = []
+
+    async def agent(name, prompt, tools, **kw):
+        called.append(name)
+        assert name == "sorter", "no designer for a hydrant"
+        tools[0].fn({"kind": "thing"})
+
+    monkeypatch.setattr(runner, "run_agent", agent)
+    monkeypatch.setattr(ch, "available", lambda: True)
     assert asyncio.run(pipeline._try_character(proj["name"], "fire hydrant", None, False)) is None
+    assert called == ["sorter"]
+
+
+# --- routing: which requests the character path builds ----------------------------------------------
+
+# True: the words say a person (the character path); False: the words say it is not one; None: the
+# words cannot tell and the short AI check decides.
+ROUTES = [
+    # roles
+    ("a wizard", True), ("a knight", True), ("a pirate", True), ("a ninja", True), ("a king", True),
+    ("a queen", True), ("a samurai", True), ("a prince", True), ("a princess", True),
+    ("a superhero with a cape", True), ("a viking warrior", True), ("a cowboy", True), ("a sailor", True),
+    ("a fighter pilot", True), ("a detective with a magnifying glass", True), ("a monk in robes", True),
+    ("an archer", True), ("a hunter", True), ("a samurai with a katana", True),
+    ("a knight in shining armour", True), ("a witch on a broom", True), ("a medieval blacksmith", True),
+    ("a game character, a knight", True), ("a cool guy", True), ("an anime character", True),
+    # Arabic-speaking users' typical English
+    ("a old man sitting", True), ("an egyptian farmer in galabeya", True), ("a girl wearing hijab", True),
+    ("a belly dancer", True), ("a pharaoh", True), ("a bride in white dress", True),
+    ("a mother holding a baby", True), ("a taxi driver", True), ("a man on a bicycle", True),
+    # a thing a person owns, wears or uses
+    ("a knight's sword", None), ("a pirate hat", None), ("a samurai helmet", None), ("a wizard staff", None),
+    ("a ninja star", None), ("a crown for a queen", None), ("a sword for the knight", None),
+    ("a pirate ship", None), ("a witch broom", None), ("a princess dress", None), ("a pilot helmet", None),
+    ("a pirate chest", None), ("a king size bed", False), ("a chess king", False), ("a king chess piece", False),
+    ("a queen bee", False),
+    # robots, statues and toys
+    ("a robot knight", False), ("a ninja robot", False), ("a knight statue", False), ("a pharaoh statue", False),
+    ("a wizard figurine", False), ("a knight action figure", False), ("a cowboy doll", False),
+    # creatures (humanoid ones become a species in Wave 2)
+    ("an elf archer", False), ("an orc warrior", False), ("a zombie", False), ("an alien soldier", False),
+    ("a skeleton warrior", False), ("a vampire", False), ("a dragon", False),
+    # scenes with people
+    ("a market with merchants", False), ("a street with people walking", False),
+    ("a park with a knight statue", False),
+    # unclear words
+    ("a figure for my game", None), ("a barista", None), ("a football player", None), ("a hero", None),
+    ("a sword", None), ("stylised hero figure", None), ("a red mug", False),
+]
+
+
+@pytest.mark.parametrize("text, person", ROUTES)
+def test_each_request_routes_as_intended(text, person):
+    assert pipeline.asks_for_person(text) is person
+    assert (families.guess(text) == "person") is (person is True)
+
+
+def test_a_human_role_is_no_longer_the_old_stylised_family():
+    rx = dict(families._GUESS)["character"]
+    for word in ("knight", "soldier", "people", "human", "person"):
+        assert not rx.search(word), word
+
+
+def _sorting(monkeypatch, answer=None, delay=0.0, error=None):
+    """The sorter faked: it answers `answer` (or nothing) after `delay` seconds; the designer's steps
+    are faked too, and what ran is listed."""
+    calls = []
+
+    async def agent(name, prompt, tools, **kw):
+        calls.append(name)
+        if name != "sorter":
+            pytest.fail(f"only the sorter runs here, not {name}")
+        await asyncio.sleep(delay)
+        if answer:
+            tools[0].fn({"kind": answer})
+        return type("R", (), {"error": error})()
+
+    async def designer(project, text, before=None):
+        calls.append("designer")
+        return {"sheet": dict(GUY), "assumed": [], "notes": ""}
+
+    async def dress(project, text, sheet):
+        return sheet, ""
+
+    async def run_character(project, sheet, assumed, notes=""):
+        return {"ok": True, "character": True, "version": 1}
+
+    monkeypatch.setattr(runner, "run_agent", agent)
+    monkeypatch.setattr(pipeline, "_designer", designer)
+    monkeypatch.setattr(pipeline, "_dress", dress)
+    monkeypatch.setattr(pipeline, "_run_character", run_character)
+    monkeypatch.setattr(ch, "available", lambda: True)
+    return calls
+
+
+@pytest.mark.parametrize("text", ["a wizard", "a red mug", "a knight statue"])
+def test_clear_words_never_ask_the_sorter(monkeypatch, text):
+    calls = _sorting(monkeypatch, "thing")
+    proj = db.create_project("clear", text)
+    asyncio.run(pipeline._try_character(proj["name"], text, None, False))
+    assert "sorter" not in calls
+
+
+def test_the_sorter_sends_an_unclear_person_to_the_character_path(monkeypatch):
+    calls = _sorting(monkeypatch, "person")
+    proj = db.create_project("barista", "a barista")
+    out = asyncio.run(pipeline._try_character(proj["name"], "a barista", None, False))
+    assert out["character"] and calls == ["sorter", "designer"]
+
+
+@pytest.mark.parametrize("answer", ["thing", "humanoid_creature", "non_humanoid"])
+def test_anything_else_the_sorter_says_leaves_it_to_the_other_paths(monkeypatch, answer):
+    calls = _sorting(monkeypatch, answer)
+    proj = db.create_project("sword", "a sword")
+    assert asyncio.run(pipeline._try_character(proj["name"], "a sword", None, False)) is None
+    assert calls == ["sorter"]
+
+
+def test_a_slow_or_failed_sorter_falls_back_to_not_a_person(monkeypatch):
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda section, key, default=None:
+                        0.05 if (section, key) == ("characters", "sort_timeout_s") else real(section, key, default))
+    _sorting(monkeypatch, "person", delay=1.0)
+    proj = db.create_project("slow", "a barista")
+    assert asyncio.run(pipeline._try_character(proj["name"], "a barista", None, False)) is None
+    _sorting(monkeypatch, None, error="limit hit: error_max_turns")
+    proj = db.create_project("failed", "a barista")
+    assert asyncio.run(pipeline._try_character(proj["name"], "a barista", None, False)) is None
+
+
+def test_no_sorter_runs_when_the_body_data_is_missing(monkeypatch):
+    calls = _sorting(monkeypatch, "person")
+    monkeypatch.setattr(ch, "available", lambda: False)
+    proj = db.create_project("nobody", "a barista")
+    assert asyncio.run(pipeline._try_character(proj["name"], "a barista", None, False)) is None
+    assert calls == []
+
+
+def test_the_sorter_tool_takes_only_its_kinds():
+    sink = {}
+    classify = at.sorter_tools(sink)[0]
+    assert classify.fn({"kind": "wizard"})["ok"] is False and not sink
+    assert classify.fn({"kind": "Person"})["ok"] and sink["kind"] == "person"
 
 
 def test_a_next_version_with_no_changes_is_refused(monkeypatch):

@@ -47,9 +47,10 @@ plants, cloth that drapes. When someone asks for one of those, say so in one sen
 starting and offer a stylised version (low-poly, toy-like, carved, sculpted from primitives); build
 that if they agree. Never promise photorealistic organics.
 
-People are the exception: a person (a baby, a girl, an old man, a nerd, an anime hero) goes to the
-character path, which builds them from a real human body model with a game skeleton, clothes and
-hair, realistic or in a drawn style (cartoon, shonen anime, gritty anime). Start it like any build;
+People are the exception: a person (a baby, a girl, an old man, a nerd, an anime hero, or a role
+such as a knight, a pirate, a wizard or a chef) goes to the character path; keep the person or role
+word in the English request ("a pirate captain", not "a captain figure"). The character path builds them from a real
+human body model with a game skeleton, clothes and hair, realistic or in a drawn style (cartoon, shonen anime, gritty anime). Start it like any build;
 say it makes game characters, not photographs, and that it never copies a named character from a
 show: it makes an original person in that show's general style.
 
