@@ -669,9 +669,16 @@ def character_tailor_tools(sink, sheet, project=None):
             "details": {"type": "string", "enum": list(character.DETAILS) + list(character.HELMET_DETAILS),
                         "description": "a leather_jacket: biker (diagonal zip, belt, shoulder straps) or plain; a "
                                        "helmet: open (face shows, nose bar) or closed (eye slit)"},
-            "material": {"type": "string", "enum": ["plate", "leather", "cloth"],
+            "material": {"type": "string", "enum": ["plate", "leather", "cloth"] + [
+                             s for s in character.SHOE_MATERIALS if s != "leather"],
                          "description": "armour (cuirass, pauldrons, gauntlets, greaves, helmet): plate or leather; "
-                                        "gloves: leather or cloth"}},
+                                        "gloves: leather or cloth; shoes: leather, suede, canvas or patent"},
+            "toe_shape": {"type": "string", "enum": list(character.TOE_SHAPES),
+                          "description": "shoes only: the toe's outline"},
+            "sole_colour": {"type": "string", "description": "shoes only: the sole, when not the kind's own"},
+            "accent": {"type": "string", "description": "shoes only: the colour of the sewn-on panels (toe cap, "
+                                                        "lace stays, heel counter, side panel)"},
+            "lace_colour": {"type": "string", "description": "shoes only: the laces"}},
             "required": ["type", "colour"]}},
         "accessories": {"type": "array", "items": {"type": OBJ}},
         "pieces": {"type": "array", "description": "what no garment makes, built from scratch and fixed to a bone",
@@ -684,7 +691,7 @@ def character_tailor_tools(sink, sheet, project=None):
                        "required": ["name", "about", "bone"]}},
         "notes": {"type": "string"}}, "required": ["outfit"]}
     return [AgentTool("submit_outfit", "Submit what the character wears: outfit [{type, colour, length, closure, "
-                      "details, material}], accessories [{type: glasses, shape, frame, colour}] and pieces "
+                      "details, material; shoes also toe_shape, sole_colour, accent, lace_colour}], accessories [{type: glasses, shape, frame, colour}] and pieces "
                       "[{name, about, bone, size_m}] to be built. Checked at once; a mistake comes back "
                       "with the field named.", schema, submit)] + reference_tools(project)
 

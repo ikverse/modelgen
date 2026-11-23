@@ -28,7 +28,16 @@ cannot be made. Fix it and submit again. Then stop.
   - `length` on an inner top: `tucked` (into the trousers: only the waistband shows), `normal` (to
     the hip), `long` (a little lower). Under a short jacket a normal tee shows as a band below its
     hem; tucked shows none.
-- Boots are ankle boots: trousers stop on their shafts, so the boot shows.
+- Shoes, by what the look calls for: `sneakers` (low, a flat rubber sole with a toe bumper),
+  `high_tops` (the same, laced up over the ankle), `runners` (a thick wedge sole), `shoes` (plain
+  lace-ups with a heel), `oxfords` (lace-ups with a toe cap), `loafers` (slip-ons with a strap),
+  `flats`, `boots` (laced ankle boots, a lug sole), `work_boots` (taller, heavier, a toe cap),
+  `chelsea_boots` (slip-on ankle boots with elastic sides), `tall_boots` (to below the knee).
+  A shoe also takes, each optional: `material` (`leather`, `suede`, `canvas`, `patent`), `toe_shape`
+  (`round`, `almond`, `square`, `pointed`), `sole_colour`, `accent` (the colour of its sewn-on
+  panels: toe cap, lace stays, heel counter, side panel) and `lace_colour`. Give them when the
+  look names them ("white sneakers with red trim": `accent` red); otherwise leave them out.
+- Trousers stop on a boot's shaft, so the boot shows.
 - Besides those: one each of `cuirass`, `pauldrons`, `greaves`, gloves or gauntlets (`gloves`,
   `gauntlets`), a `cape`, a hat or a helmet (`cap`, `beanie`, `brimmed_hat`, `pointed_hat`,
   `helmet`), a bag (`backpack`, `satchel`).

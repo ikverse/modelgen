@@ -752,7 +752,15 @@ def test_every_garment_says_how_it_hangs_and_every_shoe_how_it_is_made():
     # ankle boots: a shaft ending about 9 cm above the ankle bone, a blunt toe, a thick sole, a pull tab
     boots = table["boots"]
     assert 0.07 <= boots["height"] <= 0.12 and boots["shaft"] > 0.008 and boots["sole"] >= 0.025
-    assert boots["toe_shape"] == "round" and boots["tab"] and "toe_shape" not in table["shoes"]
+    assert boots["toe_shape"] == "round" and boots["tab"] and table["shoes"]["toe_shape"] == "almond"
+    # every shoe says its toe's shape and its sole's kind; the kinds differ in outline, not only colour
+    shoes = {k: g for k, g in table.items() if g["kind"] == "shoes"}
+    assert set(shoes) == set(ch.SHOE_TYPES)
+    assert all(g["toe_shape"] in ch.TOE_SHAPES and g["sole_kind"] in ("cup", "wedge", "heeled", "lug", "flat")
+               for g in shoes.values())
+    assert shoes["tall_boots"]["height"] > shoes["work_boots"]["height"] > shoes["boots"]["height"]
+    assert shoes["chelsea_boots"]["gore"] and not shoes["chelsea_boots"].get("laces") and shoes["loafers"]["strap"]
+    assert shoes["sneakers"]["sole_kind"] == "cup" and shoes["runners"]["sole_kind"] == "wedge"
     # a coat has lapels, a closed front with buttons and pockets; a onesie covers the feet
     assert table["coat"]["lapel"] > 0 and table["coat"]["buttons"] and table["coat"]["pockets"]
     assert table["onesie"]["feet"] and table["onesie"]["fit"] <= 0.3 and table["dress"]["flare"] > 0.18
@@ -1292,7 +1300,7 @@ def test_a_real_character_job_exports_a_skinned_animated_game_file(monkeypatch):
     gltf = json.loads(data[20:20 + int.from_bytes(data[12:16], "little")])
     meshes = {m["name"].split(".")[0]: m for m in gltf["meshes"]}
     assert {"boots", "hair_locks", "jeans", "leather_jacket", "tshirt"} <= set(meshes)
-    assert len(meshes["boots"]["primitives"]) == 3                       # upper, sole and laces
+    assert len(meshes["boots"]["primitives"]) >= 4                       # upper, sole, laces and sewn-on panels
     assert "hair_sides" in meshes and "brows" in meshes                  # a quiff's short sides
     assert "hair_beard" in meshes                                        # the beard
     assert len(meshes["leather_jacket"]["primitives"]) == 2              # leather and the zip
@@ -1491,3 +1499,26 @@ def test_a_hat_or_a_helmet_covers_the_head_in_place_of_the_hair():
     bare = dict(sheet, outfit=[g for g in sheet["outfit"] if g["type"] != "brimmed_hat"])
     assert not checks.character_checks({"height": sheet["height_cm"] / 100, "ground": 0.0}, rig, bare)["gates"][
         "hair_covers"]["pass"]
+
+
+def test_a_shoe_takes_its_own_material_toe_and_colours_and_nothing_else_does():
+    base = {"name": "a", "age": 30, "sex": "male"}
+    sheet = ch.clean({**base, "outfit": [
+        {"type": "tshirt", "colour": "#ffffff"}, {"type": "jeans", "colour": "#223355"},
+        {"type": "sneakers", "colour": "#ffffff", "accent": "#c0392b", "sole_colour": "#F0F0F0", "lace_colour": "#111111",
+         "toe_shape": "almond", "material": "suede"}]})[0]
+    shoe = next(g for g in sheet["outfit"] if g["type"] == "sneakers")
+    assert shoe == {"type": "sneakers", "colour": "#ffffff", "material": "suede", "toe_shape": "almond",
+                    "sole_colour": "#f0f0f0", "accent": "#c0392b", "lace_colour": "#111111"}
+    plain = ch.clean({**base, "outfit": [{"type": "tshirt", "colour": "#ffffff"}, {"type": "jeans", "colour": "#223355"},
+                                         {"type": "work_boots", "colour": "#5a3a22"}]})[0]
+    assert next(g for g in plain["outfit"] if g["type"] == "work_boots") == {"type": "work_boots", "colour": "#5a3a22"}
+    for bad, word in (({"type": "oxfords", "colour": "#000000", "toe_shape": "spiky"}, "toe_shape"),
+                      ({"type": "oxfords", "colour": "#000000", "material": "plate"}, "material"),
+                      ({"type": "oxfords", "colour": "#000000", "accent": "red"}, "accent"),
+                      ({"type": "tshirt", "colour": "#000000", "accent": "#ff0000"}, "only shoes")):
+        with pytest.raises(ch.CharacterError) as err:
+            ch.clean({**base, "outfit": [bad]})
+        assert word in str(err.value)
+    cat = ch.catalogue()["outfit"]["shoes"]
+    assert set(cat["of"]) == set(ch.SHOE_TYPES) and "suede" in cat["material"] and "pointed" in cat["toe_shape"]
