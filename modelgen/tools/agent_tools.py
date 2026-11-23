@@ -622,14 +622,17 @@ def character_tailor_tools(sink, sheet, project=None):
 
     def submit(args):
         raw = {"outfit": args.get("outfit"), "accessories": args.get("accessories") or [],
+               "pieces": args.get("pieces") or [],
                "hair": sheet.get("hair"), "brows": sheet.get("brows"), "face": sheet.get("face")}
         try:
             got = character.clean_look(raw, sheet, [])
         except character.CharacterError as exc:
             return {"ok": False, "error": str(exc)}
-        sink.update(outfit=got["outfit"], accessories=got["accessories"], notes=str(args.get("notes") or ""))
+        sink.update(outfit=got["outfit"], accessories=got["accessories"], pieces=got["pieces"],
+                    notes=str(args.get("notes") or ""))
         return {"ok": True, "outfit": [g["type"] for g in got["outfit"]],
-                "accessories": [a["type"] for a in got["accessories"]]}
+                "accessories": [a["type"] for a in got["accessories"]],
+                "pieces": [f"{p['name']} on {p['bone']}" for p in got["pieces"]]}
 
     schema = {"type": OBJ, "properties": {
         "outfit": {"type": "array", "items": {"type": OBJ, "properties": {
@@ -640,14 +643,26 @@ def character_tailor_tools(sink, sheet, project=None):
                                       "sweater...): tucked, normal, long"},
             "closure": {"type": "string", "enum": list(character.CLOSURES),
                         "description": "an outer top only: open, half (done up to mid-chest), closed"},
-            "details": {"type": "string", "enum": list(character.DETAILS),
-                        "description": "a leather_jacket only: biker (diagonal zip, belt, shoulder straps) or plain"}},
+            "details": {"type": "string", "enum": list(character.DETAILS) + list(character.HELMET_DETAILS),
+                        "description": "a leather_jacket: biker (diagonal zip, belt, shoulder straps) or plain; a "
+                                       "helmet: open (face shows, nose bar) or closed (eye slit)"},
+            "material": {"type": "string", "enum": ["plate", "leather", "cloth"],
+                         "description": "armour (cuirass, pauldrons, gauntlets, greaves, helmet): plate or leather; "
+                                        "gloves: leather or cloth"}},
             "required": ["type", "colour"]}},
         "accessories": {"type": "array", "items": {"type": OBJ}},
+        "pieces": {"type": "array", "description": "what no garment makes, built from scratch and fixed to a bone",
+                   "items": {"type": OBJ, "properties": {
+                       "name": {"type": "string"}, "about": {"type": "string"},
+                       "bone": {"type": "string", "enum": list(character.PIECE_BONES)},
+                       "held": {"type": "boolean"}, "mirror": {"type": "boolean"},
+                       "size_m": {"type": "array", "items": {"type": "number"}},
+                       "triangles": {"type": "integer"}, "colour": {"type": "string"}},
+                       "required": ["name", "about", "bone"]}},
         "notes": {"type": "string"}}, "required": ["outfit"]}
     return [AgentTool("submit_outfit", "Submit what the character wears: outfit [{type, colour, length, closure, "
-                      "details}] and "
-                      "accessories [{type: glasses, shape, frame, colour}]. Checked at once; a mistake comes back "
+                      "details, material}], accessories [{type: glasses, shape, frame, colour}] and pieces "
+                      "[{name, about, bone, size_m}] to be built. Checked at once; a mistake comes back "
                       "with the field named.", schema, submit)] + reference_tools(project)
 
 

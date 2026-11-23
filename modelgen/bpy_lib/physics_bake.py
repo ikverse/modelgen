@@ -31,12 +31,17 @@ KINDS = {
                     "start": 0.4, "keep_top": 0.1},
     "skirt": {"chains": 12, "bones": 5, "stiffness": 0.12, "drag": 0.15, "gravity": 0.8, "parent": "pelvis"},
     "tails": {"chains": 12, "bones": 5, "stiffness": 0.12, "drag": 0.15, "gravity": 0.8, "parent": "pelvis"},
+    # a cape: chains down its columns (character_parts.CAPE_U/CAPE_V), from the shoulders; its top over
+    # the shoulders keeps the chest bone's weights
+    "cape": {"chains": 7, "bones": 4, "stiffness": 0.14, "drag": 0.16, "gravity": 0.85, "parent": "spine_03",
+             "start": 0.12, "keep_top": 0.1},
 }
+CAPE_U, CAPE_V = "mg_cape_u", "mg_cape_v"  # character_parts.CAPE_U, CAPE_V
 LEG_MARGIN = 1.25  # leg colliders a quarter fatter than the leg: a hem clears the knee as it comes up
 # a skirt's or coat's chains are one hem: neighbouring joints at the same height may part to this
 # much of their rest distance and no further (a leg pushes the hem aside instead of coming through
 # between two chains), and each joint is as wide as half the gap to its neighbours (within these)
-HEMS = ("skirt", "tails")
+HEMS = ("skirt", "tails", "cape")
 HEM_STRETCH = 1.05
 HEM_RADIUS = (0.03, 0.06)
 HEM_PASSES = 4  # times per substep the hem, its links and the colliders are settled together
@@ -52,6 +57,8 @@ def _kind(obj):
         return name
     if name.endswith("_tails"):
         return "tails"
+    if name == "cape":
+        return "cape"
     if name == "skirt" or name.endswith("_skirt"):
         return "skirt"
     return None
@@ -78,6 +85,8 @@ def _plan_chains(obj, kind, rig):
         joints = [tuple(top + (bottom - top) * i / n) for i in range(n + 1)]
         along = np.clip((top[2] - co[:, 2]) / max(top[2] - bottom[2], 1e-6), 0, 1)
         return [joints], np.zeros(len(co)), along
+    if kind == "cape":
+        return _plan_cape(obj, co, spec)
     # hanging pieces: chains spread round the piece's axis, from its top ring to its bottom
     centre = np.array([co[:, 0].mean(), co[:, 1].mean()])
     top_z, low_z = float(co[:, 2].max()), float(co[:, 2].min())
@@ -108,6 +117,39 @@ def _plan_chains(obj, kind, rig):
         chains.append((a, joints))
     along = np.clip((top_z - co[:, 2]) / max(top_z - low_z, 1e-6), 0, 1)
     return [j for _, j in chains], (ang, [a for a, _ in chains], span, full), along
+
+
+def _attr(obj, name):
+    attr = obj.data.attributes.get(name)
+    if attr is None:
+        return None
+    out = np.empty(len(obj.data.vertices), dtype=np.float32)
+    attr.data.foreach_get("value", out)
+    return out.astype(np.float64)
+
+
+def _plan_cape(obj, co, spec):
+    """A cape's chains run down its columns: chain k at a share across it, its joints at even shares
+    down (below `start`, the part over the shoulders), each at the cape's middle surface there. The
+    layout's 'angles' are shares across times pi, so _reweight blends between the two nearest chains."""
+    u, v = _attr(obj, CAPE_U), _attr(obj, CAPE_V)
+    if u is None or v is None:  # made without its marks: hang it as one sheet from its top
+        u = (co[:, 0] - co[:, 0].min()) / max(np.ptp(co[:, 0]), 1e-6)
+        v = (co[:, 2].max() - co[:, 2]) / max(np.ptp(co[:, 2]), 1e-6)
+    n_chain, n_bone, start = spec["chains"], spec["bones"], float(spec.get("start", 0.0))
+    shares = [(k + 0.5) / n_chain for k in range(n_chain)]
+    chains = []
+    for s in shares:
+        near = np.abs(u - s) < 0.75 / n_chain
+        joints = []
+        for i in range(n_bone + 1):
+            t = start + (1.0 - start) * i / n_bone
+            ring = near & (np.abs(v - t) < 0.6 / n_bone)
+            pts = co[ring] if ring.sum() else co[near] if near.sum() else co
+            joints.append(tuple(pts.mean(axis=0)))
+        chains.append(joints)
+    along = np.clip((v - start) / max(1.0 - start, 1e-6), 0.0, 1.0)
+    return chains, (u * math.pi, [s * math.pi for s in shares], (0.0, math.pi), False), along
 
 
 def _add_bones(rig, parent, piece, chains):
