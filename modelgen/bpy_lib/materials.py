@@ -436,6 +436,41 @@ def cloth(color=(0.3, 0.35, 0.5), kind="cotton", stitch=None, hem=0.012, seams=T
     return mat
 
 
+MAIL_RING = 0.012  # a mail ring's width in metres (real riveted mail is about 8 mm; drawn larger so it reads)
+
+
+def mail(color=(0.33, 0.34, 0.36), ring=MAIL_RING, name="mail"):
+    """Chainmail: dark steel rings in rows (a cell pattern at the ring's size, each cell's edge a
+    bright ring, its middle a dark hole), metallic, a little rough, the rings raised. Laid on the
+    garment where it was made (mg_rest), so the rings stay on the cloth as it moves."""
+    color = _linear(color)
+    mat, nt, bsdf = _new(name, color, 1.0, 0.45)
+    rest = _attr(nt, "mg_rest", "Vector")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (1.0 / ring, 1.0 / ring, 1.6 / ring)  # rows a little tighter down
+    _link(nt, rest, mp.inputs["Vector"])
+    cells = nt.nodes.new("ShaderNodeTexVoronoi")
+    cells.feature = "DISTANCE_TO_EDGE"
+    cells.inputs["Randomness"].default_value = 0.15
+    _link(nt, mp.outputs["Vector"], cells.inputs["Vector"])
+    centre = nt.nodes.new("ShaderNodeTexVoronoi")
+    centre.inputs["Randomness"].default_value = 0.15
+    _link(nt, mp.outputs["Vector"], centre.inputs["Vector"])
+    # the ring: bright between the hole (near the cell's middle) and the cell's edge
+    hole = _map_range(nt, centre.outputs["Distance"], 1.0, 0.0, 0.18, 0.3)
+    wire = _math(nt, "MULTIPLY", _map_range(nt, cells.outputs["Distance"], 0.0, 1.0, 0.0, 0.08),
+                 _math(nt, "SUBTRACT", 1.0, hole))
+    base = _ramp(nt, wire, _scaled(color, 0.12), tuple(min(1.0, c * 1.8 + 0.03) for c in color), 0.1, 0.9)
+    _link(nt, base, _socket(bsdf, "base_color"))
+    _link(nt, _map_range(nt, wire, 0.85, 0.55), _socket(bsdf, "roughness"))  # duller than polished plate
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 1.0
+    bump.inputs["Distance"].default_value = 0.0015
+    _link(nt, wire, bump.inputs["Height"])
+    _link(nt, bump.outputs["Normal"], _socket(bsdf, "normal"))
+    return mat
+
+
 def painted(color=(0.12, 0.3, 0.5), roughness=0.4, wear=0.3, under_color=(0.6, 0.6, 0.62),
             under_metallic=1.0, name="painted"):
     """Painted surface with worn edges showing what is underneath (bare metal by default; give a

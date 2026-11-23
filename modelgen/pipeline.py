@@ -1178,11 +1178,14 @@ async def _dress(project, text, sheet):
         "garments": {t: character.GARMENT_KIND[t] for t in character.GARMENT_TYPES},
         "outer_tops": list(character.OUTER), "skirt_and_dress_lengths": list(character.SKIRT_LENGTHS),
         "cape_lengths": list(character.CAPE_LENGTHS), "robe_lengths": list(character.ROBE_LENGTHS),
-        "materials": {k: list(v) for k, v in character.MATERIALS.items()},
+        "boot_lengths": list(character.BOOT_LENGTHS),
+        "materials": {**{k: list(v) for k, v in character.MATERIALS.items()},
+                      **{k: list(v) for k, v in character.CLOTH_MATERIALS.items()}},
         "helmet_details": list(character.HELMET_DETAILS),
         "accessories": {"glasses": {"shape": ["round", "square"], "frame": ["thin", "thick"]}},
         "pieces": {"bones": list(character.PIECE_BONES), "max": character.MAX_PIECES,
-                   "triangles_each": list(character.PIECE_TRIANGLES)}})
+                   "triangles_each": list(character.PIECE_TRIANGLES), "materials": list(character.PIECE_MATERIALS),
+                   "grip_colour": "a held piece's grip wrap"}})
         + "\n\nCall `submit_outfit` once.")
     hair_prompt = (base + "## What the hair and face tools make\n" + _json({
         "hair_styles": list(character.HAIR_STYLES), "face_sliders": list(character.FACE_SLIDERS)})
@@ -1326,7 +1329,7 @@ WORN_RULES = ("Build it worn on its bone, in the character's rest pose: the bone
               "does not collide with the next one when the joint bends. ModelGen fixes it rigidly to the bone.")
 
 
-def _piece_entry(piece, frames):
+def _piece_entry(piece, frames, bounded=True):
     """A plan entry for a piece the build team makes for a character: what it is, its frame, the
     body measured around its bone, its size and triangle share."""
     bone = frames.get(piece["bone"]) or {}
@@ -1337,6 +1340,14 @@ def _piece_entry(piece, frames):
                      f"x {bone.get('x')}, y {bone.get('y')}, z {bone.get('z')} m from the joint.")
     if piece["held"] and frames.get("height_m"):
         lines.append(f"The character is {frames['height_m']:.2f} m tall: size the piece for that hand.")
+    most = character.piece_bounds(bone) if bounded and not piece["held"] else None
+    if most:
+        lines.append(f"Keep it within {most[0]:.3f} m wide, {most[1]:.3f} m deep and {most[2]:.3f} m tall (the "
+                     "body round the bone plus a little room): ModelGen shrinks a bigger one to fit.")
+    lines.append("Set no materials: ModelGen gives it its material"
+                 + (" (a steel piece's grip, the part inside the fist, gets a leather wrap)" if piece["held"] else
+                    " (a closed piece's inside is dark, so its slits and holes read as openings)")
+                 + ".")
     if piece.get("mirror"):
         lines.append("Build the right-hand one (its bone is on the character's right, -X); ModelGen mirrors it "
                      "onto the left.")
@@ -1345,6 +1356,8 @@ def _piece_entry(piece, frames):
     size = piece.get("size_m")
     if not size and not piece["held"] and bone.get("x") and bone.get("y") and bone.get("z"):
         size = [round(float(bone[k][1]) - float(bone[k][0]) + 0.03, 3) for k in ("x", "y", "z")]
+    if size and most:  # the designer's size, no bigger than the bone's frame allows
+        size = [min(float(a), b) for a, b in zip(size, most)]
     if size:
         entry["dimensions"] = {"width": size[0], "depth": size[1], "height": size[2]}
     return entry
@@ -1360,10 +1373,11 @@ async def _build_pieces(project, n, folder, sheet):
         return [], []
     _phase(project, f"The build team is making {len(pieces)} piece{'s' if len(pieces) != 1 else ''}: "
            + ", ".join(p["name"].replace("_", " ") for p in pieces), step="build", version=n)
+    bounded = sheet.get("species") != "robot"  # a robot's plates are its body: built to their own size
     measured = await blender.run_job_async([{**character.build_step(sheet), "frames_only": True,
                                              "label": "measure the body round each bone"}])
     frames = ((measured.outputs or {}).get("character") or {}).get("frames") or {} if measured.ok else {}
-    plan = {"kind": "character_pieces", "parts": [_piece_entry(p, frames) for p in pieces]}
+    plan = {"kind": "character_pieces", "parts": [_piece_entry(p, frames, bounded) for p in pieces]}
     spec = {"object": f"the pieces for {character.who(sheet)}", "category": "prop", "family": "general",
             "use": "game", "summary": "; ".join(f"{p['name']}: {p['about']}" for p in pieces),
             "request": (db.get_project(project) or {}).get("request")}
@@ -1376,7 +1390,9 @@ async def _build_pieces(project, n, folder, sheet):
     for p in pieces:
         path = files.path(f"parts/{p['name']}.py")
         if rnd.part_ok.get(p["name"]) and path.is_file():
-            built.append({**p, "file": str(path)})
+            most = character.piece_bounds(frames.get(p["bone"]) or {}) if bounded and not p["held"] else None
+            built.append({**p, "file": str(path), "material": character.piece_material(p),
+                          **({"max_m": most} if most else {})})
         else:
             missing.append(p["name"])
     if missing:

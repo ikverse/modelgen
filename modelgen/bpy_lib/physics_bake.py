@@ -33,8 +33,10 @@ KINDS = {
     "tails": {"chains": 12, "bones": 5, "stiffness": 0.12, "drag": 0.15, "gravity": 0.8, "parent": "pelvis"},
     # a cape: chains down its columns (character_parts.CAPE_U/CAPE_V), from the shoulders; its top over
     # the shoulders keeps the chest bone's weights
+    # max_swing: each link of a chain at most this many degrees from where the pose holds it (a cape
+    # lies along the back in a fall or a roll instead of flipping over the head)
     "cape": {"chains": 7, "bones": 4, "stiffness": 0.14, "drag": 0.16, "gravity": 0.85, "parent": "spine_03",
-             "start": 0.12, "keep_top": 0.1},
+             "start": 0.12, "keep_top": 0.1, "max_swing": 60.0},
 }
 CAPE_U, CAPE_V = "mg_cape_u", "mg_cape_v"  # character_parts.CAPE_U, CAPE_V
 LEG_MARGIN = 1.25  # leg colliders a quarter fatter than the leg: a hem clears the knee as it comes up
@@ -282,7 +284,7 @@ def add_springs(rig, pieces):
         _outlines_follow(obj)
         if kind == "tails":
             outer = {"names": names, "layout": layout}
-        settings = {k: spec[k] for k in ("stiffness", "drag", "gravity")}
+        settings = {k: spec[k] for k in ("stiffness", "drag", "gravity", "max_swing") if k in spec}
         # a joint's collision radius: the cloth's own distance from the skin, so the hem between joints clears it
         settings["radius"] = 0.02 if kind == "ponytail" else 0.03
         hem = _hem(names, chains, layout[3]) if kind in HEMS and len(names) > 1 else None
@@ -415,6 +417,9 @@ class HemWorld(ph.World):
 
     def _substep(self, h):
         super()._substep(h)
+        for ch in self.chains:
+            if getattr(ch, "max_swing", None):
+                limit_swing(ch, ch.max_swing)
         if not self.hems:
             return
         for _ in range(HEM_PASSES):
@@ -436,6 +441,42 @@ class HemWorld(ph.World):
                 for p in ch.particles[1:]:
                     for col in self.colliders:
                         col.push_out(p)
+                if getattr(ch, "max_swing", None):
+                    limit_swing(ch, ch.max_swing)
+
+
+def limit_swing(chain, most):
+    """Keep each link of a chain within `most` radians of the way the animation holds it (the link
+    between its joints' targets), turning a link that swung further back to that cone; its length
+    stays. Root first, so a joint moved carries the joints after it."""
+    ps = chain.particles
+    for i in range(1, len(ps)):
+        a, b = ps[i - 1], ps[i]
+        if b.inv_mass == 0.0 or a.target is None or b.target is None:
+            continue
+        d, t = ph.sub(b.pos, a.pos), ph.sub(b.target, a.target)
+        dl, tl = ph.length(d), ph.length(t)
+        if dl < 1e-9 or tl < 1e-9:
+            continue
+        dn, tn = ph.mul(d, 1.0 / dl), ph.mul(t, 1.0 / tl)
+        cos = max(-1.0, min(1.0, ph.dot(dn, tn)))
+        if cos >= math.cos(most):
+            continue
+        side = ph.sub(dn, ph.mul(tn, cos))  # the way d leans off t, across t
+        sl = ph.length(side)
+        if sl < 1e-9:  # straight back the other way: lean any way across
+            o = (1.0, 0.0, 0.0) if abs(tn[0]) < 0.9 else (0.0, 1.0, 0.0)
+            side = (tn[1] * o[2] - tn[2] * o[1], tn[2] * o[0] - tn[0] * o[2], tn[0] * o[1] - tn[1] * o[0])
+            sl = ph.length(side)
+        side = ph.mul(side, 1.0 / sl)
+        want = ph.add(ph.mul(tn, math.cos(most)), ph.mul(side, math.sin(most)))
+        new = ph.add(a.pos, ph.mul(want, dl))
+        shift = ph.sub(new, b.pos)
+        b.pos = new
+        b.prev = ph.add(b.prev, shift)  # no speed from the turn itself
+        for c in ps[i + 1:]:  # the rest of the chain comes along
+            if c.inv_mass:
+                c.pos, c.prev = ph.add(c.pos, shift), ph.add(c.prev, shift)
 
 
 def _closest_between(p, q, a, b):
@@ -506,6 +547,8 @@ def bake(rig, chains, radii, fps=24):
                 bpy.context.view_layer.update()
                 s = c["settings"]
                 chain = ph.Chain(row[0], _targets(rig, row), s["stiffness"], s["drag"], s["gravity"], s["radius"])
+                if s.get("max_swing"):
+                    chain.max_swing = math.radians(float(s["max_swing"]))
                 if c.get("hem"):
                     for p, r in zip(chain.particles, c["hem"]["radii"][k]):
                         p.radius = r

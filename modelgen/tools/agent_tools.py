@@ -661,18 +661,22 @@ def character_tailor_tools(sink, sheet, project=None):
         "outfit": {"type": "array", "items": {"type": OBJ, "properties": {
             "type": {"type": "string", "enum": list(character.GARMENT_TYPES)},
             "colour": {"type": "string"},
-            "length": {"type": "string", "enum": list(character.SKIRT_LENGTHS) + list(character.TOP_LENGTHS),
+            "length": {"type": "string", "enum": sorted(set(character.SKIRT_LENGTHS) | set(character.TOP_LENGTHS)
+                                                    | set(character.BOOT_LENGTHS)),
                        "description": "a skirt or a dress: mini, knee, midi, long; an inner top (tee, shirt, "
-                                      "sweater...): tucked, normal, long"},
+                                      "sweater...): tucked, normal, long; a cape: knee, midi, long; boots: ankle, "
+                                      "calf, knee (where the shaft ends)"},
             "closure": {"type": "string", "enum": list(character.CLOSURES),
                         "description": "an outer top only: open, half (done up to mid-chest), closed"},
             "details": {"type": "string", "enum": list(character.DETAILS) + list(character.HELMET_DETAILS),
                         "description": "a leather_jacket: biker (diagonal zip, belt, shoulder straps) or plain; a "
-                                       "helmet: open (face shows, nose bar) or closed (eye slit)"},
-            "material": {"type": "string", "enum": ["plate", "leather", "cloth"] + [
+                                       "helmet: open (face shows, nose bar), closed (eye slit), bare (face and brows show, "
+                                       "no nose bar) or kettle (a brimmed steel war hat)"},
+            "material": {"type": "string", "enum": ["plate", "leather", "cloth", "wool", "cotton", "mail"] + [
                              s for s in character.SHOE_MATERIALS if s != "leather"],
                          "description": "armour (cuirass, pauldrons, gauntlets, greaves, helmet): plate or leather; "
-                                        "gloves: leather or cloth; shoes: leather, suede, canvas or patent"},
+                                        "gloves: leather or cloth; a tunic (wool) or pants (cotton): mail for "
+                                        "chainmail; shoes: leather, suede, canvas or patent"},
             "toe_shape": {"type": "string", "enum": list(character.TOE_SHAPES),
                           "description": "shoes only: the toe's outline"},
             "sole_colour": {"type": "string", "description": "shoes only: the sole, when not the kind's own"},
@@ -687,7 +691,10 @@ def character_tailor_tools(sink, sheet, project=None):
                        "bone": {"type": "string", "enum": list(character.PIECE_BONES)},
                        "held": {"type": "boolean"}, "mirror": {"type": "boolean"},
                        "size_m": {"type": "array", "items": {"type": "number"}},
-                       "triangles": {"type": "integer"}, "colour": {"type": "string"}},
+                       "triangles": {"type": "integer"}, "colour": {"type": "string"},
+                       "material": {"type": "string", "enum": list(character.PIECE_MATERIALS),
+                                    "description": "plate: brushed steel (a blade, a helm); default from its words"},
+                       "grip_colour": {"type": "string", "description": "a held piece: its grip's leather wrap"}},
                        "required": ["name", "about", "bone"]}},
         "notes": {"type": "string"}}, "required": ["outfit"]}
     return [AgentTool("submit_outfit", "Submit what the character wears: outfit [{type, colour, length, closure, "
