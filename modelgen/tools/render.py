@@ -72,8 +72,14 @@ def frame_labels(paths):
     return labels
 
 
-def final_steps(out_dir, car=False, motion=False, views=(), studio=None):
-    """views: a family's flat views, rendered as one more set; studio: "vehicle" for the car studio."""
+CHARACTER_LABELS = {"character_face": "face, front", "character_relaxed_front": "standing at ease, front",
+                    "character_relaxed_three_quarter": "standing at ease, three-quarter",
+                    "character_hand_left": "left hand", "character_hand_right": "right hand"}
+
+
+def final_steps(out_dir, car=False, motion=False, views=(), studio=None, character=False):
+    """views: a family's flat views, rendered as one more set; studio: "vehicle" for the car studio;
+    character: a person's own pictures too (the face from the front, standing at ease, the hands)."""
     size = int(config.get("render", "size", 768))
     samples = int(config.get("render", "samples", 96))
     common = {"kind": "render", "dir": str(out_dir), "size": size, "samples": samples, "studio": studio}
@@ -91,6 +97,8 @@ def final_steps(out_dir, car=False, motion=False, views=(), studio=None):
                       "label": "render flat views"})
     if motion:
         steps.append({**frames_step(out_dir), "studio": studio})
+    if character:
+        steps.append({**common, "set": "character_views", "key": "character", "label": "render the face, pose and hands"})
     return steps
 
 
@@ -147,13 +155,15 @@ def reference_pairs(reference_views, references, renders_by_view):
 
 
 async def render_version(blend_path, out_dir, car=False, reference_views=None, references=(), motion=False,
-                         views=(), studio=None):
+                         views=(), studio=None, character=False):
     """Render the final sets of a saved version and build its contact sheets. A car also gets its car
     views and, with reference images paired to views, a sheet of each reference beside its view; a
-    model with motion gets a strip of frames across one loop."""
+    model with motion gets a strip of frames across one loop; a character its face, a relaxed pose
+    and its hands (sheet_character.jpg)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    result = await blender.run_job_async(final_steps(out_dir, car=car, motion=motion, views=views, studio=studio),
+    result = await blender.run_job_async(final_steps(out_dir, car=car, motion=motion, views=views, studio=studio,
+                                                     character=character),
                                          open_blend=blend_path)
     renders = result.outputs.get("renders", {}) if result.ok else {}
     sheets = {}
@@ -188,4 +198,8 @@ async def render_version(blend_path, out_dir, car=False, reference_views=None, r
     if frames:
         sheets["motion"] = contact_sheet(frames, out_dir / "sheet_motion.jpg", columns=3,
                                          labels=frame_labels(frames))
+    own = renders.get("character") or []
+    if own:
+        sheets["character"] = contact_sheet(own, out_dir / "sheet_character.jpg", columns=min(3, len(own)), tile=512,
+                                            labels=[CHARACTER_LABELS.get(Path(p).stem, Path(p).stem) for p in own])
     return result, renders, sheets

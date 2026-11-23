@@ -20,6 +20,7 @@ criteria:
     name: The face
     weight: 2
     guide: >
+      Judge it on the front close-up of the face, against photos of real faces of that age.
       Eyes set right (about halfway down the head in an adult, lower in a child), irises the sheet's
       colour, brows that read as hair and fit the age, a face that differs from the average body
       model's, ears and nose in proportion. In a drawn style, the style's large eyes and simple
@@ -37,9 +38,10 @@ criteria:
     name: Skin and clothes follow the skeleton
     weight: 2
     guide: >
-      In the motion strip and the test poses, joints bend without the skin tearing or collapsing,
-      clothes move with the body and no skin shows through them. The skinned and clothes_cover gates
-      measure this: a failed one caps this at 4.
+      In the clip strips (four frames of every clip) and the relaxed pose, joints bend without the
+      skin tearing or collapsing, clothes move with the body and no skin shows through them, and the
+      character stands and moves like a person (feet under the hips, not bow-legged). The skinned,
+      clothes_cover, feet_planted and stance gates measure this: a failed one caps this at 4.
   - id: style
     name: The drawing style
     weight: 1
@@ -72,3 +74,17 @@ gates:
   - id: clothes_cover
     name: Clothes cover
     guide: In the test poses at most 5% of the skin next to the clothes shows through them.
+  - id: hair_covers
+    name: Hair covers the scalp
+    guide: At least 80% of the top of the scalp has hair over it (not for bald or buzz cuts).
+  - id: feet_planted
+    name: Feet stay planted
+    guide: >
+      In every looping clip a foot on the ground slides at most 3 cm (sideways only in a walk or run,
+      which play in place; a dance's slides are shown, not held to), and no foot jumps more than 2 cm
+      where the loop starts again.
+  - id: stance
+    name: Standing with the feet under the hips
+    guide: >
+      In the idle clip the ankles are 0.6 to 1.8 times as far apart as the hip joints, and the pelvis
+      is within 8 cm of the point between the feet.

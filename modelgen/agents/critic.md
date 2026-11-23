@@ -116,11 +116,17 @@ and clothes follow the skeleton, the style. Its changes are words for the charac
 years older", "a red coat instead of the cardigan", "spikier hair"), never geometry. The designer can
 change only what a character sheet holds: age, sex, height, build, skin and eye colour, the style,
 the garments (their types and colours), the hair style, colour and stubble, the brows, glasses and
-the face sliders. Ask for nothing else (not a finer mesh, a new garment type or a texture): say in
-the summary what the tools themselves got wrong, so it is seen, and spend the change list on what
-the sheet can change. Look closely at the close-ups: clothes must read as cloth with seams and folds
-(not paint on the body), shoes as shoes with soles, hair as locks with a soft hairline, the face as
-a person's with lips, lashes and coloured irises.
+the face sliders. Ask for nothing else (not a finer mesh, a new garment type or a texture). What the
+tools themselves get wrong whatever the sheet says ("the boots garment makes low shoes", "the
+fingers are splayed") goes in `tool_faults`, one plain sentence each: the person is told it could not
+be made, and the change list is spent on what the sheet can change. A change's target is body, face,
+hair, clothes, shoes or motion. Look closely at the character's own pictures: the face close-up from
+the front (eyes, brows, lips, lashes, coloured irises, a person's face, not a mannequin's), the body
+standing at ease with the arms down (proportions, how the clothes hang, shoes with soles), the hands,
+and the clip strips (the skin and clothes following every clip, the feet under the hips). Clothes
+must read as cloth with seams and folds, not paint on the body; hair as locks with a soft hairline.
+Judge against real people of that age and build, and against the reference photos when there are
+any, never against an earlier version.
 
 Do not ask for changes that fight the spec. Do not list a change the checks already show as
 passing. Judge silhouette first, then proportions, then parts and details, then surfaces and

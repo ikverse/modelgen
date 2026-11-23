@@ -68,6 +68,14 @@ characters:
   # lists changes; "Build next version" then applies them. false: only the measured checks judge it
   # (no review cost, about $0.30 to $1.00 a version).
   review: true
+  # Versions one request makes by itself: after each review the designer makes the critic's changes and
+  # the next version is built, until one passes (loop.pass_score), this many are built, or a round
+  # scores no higher than the one before (the best one is then kept to build on). 1: one version, as
+  # before. Never for /v1 jobs: the same sheet must give the same character there.
+  max_rounds: 3
+  # Before the first review, the researcher looks for photos of real people like the character (age,
+  # build, outfit, style) for the critic to judge against; once per project.
+  research: true
 
 # The motion a moving model loops through (wheels turning, a bounce; smoke and steam are drawn by
 # the page at the animator's markers). The loop plays in the viewer and is carried in the GLB and FBX.

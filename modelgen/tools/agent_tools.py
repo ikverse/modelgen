@@ -596,9 +596,10 @@ CHARACTER_SCHEMA = {"type": OBJ, "properties": {
     "required": ["character"]}
 
 
-def character_designer_tools(sink):
+def character_designer_tools(sink, project=None):
     """submit_character: the sheet is checked by the same code that builds it (tools.character); a
-    sheet that cannot be built comes back with the field named, to fix and submit again."""
+    sheet that cannot be built comes back with the field named, to fix and submit again. With a
+    project that has reference images (the person's, or photos the research kept), view_reference."""
     from . import character
 
     def submit(args):
@@ -611,12 +612,12 @@ def character_designer_tools(sink):
 
     return [AgentTool("submit_character", "Submit the character sheet. It is checked at once: a mistake comes back "
                       "with the field named; fix it and submit again. Returns what was filled in by default.",
-                      CHARACTER_SCHEMA, submit)]
+                      CHARACTER_SCHEMA, submit)] + reference_tools(project)
 
 
-def character_tailor_tools(sink, sheet):
+def character_tailor_tools(sink, sheet, project=None):
     """submit_outfit: the outfit and accessories are checked on the character's sheet by the same
-    code that dresses it (tools.character.clean_look)."""
+    code that dresses it (tools.character.clean_look). view_reference as for the designer."""
     from . import character
 
     def submit(args):
@@ -639,11 +640,12 @@ def character_tailor_tools(sink, sheet):
         "notes": {"type": "string"}}, "required": ["outfit"]}
     return [AgentTool("submit_outfit", "Submit what the character wears: outfit [{type, colour, length}] and "
                       "accessories [{type: glasses, shape, frame, colour}]. Checked at once; a mistake comes back "
-                      "with the field named.", schema, submit)]
+                      "with the field named.", schema, submit)] + reference_tools(project)
 
 
-def character_hair_tools(sink, sheet):
-    """submit_hair: hair, brows and face sliders, checked by tools.character.clean_look."""
+def character_hair_tools(sink, sheet, project=None):
+    """submit_hair: hair, brows and face sliders, checked by tools.character.clean_look.
+    view_reference as for the designer."""
     from . import character
 
     def submit(args):
@@ -668,7 +670,7 @@ def character_hair_tools(sink, sheet):
         "notes": {"type": "string"}}, "required": ["hair"]}
     return [AgentTool("submit_hair", "Submit the hair {style, colour, stubble}, brows {colour, thickness, arch} and face "
                       "sliders {name: -1..1}. Checked at once; a mistake comes back with the field named.",
-                      schema, submit)]
+                      schema, submit)] + reference_tools(project)
 
 
 def caster_tools(sink, ids):
@@ -883,6 +885,30 @@ def researcher_tools(sink, project=None, side_view=False):
                       _schema({"url": {"type": "string"}, "what": {"type": "string"}}, ["url"]), save_image),
             AgentTool("submit_research", "Hand over what you found: the real size, proportions, features and colours.",
                       RESEARCH_SCHEMA, submit)]
+
+
+def character_researcher_tools(sink, project=None):
+    """For a person: save_reference_image keeps photos of real people like the character (the same
+    tool as the object research: the critic then compares with them through view_reference);
+    submit_references says what each kept photo shows."""
+    keep = researcher_tools(sink, project)[0]
+
+    def submit(args):
+        kept = len(sink.get("images") or [])
+        if not kept and not sink.get("asked_for_image"):
+            sink["asked_for_image"] = True  # once: the photos are the point of this research
+            return {"ok": False, "error": "no photo is kept yet. Find photos of real people like the character on "
+                    "Wikimedia Commons (read a category or search page with WebFetch, take the direct "
+                    "https://upload.wikimedia.org/... address of each image) and keep them with "
+                    "save_reference_image. If two tries fail, submit again as it is."}
+        sink["research"] = {"photos": [str(p) for p in (args.get("photos") or [])][:MAX_FOUND_IMAGES],
+                            "notes": str(args.get("notes") or ""), "kept": kept}
+        return {"ok": True, "kept": kept}
+
+    return [keep, AgentTool("submit_references", "Hand over the photos you kept: what each one shows (in the order "
+                            "kept) and what the character should take from them.",
+                            _schema({"photos": {"type": "array", "items": {"type": "string"}},
+                                     "notes": {"type": "string"}}, ["photos"]), submit)]
 
 
 def asset_tools():
@@ -1247,7 +1273,9 @@ def score(scores, rubric=None):
     return round(10.0 * total / weight, 1) if weight else 0.0
 
 
-SHEET_ORDER = ("turntable", "car_views", "family_views", "reference_pairs", "wireframe", "closeups", "motion")
+SHEET_ORDER = ("turntable", "character", "car_views", "family_views", "reference_pairs", "wireframe", "closeups",
+               "motion", "clips")
+PERSON_TARGETS = ("body", "face", "hair", "clothes", "shoes", "motion")  # a person's changes: words for the designer
 
 
 MAX_CHANGES = 7
@@ -1300,6 +1328,7 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
     ids = [c["id"] for c in rubric["criteria"]]
     proportions = list(((rnd.spec or {}).get("research") or {}).get("proportions") or [])
     area_ids = [a["id"] for a in rubric.get("areas") or []]
+    person = families.of(rnd.spec) == "person"
     previous_changes = list(previous_changes or [])
     blend = rnd.files.path("model.blend")
     measured = {}
@@ -1352,6 +1381,14 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
                                      + " (side is the right side, left_flat the left)")
         if "reference_pairs" in shown:
             reply["reference_pairs"] = "each reference image (left) beside the same view of the model (right)"
+        if "character" in shown:
+            reply["character"] = ("the character's own pictures, labelled: the face close up from the front, the "
+                                  "whole body standing at ease (arms down, not the build's A-pose) from the front and "
+                                  "three-quarter, and each hand close up")
+        if "clips" in shown:
+            reply["clips"] = ("the clip strips: one row per animation clip, four frames across it (labelled with the "
+                              "clip's name): judge from these how the skin and clothes follow the skeleton and how "
+                              "the character stands and moves")
         if "motion" in shown:
             reply["motion"] = ("the last picture: frames spread across one loop of the motion, from the side close up "
                                "on the biggest spinning wheel (its spokes should move between frames), then a close-up "
@@ -1369,11 +1406,14 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
         missing = [i for i in ids if i not in scores]
         if missing:
             return {"ok": False, "error": f"score every criterion; missing {missing}"}
-        targets = set(plan_parts(rnd.plan)) | {"assembly", "materials"}
-        if has_motion(rnd.spec):
-            targets.add("motion")
-        if not shell_template(plan=rnd.plan):
-            targets.add(PLAN_TARGET)
+        if person:
+            targets = set(PERSON_TARGETS)
+        else:
+            targets = set(plan_parts(rnd.plan)) | {"assembly", "materials"}
+            if has_motion(rnd.spec):
+                targets.add("motion")
+            if not shell_template(plan=rnd.plan):
+                targets.add(PLAN_TARGET)
         changes = args.get("changes") or []
         unknown = [c.get("target") for c in changes if c.get("target") not in targets]
         if unknown:
@@ -1381,7 +1421,7 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
         if len(changes) > MAX_CHANGES:
             return {"ok": False, "error": f"list at most {MAX_CHANGES} changes, the ones that matter most first"}
         refused = rnd.sink.setdefault("review_refused", set())
-        parts = set(plan_parts(rnd.plan))
+        parts = set() if person else set(plan_parts(rnd.plan))  # a person's changes are words, never routed to builders
         accuracy = [a for a in (args.get("accuracy") or []) if isinstance(a, dict)]
         if proportions and "accuracy" not in refused:
             answered = {int(a.get("item") or 0) for a in accuracy}
@@ -1418,7 +1458,7 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
             missing_areas = [a for a in area_ids if a not in areas]
             if missing_areas:
                 return {"ok": False, "error": f"score every area of the car in `areas`; missing {missing_areas}"}
-        if blend.is_file() and "materials_set" not in refused:
+        if blend.is_file() and "materials_set" not in refused and not person:
             material_changes = [i for i, c in enumerate(changes, 1) if c.get("target") == "materials"]
             if material_changes and "report" not in materials_seen:
                 refused.add("materials_set")
@@ -1500,6 +1540,9 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
             rnd.sink["review"]["areas"] = {a: areas[a] for a in area_ids}
         if stuck:
             rnd.sink["review"]["stuck"] = stuck
+        faults = [str(f).strip() for f in (args.get("tool_faults") or []) if str(f).strip()] if person else []
+        if faults:
+            rnd.sink["review"]["tool_faults"] = faults[:MAX_CHANGES]
         if previous_changes:
             rnd.sink["review"]["landed"] = [{"change": i, "landed": landed[i]} for i in sorted(landed)]
         return {"ok": True, "score": rnd.sink["review"]["score"],
@@ -1529,6 +1572,12 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
                                                                    "met": {"type": "boolean"},
                                                                    "measured": {"type": "string"}},
                                        "required": ["item", "met"]}}
+    if person:
+        props["changes"]["items"]["properties"]["target"] = {"type": "string", "enum": list(PERSON_TARGETS)}
+        props["tool_faults"] = {"type": "array", "maxItems": MAX_CHANGES, "items": {"type": "string"},
+                                "description": "what the tools themselves make wrong and no change to the character "
+                                               "sheet can fix (e.g. \"the boots garment makes low shoes\"), one "
+                                               "plain sentence each; shown to the person as could not be made"}
     if area_ids:
         props["areas"] = {"type": OBJ, "description": "every area of the car scored 0-10, judged on its own",
                           "properties": {a: {"type": "number", "minimum": 0, "maximum": 10} for a in area_ids},
@@ -1548,11 +1597,12 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
                        "count, wall thickness (min, median, max), the parts it touches and its gaps to the nearest "
                        "parts, in metres. Measure before asking for any change in size, thickness or gap.",
                        _schema({"part": {"type": "string"}}), measure_part)]
-    tools.append(AgentTool("inspect_materials", "Read what every material of this version really is, by slot or "
-                           "material name: base colour (picker hex), metallic, roughness, transmission, coat, "
-                           "emission. Read them before asking for any material change: a colour that looks off in "
-                           "the renders but is already set is the studio light, not the material.", _schema({}, []),
-                           inspect_materials))
+    if not person:
+        tools.append(AgentTool("inspect_materials", "Read what every material of this version really is, by slot or "
+                               "material name: base colour (picker hex), metallic, roughness, transmission, coat, "
+                               "emission. Read them before asking for any material change: a colour that looks off in "
+                               "the renders but is already set is the studio light, not the material.", _schema({}, []),
+                               inspect_materials))
     tools.append(AgentTool("submit_review", f"Submit the scores, a short summary and the numbered change list (at "
                            f"most {MAX_CHANGES}).", _schema(props, required), submit))
     return tools
