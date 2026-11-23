@@ -141,8 +141,10 @@ def _rest_dir(arm, name):
     return (arm.matrix_world.to_3x3() @ (b.tail_local - b.head_local)).normalized()
 
 
-def transfer(source, target, clip, mapping, fps=30, name=None):
-    """Bake one source action onto the target skeleton as a new action; returns its frame count."""
+def transfer(source, target, clip, mapping, fps=30, name=None, arm_out=0.0):
+    """Bake one source action onto the target skeleton as a new action; returns its frame count.
+    arm_out (radians): each upper arm turned that much further out from the side, so the hands pass
+    clear of clothes wider than the library's own body (a flared skirt, a coat)."""
     scene = bpy.context.scene
     source.animation_data_create()
     source.animation_data.action = clip
@@ -177,6 +179,7 @@ def transfer(source, target, clip, mapping, fps=30, name=None):
     feet = [(t, mapping[t]) for t in ("foot_l", "foot_r") if t in mapping]
     ankle0 = {t: ((target.matrix_world @ target.data.bones[t].head_local).z,
                   (source.matrix_world @ source.data.bones[s].head_local).z) for t, s in feet}
+    leg_in = _leg_in(source, target, mapping, start, end)
     for pb in target.pose.bones:
         pb.rotation_mode = "QUATERNION"
     inv_t = target.matrix_world.inverted()
@@ -193,6 +196,12 @@ def transfer(source, target, clip, mapping, fps=30, name=None):
             delta = src_world @ src_rest[t].inverted()
             want = delta @ fix[t] @ tgt_rest[t]
             tpb = target.pose.bones[t]
+            if arm_out and t in ("upperarm_l", "upperarm_r"):  # about the forward axis, away from the body
+                side = 1.0 if (target.matrix_world @ target.data.bones[t].head_local).x > 0 else -1.0
+                want = Quaternion((0.0, 1.0, 0.0), -side * arm_out) @ want
+            if leg_in and t in ("thigh_l", "thigh_r"):  # about the forward axis, towards the middle
+                side = 1.0 if (target.matrix_world @ target.data.bones[t].head_local).x > 0 else -1.0
+                want = Quaternion((0.0, 1.0, 0.0), side * leg_in) @ want
             m = Matrix.Translation(tpb.matrix.translation) @ (inv_t.to_quaternion() @ want).to_matrix().to_4x4()
             if t == "pelvis" and hip_s:
                 src_hip = source.matrix_world @ spb.head
@@ -206,6 +215,39 @@ def transfer(source, target, clip, mapping, fps=30, name=None):
                 _stand(source, target, feet, ankle0, scale)
             target.pose.bones["pelvis"].keyframe_insert("location", frame=f - start + 1)
     return end - start + 1
+
+
+AT_EASE = 1.4      # a person standing at ease: the ankles about this many times as far apart as the hip joints
+WIDE_STANCE = 1.5  # a clip standing wider than this (a game library's idle) is brought in to AT_EASE
+
+
+def _leg_in(source, target, mapping, start, end, samples=12):
+    """How far (radians) to turn the thighs in so a clip that stands with its feet wide apart (the
+    library's idle stands with the ankles about twice as far apart as the hips) stands as a person
+    at ease does; the shins and feet keep the library's turns, so only the stance narrows. 0 for a
+    clip that stands narrower (walking, running) and for any clip but an idle."""
+    names = ("thigh_l", "thigh_r", "foot_l", "foot_r")
+    if not all(n in mapping for n in names) or "idle" not in (source.animation_data.action.name or "").lower():
+        return 0.0  # standing at ease only: a fighting stance (a punch, a guard) is wide by design
+    scene = bpy.context.scene
+    ratios = []
+    for k in range(samples):
+        scene.frame_set(start + (end - start) * k // max(1, samples - 1))
+        p = {n: source.matrix_world @ source.pose.bones[mapping[n]].head for n in names}
+        hips = abs(p["thigh_l"].x - p["thigh_r"].x)
+        if hips > 1e-4:
+            ratios.append(abs(p["foot_l"].x - p["foot_r"].x) / hips)
+    if not ratios:
+        return 0.0
+    ratio = sum(ratios) / len(ratios)
+    if ratio <= WIDE_STANCE:
+        return 0.0
+    bones = target.data.bones
+    hips_t = abs(bones["thigh_l"].head_local.x - bones["thigh_r"].head_local.x) * target.matrix_world.to_scale().x
+    thigh = bones["thigh_l"].length * target.matrix_world.to_scale().z
+    if thigh <= 1e-6:
+        return 0.0
+    return math.asin(min(0.25, (ratio - AT_EASE) * hips_t / 2 / thigh))
 
 
 def _leg_length(arm, names):
@@ -308,7 +350,7 @@ def text_clip(target, path):
             "source": f"{clip.get('model', 'text-to-motion')}: {clip.get('prompt', '')}"}
 
 
-def library_clips(path, target, wanted=None, fps=30):
+def library_clips(path, target, wanted=None, fps=30, arm_out=0.0):
     """Every clip of a library (or only those named in `wanted`, matched case-blind) transferred onto
     the target skeleton, and the clips asked for in words ("text:<prompt>" in `wanted`, made before
     by tools.text_motion). Returns ([{"name", "frames", "fps", "source"}], the bone mapping) and
@@ -333,7 +375,7 @@ def library_clips(path, target, wanted=None, fps=30):
         key = act.name.lower()
         if wanted and key not in pick:
             continue
-        frames = transfer(source, target, act, mapping, fps, name=_nice(act.name))
+        frames = transfer(source, target, act, mapping, fps, name=_nice(act.name), arm_out=arm_out)
         out.append({"name": _nice(act.name), "frames": frames, "fps": fps, "source": act.name})
     bpy.data.objects.remove(source, do_unlink=True)
     for act in actions:

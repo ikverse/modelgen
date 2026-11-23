@@ -527,7 +527,7 @@ def clip_cover(rig, moments=4):
         for k in range(moments):
             f = a + (b - a) * k // max(1, moments - 1)
             scene.frame_set(f)
-            share = cb.poke_through(objs)["share"]
+            share = cb.poke_through(objs, skip_hands=True)["share"]
             worst = max(worst, (share, f))
         out[action.name] = {"worst": worst[0], "frame": worst[1]}
     rig.animation_data.action = was

@@ -275,6 +275,14 @@ def character_checks(made, rig, sheet, floor_tolerance=None):
             f"at most {worst * 100:.1f}% of the skin under the clothes shows through, at rest and in the test poses"
             if not bad else "skin shows through the clothes in: " +
             ", ".join(f"{k} ({v * 100:.0f}%)" for k, v in bad.items()))}
+    moving = {k: v for k, v in ((made.get("springs") or {}).get("cover") or {}).items() if isinstance(v, dict)}
+    if moving:
+        bad = {k: v["worst"] for k, v in moving.items() if float(v.get("worst") or 0) > MAX_POKE_MOVING}
+        worst = max(float(v.get("worst") or 0) for v in moving.values())
+        gates["clothes_cover_moving"] = {"pass": not bad, "detail": (
+            f"as the clips play, at most {worst * 100:.1f}% of the skin under the clothes shows through (hands left out)"
+            if not bad else "skin shows through the clothes as these clips play: " +
+            ", ".join(f"{k.replace('_', ' ')} ({v * 100:.0f}%)" for k, v in bad.items()))}
     warnings = []
     style = str(((sheet or {}).get("hair") or {}).get("style") or "")
     scalp = rig.get("scalp") or {}
@@ -312,6 +320,7 @@ def character_checks(made, rig, sheet, floor_tolerance=None):
 
 
 MAX_POKE = 0.05  # share of the skin next to clothes that may show through them in a pose
+MAX_POKE_MOVING = 0.08  # the same as a clip plays with the cloth swinging (hands left out)
 CROPPED_STYLES = ("bald", "buzz")  # no hair to cover the scalp: the scalp itself (tinted) is the hair
 MIN_SCALP = 0.80        # share of the top of the scalp the hair must cover (full short hair measures 84-90%)
 MAX_SEAM_M = 0.02       # how far a foot may jump where a loop starts again, beyond an ordinary step

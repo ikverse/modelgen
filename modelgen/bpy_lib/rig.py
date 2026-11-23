@@ -186,6 +186,13 @@ def add_lights(center, radius):
 
 def _true_colour_exposure():
     view = bpy.context.scene.view_settings
+    if any("mg_outline" in m.keys() for m in bpy.data.materials):
+        # a drawn style: flat cel bands whose colours are the final colours (the viewer and game
+        # engines draw them with no tone mapping), so Blender shows them as they are
+        view.view_transform = "Standard"
+        view.exposure = 0.0
+        view.look = "None"
+        return
     view.exposure = -1.0
     try:
         view.look = "AgX - Punchy"

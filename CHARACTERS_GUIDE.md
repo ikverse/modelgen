@@ -35,14 +35,27 @@ and the clip names. Ask it rather than hard-coding this guide's lists.
 ```
 
 - **Who**: `age` in years (0.5 a baby, 8 a child, 80 an old person), `sex`, `build`, `height_cm`
-  (leave it out for the median of the age and sex), `ancestry`, `skin`, `eyes`.
+  (leave it out for the median of the age and sex), `ancestry`, `skin`, `eyes`. Left out, the
+  ancestry, skin tone and face are picked for each character (fixed by the sheet, so the same sheet
+  gives the same person, and no two characters share the average head); a face reads as a man's, a
+  woman's, a child's or an old person's by its age and sex.
 - **Look**: `outfit` (one inner top, one outer top, one bottom or a dress or a onesie, one pair of
-  shoes; skirts and dresses take a `length`), `hair` (`style`, `colour`, and `stubble` 0..1 for a
-  man's beard shadow), `brows`, `accessories` (glasses), `face` sliders (-1..1; small values look
-  natural; four to eight spread over the face make it a person's own).
+  shoes; skirts and dresses take a `length`), `hair` (`style`, `colour`, `stubble` 0..1 for a man's
+  beard shadow, `beard` `stubble`/`short`/`full`/`goatee` and `moustache` `thin`/`full`; never on a
+  child), `brows`, `accessories` (glasses), `face` sliders (-1..1; small values look natural; four
+  to eight spread over the face make it a person's own). Giving any face slider replaces the picked
+  face entirely.
+- **How a garment is worn**: an inner top takes `length` `tucked`, `normal` or `long`; an outer top
+  (`cardigan`, `jacket`, `leather_jacket`, `coat`) takes `closure` `open`, `half` or `closed` (a coat
+  is closed unless asked); a leather jacket takes `details` `biker` (the default: slanted zip, belt,
+  shoulder straps) or `plain`.
 - **Style**: `realistic`, `cartoon`, `shonen_anime` or `gritty_anime`. A drawn style is a general
   look (big eyes, flat cel colour, an outline); ModelGen never copies a named character from a show.
-- **Clips**: leave out for 12 everyday clips; `"all"` for all 42; a list of names; `[]` for none.
+- **Clips**: leave out for 12 everyday clips; `"all"` for all 42; a list of names; `[]` for none. A
+  list may also hold a motion in words (`"waves hello"`, or `"text:does a spinning kick"`): it is
+  made by a small text-to-motion model when `characters.text_motion` is on in `config.yaml`, else
+  the library clip whose name fits it best is used. A game that ships a made clip ships
+  `data\text_motion\qtmesh_t2m\ATTRIBUTION.md` with it.
 
 Every value ModelGen fills in is listed in `assumed`. A sheet that cannot be built is refused with
 the field named.
@@ -58,7 +71,11 @@ the field named.
   To run them live instead, read `mg_spring` on each chain's root bone and `mg_collider` on the body
   bones (see `API.md`), and drop the baked spring keys.
 - A drawn style's materials carry `mg_toon_colors`, `mg_toon_stops`, `mg_toon_light` and
-  `mg_outline`: draw them as cel shading with an outline of that width.
+  `mg_outline`: draw them as cel shading with an outline of that width, with no tone mapping (the
+  lit band is the colour itself, as ModelGen's renders and viewer show it).
+- **Face expressions** as shape keys on the body, lashes, brows, teeth and tongue, in the GLB and FBX:
+  `blink`, `blink_l`, `blink_r`, `smile`, `angry`, and the talking mouths `mouth_open`, `mouth_o`,
+  `mouth_ee`, `mouth_mbp`.
 - `clips.json` (the clips, their frames, 30 a second) and `renders/sheet_clips.jpg` (four frames of
   each).
 
@@ -78,13 +95,19 @@ order.
   shirt, jacket, leather jacket and coat have a collar. A jacket, leather jacket and cardigan are worn
   open in a V (narrow at the hem). A leather jacket is a biker's: lapels, a zip, a belt with a buckle,
   shoulder straps, zips on the cuffs and the chest pockets.
+  A `coat` is one piece with lapels, buttons and pockets, closed unless asked; its tails swing. A
+  `onesie` is soft with closed feet; a `dress` is fitted at the waist and flares. Under a coat, the
+  top's hem stays inside it.
 - Shoes are separate shoes, not painted feet: `sneakers` (thick pale sole, laces), `shoes` (low, a
-  small heel, laces), `flats` (open over the instep), `boots` (a shaft up the shin, a thick sole and heel, laces;
-  full-length trousers stop above the ankle over them, so the boot shows). The foot inside a shoe is
-  removed.
-- Hair is locks over the scalp with a soft hairline. An `undercut` is a quiff (longer and higher at
-  the front) over short sides that fade out above the ears and the nape; a `buzz` cut is the cropped
-  scalp itself. Brows are short hairs over a narrow core. `stubble` shows from about 0.35.
+  small heel, laces), `flats` (open over the instep), `boots` (ankle boots: a shaft about 9 cm above
+  the ankle bone, a round toe, a thick sole and heel, a pull tab, laced up the front of the shaft;
+  full-length trousers stop on the shaft, so the boot shows). The foot inside a shoe is removed.
+- Hair is locks over the scalp, all starting on one front hairline. `undercut`, `quiff` and `fade`
+  have short sides of real hair down to the ears; `side_part` is combed across from a parting;
+  `braids` swing on spring chains; `wavy` is long and waved; a `buzz` cut is the cropped scalp
+  itself. Brows are hair strokes over a soft shadow on the skin. `stubble` shows from about 0.35; a
+  beard thins out at its edge, its cheek line curving up into the sideburns.
+- Hands rest gently curled, as real hands do.
 - All of this reaches the game file as pictures (base colour, roughness, normal map), so it needs no
   shader work in your engine.
 
@@ -94,3 +117,14 @@ order.
 - Face slider values near 1 or -1 on many sliders at once look like caricatures: keep most under 0.6.
 - `clips: "all"` triples the build time; ask for the clips your game uses.
 - A long skirt or coat with deep knee lifts (a sprint, a kick) can show the leg through the cloth.
+  Over a flared skirt or a coat the arms are turned out a little in every clip, so the hands pass
+  clear of it.
+
+## How a character is checked
+
+Every character is measured before it is kept: its height, standing on the floor, the full
+skeleton, every vertex skinned to at most four bones, skin that does not tear in test poses,
+clothes covering the skin at rest, in test poses and as each clip plays (`clothes_cover_moving`,
+hands left out), hair covering the scalp, feet that stay planted in the loops, and an idle stance
+with the feet under the hips. A job can also ask for the critic's review (`review: true`): a score
+and its words only, judged against photos of real people like the character.

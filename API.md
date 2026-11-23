@@ -110,6 +110,7 @@ If this call fails, ModelGen is not running: fall back to something else. Do not
 | `mechanism` | | a mechanical part or mechanism by its numbers (see Mechanisms); `object` may then be left out |
 | `design` | | a Village vector design to match in 3D, instead of `mechanism` (see From a Village design) |
 | `character` | | a person by their character sheet (see Characters); `object` may then be left out |
+| `review` | `false` | a character job only: `true` has the critic score it (its words and a score; never another version, so the same sheet still gives the same character) |
 | `reuse` | `true` | use a model made before when one fits |
 | `max_versions` | `2` | 1 to 5 |
 | `min_score` | `70` | 0 to 100: the score `passed` needs (the page shows it divided by 10) |
@@ -185,16 +186,16 @@ then no agent runs at all (`cost_usd` 0):
 | `height_cm` | the median for the age and sex | 40 to 230 |
 | `build` | `average` | `skinny`, `slim`, `average`, `athletic`, `muscular`, `stocky`, `chubby`, `heavy` |
 | `muscle`, `weight`, `proportions` | from `build`; `0.5` | 0 to 1, 0.5 average; they override `build` |
-| `ancestry` | an even mix | `african`, `asian` or `caucasian`, or shares `{"asian": 3, "caucasian": 1}` |
-| `skin`, `eyes` | typical for the ancestry | `#rrggbb` |
+| `ancestry` | picked for the character | `african`, `asian` or `caucasian`, or shares `{"asian": 3, "caucasian": 1}`; left out, one is picked per character (fixed by the sheet) |
+| `skin`, `eyes` | typical for the ancestry | `#rrggbb`; a skin left out is picked within the ancestry's range |
 | `style` | `realistic` | `realistic`, `cartoon`, `shonen_anime` or `gritty_anime`: proportions (head, eyes, legs), face, cel shading and an outline width for the drawn ones |
 | `look` | | hair, clothes and face in words (with plain words, the tailor and hair agents dress the character from it) |
-| `outfit` | plain clothes for the age | `[{"type", "colour", "length"}]`: one inner top, one outer top (`cardigan`, `jacket`, `leather_jacket`, `coat`), one bottom or a `dress` or a `onesie`, one pair of shoes; types in `GET /v1/characters` |
-| `hair` | by age and sex | `{"style", "colour", "stubble": 0..1}` (stubble: a man's beard shadow, left out for none): `bald`, `buzz`, `short`, `crew`, `undercut`, `medium`, `bob`, `long`, `ponytail`, `bun`, `spiky`, `curly`, `afro` |
+| `outfit` | plain clothes for the age | `[{"type", "colour", "length", "closure", "details"}]`: one inner top, one outer top (`cardigan`, `jacket`, `leather_jacket`, `coat`), one bottom or a `dress` or a `onesie`, one pair of shoes; types in `GET /v1/characters`. `length`: a skirt or dress `mini`/`knee`/`midi`/`long`, an inner top `tucked`/`normal`/`long`; `closure` (outer tops): `open`, `half`, `closed`; `details` (leather jacket): `biker` or `plain` |
+| `hair` | by age and sex | `{"style", "colour", "stubble": 0..1, "beard", "moustache"}` (stubble: a man's beard shadow; `beard` `stubble`/`short`/`full`/`goatee`, `moustache` `thin`/`full`; none on a child): `bald`, `buzz`, `short`, `crew`, `undercut`, `quiff`, `fade`, `side_part`, `medium`, `bob`, `long`, `wavy`, `ponytail`, `bun`, `braids`, `spiky`, `curly`, `afro` |
 | `brows` | the hair's colour | `{"colour", "thickness": 0..1, "arch": 0..1}` |
 | `accessories` | | `[{"type": "glasses", "shape": "round" or "square", "frame": "thin" or "thick", "colour"}]` |
-| `face` | | `{"slider": -1..1}`: nose, eyes, mouth, chin, head shape...; the names in `GET /v1/characters` |
-| `clips` | `"default"` | animation clips: `"default"` (12 everyday clips: idle, walk, jog, sprint, jump start/loop/land, punch, talking, dance, sitting, crouching), `"all"` (the whole library, 42), a list of clip names (`GET /v1/characters` lists them), or `[]` for none |
+| `face` | picked for the character | `{"slider": -1..1}`: nose, eyes, mouth, chin, head shape...; the names in `GET /v1/characters`. Left out, a face is picked by age and sex with a small variation of its own; any slider given replaces it entirely |
+| `clips` | `"default"` | animation clips: `"default"` (12 everyday clips: idle, walk, jog, sprint, jump start/loop/land, punch, talking, dance, sitting, crouching), `"all"` (the whole library, 42), a list of clip names (`GET /v1/characters` lists them) or motions in words (`"waves hello"`, `"text:does a spinning kick"`: made by the text-to-motion model when `characters.text_motion` is on, else the closest library clip; ship `data\text_motion\qtmesh_t2m\ATTRIBUTION.md` with a game that uses one), or `[]` for none |
 
 Every value filled in is listed in `assumed`; a sheet that cannot be built is refused with the
 field named (`character.age must be from 0.0 to 95.0, not 130`). The job's answer has `source:
@@ -209,10 +210,18 @@ at most four bones per vertex, in the GLB and FBX files (full and game). The gam
 and glasses are separate meshes skinned to the same skeleton (body skin hidden under clothes is
 removed). Cloth, leather, skin, eyes and hair carry their look as pictures in the GLB (base colour,
 roughness and a normal map per part, 1024 px, JPEG): a realistic character's game file is about 7
-MB. A character built in the chat is also scored by the critic; a `/v1` job's character is not (no
-review cost): it has no `score`, and `passed` is whether its measured checks passed. A drawn style's materials carry `mg_toon_colors`, `mg_toon_stops`, `mg_toon_light` (cel
+MB. A character built in the chat is also scored by the critic (judged against photos of real people
+like it, with face, hand and pose close-ups and frames of its clips), and up to
+`characters.max_rounds` versions are built until one passes; a `/v1` job's character is not, unless
+the job asks for `review: true` (a score and the critic's words, one version only). Without it the
+job has no `score`, and `passed` is whether its measured checks passed: height, on the floor,
+skeleton, skinning, skin following the bones, clothes covering the skin at rest, in test poses and
+as each clip plays (hands left out), hair covering the scalp, feet planted in the loops, and an
+idle stance with the feet under the hips. A drawn style's materials carry `mg_toon_colors`, `mg_toon_stops`, `mg_toon_light` (cel
 bands) and `mg_outline` (outline width, metres) as material extras: draw them as toon shading with an
-inverted-hull outline. Its clips come from the free Quaternius Universal Animation Library (CC0,
+inverted-hull outline and no tone mapping (the lit band is the colour itself). The body, lashes, brows,
+teeth and tongue carry nine face shape keys: `blink`, `blink_l`, `blink_r`, `smile`, `angry`,
+`mouth_open`, `mouth_o`, `mouth_ee`, `mouth_mbp`. Its clips come from the free Quaternius Universal Animation Library (CC0,
 `assets_cc0\animations`), moved onto the character's own skeleton, named in lower case
 (`walk_loop`, `punch_jab`...), 30 frames a second, in place (no root motion: move the character in
 your game). The version's `clips.json` lists them with their frame counts, and

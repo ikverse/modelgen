@@ -343,9 +343,14 @@ def restyle(data, verts, prop):
             c = verts[ball].mean(axis=0)
             r = float(np.linalg.norm(verts[ball] - c, axis=1).max())
             d = np.linalg.norm(verts - c, axis=1)
-            fall = np.clip(1.0 - (d - 1.2 * r) / (1.6 * r), 0.0, 1.0)  # whole within 1.2 eye radii, none past 2.8
+            # whole within 1.7 eye radii (the lids and lashes grow with the eyeball, which otherwise
+            # stands out over the upper lid), none past 3.2
+            fall = np.clip(1.0 - (d - 1.7 * r) / (1.5 * r), 0.0, 1.0)
             fall[ball] = 1.0
             verts += (eyes - 1) * fall[:, None] * (verts - c)
+            # the grown eyeball sits a little back in its socket, under the lids, instead of standing
+            # out over the upper lid (much further back and the empty socket shows round it)
+            verts[ball, 1] += (eyes - 1) * r * 0.4
     if abs(head - 1) > 1e-4:
         w = _bone_weight(data, n, ["head"])
         c = np.array(bones["head"]["head"])
@@ -915,6 +920,8 @@ def dress(parts, sheet, data=None, root=None):
         lashes[KEEP_DETAIL] = True
         if eyes is not None and not toon:
             _fine_lashes(lashes, eyes, 0.3 if child else 0.2 + 0.3 * female, lower=female >= 0.5)
+        elif eyes is not None:  # a drawn eye: one bold line of upper lashes, none under the eye (a black band there
+            _fine_lashes(lashes, eyes, 0.6, lower=False)  # read as a dark hollow from a distance)
     if eyes is None:
         return
     eyes[KEEP_DETAIL] = True
@@ -1020,6 +1027,57 @@ def render_clip_strips(out_dir, count=4):
     return out
 
 
+def _arm_clearance(made, pieces):
+    """How far (radians) to turn the upper arms out so the hands clear the clothes: the library's
+    arms swing past its own body, so what the clothes stand out past the body where the hands pass
+    (the upper thigh, below the hips: a flared skirt, a coat) is made up by the upper arm. 0 when
+    the clothes there lie close."""
+    from . import character_parts as cp
+    body = made["parts"].get("body")
+    rig = made["rig"]
+    if body is None or "thigh_l" not in rig.data.bones or "upperarm_l" not in rig.data.bones:
+        return 0.0
+    hip = rig.data.bones["thigh_l"].head_local.z
+    # where the hands hang and swing: from just below the hip joint to the middle of the thigh,
+    # where a coat's tails and a skirt flare out widest past them
+    lo, hi = hip - 0.4, hip - 0.05
+    upper = rig.data.bones["upperarm_l"].length
+
+    arms = ("clavicle", "upperarm", "lowerarm") + HAND_PREFIXES  # the arms hang beside the hips at rest
+
+    def widest(objs):
+        best = 0.0
+        for o in objs:
+            co = np.empty(len(o.data.vertices) * 3)
+            o.data.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            names = {g.index: g.name for g in o.vertex_groups}
+            on_arm = np.array([bool(v.groups) and names.get(max(v.groups, key=lambda g: g.weight).group, "")
+                               .startswith(arms) for v in o.data.vertices], dtype=bool)
+            band = co[(co[:, 2] > lo) & (co[:, 2] < hi) & ~on_arm]
+            if len(band):
+                best = max(best, float(np.abs(band[:, 0]).max()))
+        return best
+
+    cloth = []
+    for name, o in pieces.items():
+        base = name.split(".")[0]
+        for tail in ("_tails", "_skirt"):
+            base = base[:-len(tail)] if base.endswith(tail) else base
+        if o.type == "MESH" and base in cp.GARMENTS and cp.GARMENTS[base]["kind"] != "shoes":
+            cloth.append(o)
+    # the bare body from its own data (the skin under trousers is taken off the body mesh)
+    m = cp.Map(made["data"])
+    keep = ~np.array([str(n).startswith(arms) for n in m.main], dtype=bool)
+    band = m.v[(m.v[:, 2] > lo) & (m.v[:, 2] < hi) & keep]
+    bare = float(np.abs(band[:, 0]).max()) if len(band) else 0.0
+    extra = widest(cloth) - bare if cloth and bare else 0.0
+    # trousers stand off the thigh a couple of centimetres, which the library's swing already clears
+    if extra <= 0.025 or upper <= 1e-6:
+        return 0.0
+    return math.asin(min(0.3, (extra - 0.015) / upper))
+
+
 def build_character(step):
     """The job step: the body for the sheet, its skin and eyes, its clips. Returns what was made."""
     from . import rig as studio
@@ -1043,12 +1101,19 @@ def build_character(step):
     mouth, expressions = {}, []
     if step.get("expressions", True):  # teeth, tongue and the face's shape keys (blink, smile, talk...)
         mouth = mouth_parts(made["data"], made["rig"], step["root"], step.get("cache"))
+        if look.get("shading") == "toon":  # made after the drawn look: the same cel bands (no ink shell inside the mouth)
+            from . import character_parts
+            for mat in {m for o in mouth.values() for m in o.data.materials if m is not None}:
+                if "mg_outline" not in mat.keys():
+                    character_parts._toon(mat)
+                    mat["mg_outline"] = float(look.get("outline", 0.004))
         expressions = add_expressions({**made["parts"], **pieces, **mouth}, step["body"], made["data"], step["root"],
                                       step.get("cache"))
     clips = []
     if step.get("library") and step.get("library_clips"):
         from . import retarget
-        moved, _ = retarget.library_clips(step["library"], made["rig"], step["library_clips"])
+        moved, _ = retarget.library_clips(step["library"], made["rig"], step["library_clips"],
+                                          arm_out=_arm_clearance(made, pieces))
         clips += moved
         if moved:  # the first clip is the one on the skeleton when the file opens
             made["rig"].animation_data.action = bpy.data.actions[moved[0]["name"]]
@@ -1337,7 +1402,8 @@ def rig_report(test_poses=None):
     return out
 
 
-HAIR_PIECES = ("hair", "hair_strands", "hair_spikes", "ponytail", "bun")
+HAIR_PIECES = ("hair", "hair_strands", "hair_spikes", "ponytail", "bun", "hair_locks", "hair_sides", "hair_sides_locks",
+               "hair_braids", "hair_under")  # every piece the hair tools make (character_parts.hair)
 SCALP_KEY = "mg_scalp"  # how much each body vertex takes the hair's colour (character_parts.tint_scalp)
 
 
@@ -1479,10 +1545,27 @@ NOT_CLOTH = ("body", "eyes", "eyelashes", "brows", "hair", "hair_strands", "hair
              "sneakers", "shoes", "flats", "boots", "teeth", "tongue")  # teeth, tongue: inside the mouth by design
 
 
-def poke_through(objs, near=0.03):
+HAND_PREFIXES = ("hand_", "thumb_", "index_", "middle_", "ring_", "pinky_")
+
+
+def _hand_vertices(body):
+    """The body's vertices that follow a hand or finger bone most."""
+    names = {g.index: g.name for g in body.vertex_groups}
+    out = set()
+    for v in body.data.vertices:
+        if v.groups:
+            top = max(v.groups, key=lambda g: g.weight)
+            if names.get(top.group, "").startswith(HAND_PREFIXES):
+                out.add(v.index)
+    return out
+
+
+def poke_through(objs, near=0.03, skip_hands=False):
     """How much skin shows through the clothes as the body is posed now: of the body vertices with
     a garment within `near` metres outside them, the share whose garment surface is found inside
-    the skin instead (cast inwards along the vertex normal, up to 2 cm). 0 is perfect."""
+    the skin instead (cast inwards along the vertex normal, up to 2 cm). 0 is perfect. With
+    `skip_hands`, a hand pressing into a swinging skirt is left out (in motion it is the arm's
+    clearance, not the clothes)."""
     from mathutils.bvhtree import BVHTree
     dg = bpy.context.evaluated_depsgraph_get()
     cloth = [o for o in objs if not o.name.split(".")[0].startswith(NOT_CLOTH)]
@@ -1490,10 +1573,13 @@ def poke_through(objs, near=0.03):
     if not cloth or body is None:
         return {"checked": 0, "through": 0, "share": 0.0}
     trees = [BVHTree.FromObject(o, dg) for o in cloth]
+    hands = _hand_vertices(body) if skip_hands else set()
     ev = body.evaluated_get(dg)
     me = ev.to_mesh()
     checked = through = 0
     for v in me.vertices:
+        if v.index in hands:
+            continue
         p, n = v.co, v.normal
         outside = any(t.ray_cast(p + n * 0.0005, n, near)[0] is not None for t in trees)
         inside = any(t.ray_cast(p - n * 0.0005, -n, 0.012)[0] is not None for t in trees)
