@@ -286,7 +286,11 @@ def character_checks(made, rig, sheet, floor_tolerance=None):
     warnings = []
     style = str(((sheet or {}).get("hair") or {}).get("style") or "")
     scalp = rig.get("scalp") or {}
-    if style not in CROPPED_STYLES and scalp.get("share") is not None:
+    # a hat or a helmet covers the top of the head itself (the hair under it is trimmed away)
+    hatted = any(g.get("type") in HEAD_WEAR for g in (sheet or {}).get("outfit") or [])
+    if hatted:
+        gates["hair_covers"] = {"pass": True, "detail": "a hat or a helmet covers the top of the head"}
+    elif style not in CROPPED_STYLES and scalp.get("share") is not None:
         share = float(scalp["share"])
         gates["hair_covers"] = {"pass": share >= MIN_SCALP, "detail": (
             f"the hair covers {share * 100:.0f}% of the top of the scalp" if share >= MIN_SCALP else
@@ -322,6 +326,7 @@ def character_checks(made, rig, sheet, floor_tolerance=None):
 MAX_POKE = 0.05  # share of the skin next to clothes that may show through them in a pose
 MAX_POKE_MOVING = 0.08  # the same as a clip plays with the cloth swinging (hands left out)
 CROPPED_STYLES = ("bald", "buzz")  # no hair to cover the scalp: the scalp itself (tinted) is the hair
+HEAD_WEAR = ("cap", "beanie", "brimmed_hat", "pointed_hat", "helmet")  # tools.character GARMENT_KIND "head"
 MIN_SCALP = 0.80        # share of the top of the scalp the hair must cover (full short hair measures 84-90%)
 MAX_SEAM_M = 0.02       # how far a foot may jump where a loop starts again, beyond an ordinary step
 MAX_SLIDE_M = 0.03      # how far a planted foot may slide in one stretch on the ground

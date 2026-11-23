@@ -29,6 +29,32 @@ cannot be made. Fix it and submit again. Then stop.
     the hip), `long` (a little lower). Under a short jacket a normal tee shows as a band below its
     hem; tucked shows none.
 - Boots are ankle boots: trousers stop on their shafts, so the boot shows.
+- Besides those: one each of `cuirass`, `pauldrons`, `greaves`, gloves or gauntlets (`gloves`,
+  `gauntlets`), a `cape`, a hat or a helmet (`cap`, `beanie`, `brimmed_hat`, `pointed_hat`,
+  `helmet`), a bag (`backpack`, `satchel`).
+  - Armour (`cuirass`, `pauldrons`, `gauntlets`, `greaves`, `helmet`) takes `material`: `plate`
+    (steel, rigid plates) or `leather` (hardened leather). Plate is about #9a9ea3, darkened steel
+    #5c6066, brown leather #5a3a24. A cuirass goes over an inner top (a padded `tunic`, a shirt), never
+    with a jacket or coat; a cape goes over it. A knight in plate: tunic, trousers, boots, cuirass,
+    pauldrons, gauntlets, greaves, a helmet and a cape.
+  - `helmet` takes `details`: `open` (the face shows, a bar down the nose) or `closed` (the whole
+    face covered, an eye slit).
+  - `gloves` take `material` `leather` or `cloth`.
+  - A `robe` is worn instead of a dress (ankle-length, wide long sleeves; `length` `midi` or
+    `long`), shoes under it. A `cape` hangs from the shoulders (`length` `knee`, `midi`, `long`).
+  - A `uniform_jacket` is an outer top (stand collar, buttons, shoulder boards, belt) over a shirt,
+    with matching trousers.
+- **pieces**: anything else the look needs that no garment makes, built from scratch by the build
+  team and fixed to one bone: a weapon or a tool in the hand (`bone` `hand_r`: a sword, a staff, a
+  pistol, a torch), a helmet or a crown of an unusual shape (`head`), a shield on the forearm
+  (`lowerarm_l`). Give each a short `name`, an `about` the builders can work from (its shape, real
+  size and material: "a one-handed arming sword: 90 cm overall, a straight double-edged steel blade
+  with a fuller, a cross guard, a leather-wrapped grip and a round pommel"), and `size_m` [width,
+  depth, height] when you know it. Prefer a garment when one fits; never put a piece where a garment
+  already is. Fit the clips: a sword with the `Sword_` clips, a pistol with the `Pistol_` clips.
+  Never copy a named weapon or a known character's prop.
+- A robot's plates are pieces too (one per bone, `mirror: true` on a `_r` bone copies it to the
+  left); leave them out and a full set is made.
 - Colours: real, believable cloth colours as #rrggbb; two or three colours that go together, one
   of them muted. Dark denim is about #2f3e5c, khaki #c2b08a, white tee #f2f2f2, black leather #1c1c1e.
 - Glasses only when the look or the request suggests them.

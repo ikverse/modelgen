@@ -941,13 +941,18 @@ async def _dress(project, text, sheet):
     """The tailor and the hair artist, side by side, turn the sheet's look in words into what the
     tools make: the outfit and accessories, the hair, brows and face sliders. Returns the sheet
     with them, cleaned; a part neither agent submitted keeps the sheet's defaults."""
-    shown = {k: sheet[k] for k in ("name", "age", "sex", "build", "style", "look", "ancestry")}
+    shown = {k: sheet[k] for k in ("name", "age", "sex", "species", "build", "style", "look", "ancestry") if k in sheet}
     base = f"## Request\n{text}\n\n## The character sheet\n{_json(shown)}\n\n"
     tailor, hairs = {}, {}
     tailor_prompt = (base + "## What the clothing tools make\n" + _json({
         "garments": {t: character.GARMENT_KIND[t] for t in character.GARMENT_TYPES},
         "outer_tops": list(character.OUTER), "skirt_and_dress_lengths": list(character.SKIRT_LENGTHS),
-        "accessories": {"glasses": {"shape": ["round", "square"], "frame": ["thin", "thick"]}}})
+        "cape_lengths": list(character.CAPE_LENGTHS), "robe_lengths": list(character.ROBE_LENGTHS),
+        "materials": {k: list(v) for k, v in character.MATERIALS.items()},
+        "helmet_details": list(character.HELMET_DETAILS),
+        "accessories": {"glasses": {"shape": ["round", "square"], "frame": ["thin", "thick"]}},
+        "pieces": {"bones": list(character.PIECE_BONES), "max": character.MAX_PIECES,
+                   "triangles_each": list(character.PIECE_TRIANGLES)}})
         + "\n\nCall `submit_outfit` once.")
     hair_prompt = (base + "## What the hair and face tools make\n" + _json({
         "hair_styles": list(character.HAIR_STYLES), "face_sliders": list(character.FACE_SLIDERS)})
@@ -960,7 +965,8 @@ async def _dress(project, text, sheet):
                          doing="choosing the hair and face", step=True, caps=_look_caps("character_hair")))
     raw = dict(sheet)
     if tailor.get("outfit"):
-        raw.update(outfit=tailor["outfit"], accessories=tailor.get("accessories") or [])
+        raw.update(outfit=tailor["outfit"], accessories=tailor.get("accessories") or [],
+                   pieces=tailor.get("pieces") or [])
     if hairs.get("hair"):
         raw.update(hair=hairs["hair"], brows=hairs.get("brows"), face=hairs.get("face") or {})
     for who, got in (("tailor", tailor), ("hair artist", hairs)):
@@ -1080,6 +1086,75 @@ def character_changes(project):
     return ("The critic reviewed the character and asks for these changes:\n" + "\n".join(lines)) if lines else ""
 
 
+HELD_RULES = ("Build it held: the centre of its grip at the origin, the grip along Z, the end that stands up out "
+              "of the fist (a blade, a staff's head, a gun's slide) towards +Z and the side that faces forward in "
+              "the hand (a blade's edge, a muzzle) towards -Y. The fist closes round the grip: about 9 cm of grip "
+              "is in the hand, 3 to 3.5 cm thick. ModelGen puts it in the hand and fixes it to the hand bone.")
+WORN_RULES = ("Build it worn on its bone, in the character's rest pose: the bone's joint at the origin, Z up, the "
+              "character's front towards -Y, its left towards +X. It must sit just outside the body around the "
+              "bone (the measured extent below) without cutting into it, and stay inside its own segment so it "
+              "does not collide with the next one when the joint bends. ModelGen fixes it rigidly to the bone.")
+
+
+def _piece_entry(piece, frames):
+    """A plan entry for a piece the build team makes for a character: what it is, its frame, the
+    body measured around its bone, its size and triangle share."""
+    bone = frames.get(piece["bone"]) or {}
+    lines = [piece["about"], HELD_RULES if piece["held"] else WORN_RULES]
+    if bone:
+        lines.append(f"The bone {piece['bone']} runs from its joint (the origin) to "
+                     f"{[round(v, 3) for v in bone.get('to', [])]} m; the body around it spans "
+                     f"x {bone.get('x')}, y {bone.get('y')}, z {bone.get('z')} m from the joint.")
+    if piece["held"] and frames.get("height_m"):
+        lines.append(f"The character is {frames['height_m']:.2f} m tall: size the piece for that hand.")
+    if piece.get("mirror"):
+        lines.append("Build the right-hand one (its bone is on the character's right, -X); ModelGen mirrors it "
+                     "onto the left.")
+    entry = {"name": piece["name"], "description": " ".join(lines), "attaches_to": piece["bone"],
+             "triangles": int(piece["triangles"]), "material": piece.get("colour") or "as the description says"}
+    size = piece.get("size_m")
+    if not size and not piece["held"] and bone.get("x") and bone.get("y") and bone.get("z"):
+        size = [round(float(bone[k][1]) - float(bone[k][0]) + 0.03, 3) for k in ("x", "y", "z")]
+    if size:
+        entry["dimensions"] = {"width": size[0], "depth": size[1], "height": size[2]}
+    return entry
+
+
+async def _build_pieces(project, n, folder, sheet):
+    """The pieces no garment makes (a sword, a custom helmet, a robot's plates), each built from
+    scratch by a builder agent exactly as a model's parts are (write_part, previews, checks), sized
+    from the body measured around its bone. Returns (the pieces built, each with its code file, and
+    the names of those that were not)."""
+    pieces = sheet.get("pieces") or []
+    if not pieces:
+        return [], []
+    _phase(project, f"The build team is making {len(pieces)} piece{'s' if len(pieces) != 1 else ''}: "
+           + ", ".join(p["name"].replace("_", " ") for p in pieces), step="build", version=n)
+    measured = await blender.run_job_async([{**character.build_step(sheet), "frames_only": True,
+                                             "label": "measure the body round each bone"}])
+    frames = ((measured.outputs or {}).get("character") or {}).get("frames") or {} if measured.ok else {}
+    plan = {"kind": "character_pieces", "parts": [_piece_entry(p, frames) for p in pieces]}
+    spec = {"object": f"the pieces for {character.who(sheet)}", "category": "prop", "family": "general",
+            "use": "game", "summary": "; ".join(f"{p['name']}: {p['about']}" for p in pieces),
+            "request": (db.get_project(project) or {}).get("request")}
+    files = ProjectFiles(folder)
+    files.write("pieces_plan.json", _json(plan))
+    rnd = Round(project=project, number=n, dir=folder, files=files, spec=spec, plan=plan)
+    _handoff(project, "character_designer", "builder", f"{len(pieces)} pieces to build")
+    await _build_parts(rnd, [p["name"] for p in pieces], {}, Library(), None)
+    built, missing = [], []
+    for p in pieces:
+        path = files.path(f"parts/{p['name']}.py")
+        if rnd.part_ok.get(p["name"]) and path.is_file():
+            built.append({**p, "file": str(path)})
+        else:
+            missing.append(p["name"])
+    if missing:
+        db.add_event("warning", project=project, agent="builder",
+                     data={"text": "left out of the character (not built): " + ", ".join(missing)})
+    return built, missing
+
+
 async def _run_character(project, sheet, assumed, notes="", rounds=None):
     """Build a character straight from its sheet: one Blender run builds the body and its skeleton,
     skins, colours and animates it, checks the skinning in test poses and exports it; then the game
@@ -1113,8 +1188,10 @@ async def _run_character(project, sheet, assumed, notes="", rounds=None):
         db.update_project(project, status="failed")
         return {"ok": False, "error": error[:500]}
 
+    built_pieces, missing = await _build_pieces(project, n, folder, sheet)
     blend = folder / "model.blend"
-    steps = [character.build_step(sheet), character.report_step(),
+    steps = [character.build_step(sheet, pieces=built_pieces) if built_pieces else character.build_step(sheet),
+             character.report_step(),
              {"kind": "save", "path": str(blend), "label": "save the .blend"}, blender.measure_step(),
              {"kind": "export", "dir": str(files.path("exports")), "basename": project, "label": "export"}]
     with runner.acting("assembler", project, f"building {character.who(sheet)} for v{n}", "full_build") as act:
@@ -1154,6 +1231,8 @@ async def _run_character(project, sheet, assumed, notes="", rounds=None):
                f"skeleton, {found.get('triangles')} triangles in the game file, clips: "
                f"{', '.join(c['name'] for c in made.get('clips') or []) or 'none'}"
                + (". Every check passed." if not failing else f". Checks that failed: {', '.join(failing)}.")
+               + (f" Built pieces: {', '.join(p['name'] for p in built_pieces)}." if built_pieces else "")
+               + (f" Not built (left out): {', '.join(missing)}." if missing else "")
                + (f" {notes}" if notes else ""))
     db.update_version(project, n, status="done", passed=int(found["passed"]), checks=found)
     db.update_project(project, status="done" if found["passed"] else "needs_changes", base_version=n)

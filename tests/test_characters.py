@@ -122,7 +122,7 @@ def test_layers_are_ordered_inner_to_outer():
     ([{"type": "tshirt"}, {"type": "sweater"}], "two top garments"),
     ([{"type": "dress"}, {"type": "jeans"}], "a dress takes no other"),
     ([{"type": "onesie"}, {"type": "jeans"}, {"type": "flats"}], "onesie is worn alone"),
-    ([{"type": "cape"}], "outfit[0].type"),
+    ([{"type": "kilt"}], "outfit[0].type"),
     ([{"type": "skirt", "length": "ankle"}], "length must be one of"),
     ([{"type": "jeans", "colour": "blue"}], "outfit[0].colour")])
 def test_an_outfit_that_cannot_be_worn_is_refused_by_name(outfit, words):
@@ -560,9 +560,11 @@ ROUTES = [
     # robots, statues and toys
     ("a robot knight", False), ("a ninja robot", False), ("a knight statue", False), ("a pharaoh statue", False),
     ("a wizard figurine", False), ("a knight action figure", False), ("a cowboy doll", False),
-    # creatures (humanoid ones become a species in Wave 2)
-    ("an elf archer", False), ("an orc warrior", False), ("a zombie", False), ("an alien soldier", False),
-    ("a skeleton warrior", False), ("a vampire", False), ("a dragon", False),
+    # species on the same body (tools.character.SPECIES); other creatures are not people
+    ("an elf archer", True), ("an orc warrior", True), ("a zombie", True), ("an alien soldier", True),
+    ("a humanoid robot", True), ("an android", True), ("a robot dog", False), ("an alien spaceship", False),
+    ("an alien creature with tentacles", False), ("elf ears", None),
+    ("a skeleton warrior", False), ("a vampire", False), ("a dragon", False), ("a goblin", False),
     # scenes with people
     ("a market with merchants", False), ("a street with people walking", False),
     ("a park with a knight statue", False),
@@ -1374,3 +1376,118 @@ def test_only_the_driving_speed_of_a_mechanism_is_set_without_the_engineer():
     assert change_router.direct_mechanism("run it at 120 rpm", sheet)["parts"] == sheet["parts"]
     for other in ("make it 20 rpm faster", "make the pinion 14 teeth", "use a bigger gear", "120 rpm and 14 teeth"):
         assert change_router.direct_mechanism(other, sheet) is None, other
+
+
+# --- Wave 2: species, the bigger wardrobe, pieces built to a bone --------------------------------------
+
+def test_each_species_reshapes_the_same_body_with_real_sliders_and_its_own_skin():
+    names = set(ch.face_sliders())
+    for name, kind in ch.SPECIES.items():
+        assert set(kind.get("face") or {}) <= names, name
+    human = ch.clean({**GUY})[0]
+    assert human["species"] == "human" and ch.who(human) == "a 26-year-old man"
+    elf = ch.clean({"age": 30, "sex": "female", "species": "elf"})[0]
+    assert ch.body(elf)["local"]["ear-shape-pointed-triangle"] == 1.0  # pointed ears on the same body
+    assert elf["height_cm"] == pytest.approx(ch.typical_height_cm(30, 1.0) + 5.0, abs=0.2)
+    assert elf["build"] == "slim" and ch.who(elf) == "a 30-year-old elf woman"
+    orc = ch.clean({"age": 40, "sex": "male", "species": "orc"})[0]
+    assert orc["skin"] in ch.SPECIES["orc"]["skin"] and orc["build"] == "muscular"
+    look = ch.look(orc)
+    assert look["tusks"] and look["skin_look"]["pores"] > 0.5 and not look["hide_body"]
+    assert ch.look(ch.clean({"species": "zombie"})[0])["skin_look"]["mottle"] == 1.0
+    # what the sheet says wins over the species' defaults
+    green = ch.clean({"species": "orc", "skin": "#335533", "build": "chubby", "height_cm": 160})[0]
+    assert (green["skin"], green["build"], green["height_cm"]) == ("#335533", "chubby", 160)
+    with pytest.raises(ch.CharacterError, match="species must be one of"):
+        ch.clean({"species": "goblin"})
+
+
+def test_a_robot_has_no_hair_and_a_plate_for_every_main_bone():
+    robot = ch.clean({"age": 30, "sex": "male", "species": "robot",
+                      "hair": {"style": "long", "colour": "#222222", "beard": "full"}})[0]
+    assert robot["hair"]["style"] == "bald" and "beard" not in robot["hair"]
+    assert {p["bone"] for p in robot["pieces"]} >= {"head", "spine_03", "pelvis", "thigh_r", "hand_r"}
+    assert all(not p["held"] for p in robot["pieces"]) and ch.look(robot)["hide_body"]
+    assert ch.who(robot) == "a 30-year-old male robot"
+
+
+def test_a_knight_wears_plate_over_a_tunic_and_the_layers_are_in_order():
+    sheet = ch.clean({**GUY, "outfit": [
+        {"type": "helmet", "details": "closed"}, {"type": "cape", "colour": "#7a1c1c", "length": "long"},
+        {"type": "cuirass"}, {"type": "greaves"}, {"type": "gauntlets"}, {"type": "pauldrons"},
+        {"type": "boots", "colour": "#2a1e16"}, {"type": "pants", "colour": "#333333"},
+        {"type": "tunic", "colour": "#6b5a43"}]})[0]
+    order = [g["type"] for g in sheet["outfit"]]
+    assert order[:3] == ["tunic", "pants", "boots"] and order[-1] == "helmet"
+    assert order.index("cuirass") < order.index("pauldrons") < order.index("cape")
+    plate = {g["type"]: g for g in sheet["outfit"]}
+    assert plate["cuirass"]["material"] == "plate" and plate["cuirass"]["colour"] == "#9a9ea3"
+    assert plate["helmet"]["details"] == "closed" and plate["cape"]["length"] == "long"
+
+
+@pytest.mark.parametrize("outfit, words", [
+    ([{"type": "cuirass"}, {"type": "coat"}], "not with a coat"),
+    ([{"type": "robe"}, {"type": "jeans"}], "a robe takes no other"),
+    ([{"type": "helmet"}, {"type": "cap"}], "two head garments"),
+    ([{"type": "gloves"}, {"type": "gauntlets"}], "two hands garments"),
+    ([{"type": "cuirass", "material": "cloth"}], "material of a cuirass"),
+    ([{"type": "jeans", "material": "plate"}], "take a material"),
+    ([{"type": "helmet", "details": "visor"}], "details of a helmet"),
+    ([{"type": "cape", "length": "mini"}], "length of a cape")])
+def test_armour_and_new_garments_that_cannot_be_worn_are_refused_by_name(outfit, words):
+    with pytest.raises(ch.CharacterError, match=words):
+        ch.clean({**GUY, "outfit": outfit})
+
+
+def test_pieces_are_checked_and_kept_to_their_triangle_share():
+    sword = {"name": "Long Sword", "about": "a one-handed arming sword, 92 cm, steel", "bone": "hand_r"}
+    got = ch.clean({**GUY, "pieces": [sword]})[0]["pieces"][0]
+    assert got["name"] == "long_sword" and got["held"] and got["triangles"] == 1500
+    worn = ch.clean({**GUY, "pieces": [{"name": "crest", "about": "a tall plume crest on top", "bone": "head"}]})[0]
+    assert not worn["pieces"][0]["held"] and worn["pieces"][0]["triangles"] == 900
+    for bad, words in ((dict(sword, bone="tail"), "bone must be one of"), (dict(sword, about="a"), "about must say"),
+                       (dict(sword, bone="head", held=True), "only a hand bone"),
+                       (dict(sword, mirror=True, bone="hand_l"), "mirror copies"),
+                       (dict(sword, name="boots"), "already taken"),
+                       (dict(sword, size_m=[0.2, 0.03]), "size_m must be")):
+        with pytest.raises(ch.CharacterError, match=words):
+            ch.clean({**GUY, "pieces": [bad]})
+    with pytest.raises(ch.CharacterError, match="at most 16000"):
+        ch.clean({**GUY, "pieces": [dict(sword, name=f"s{i}", triangles=3000) for i in range(6)]})
+
+
+def test_a_piece_plan_entry_carries_its_frame_its_size_and_its_share():
+    frames = {"hand_r": {"to": [-0.08, 0.0, -0.02]}, "height_m": 1.77,
+              "spine_03": {"to": [0, 0, 0.12], "x": [-0.16, 0.16], "y": [-0.1, 0.12], "z": [-0.05, 0.2]}}
+    held = pipeline._piece_entry({"name": "sword", "about": "a sword", "bone": "hand_r", "held": True,
+                                  "mirror": False, "triangles": 1200, "size_m": [0.2, 0.035, 0.92]}, frames)
+    assert "grip at the origin" in held["description"] and held["triangles"] == 1200
+    assert held["dimensions"] == {"width": 0.2, "depth": 0.035, "height": 0.92} and "1.77 m" in held["description"]
+    plate = pipeline._piece_entry({"name": "robot_chest", "about": "an armoured torso shell", "bone": "spine_03",
+                                   "held": False, "mirror": False, "triangles": 900}, frames)
+    assert "joint at the origin" in plate["description"] and plate["dimensions"]["width"] == pytest.approx(0.35)
+
+
+def test_the_host_and_the_blender_tools_agree_on_the_wardrobe_kinds():
+    import ast
+    source = (config.PACKAGE / "bpy_lib" / "character_parts.py").read_text(encoding="utf-8")
+    node = next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
+                and any(getattr(t, "id", None) == "GARMENTS" for t in n.targets))
+    table = ast.literal_eval(node.value)
+    gear = {"cuirass", "pauldrons", "greaves", "hands", "back", "bag", "head"}
+    for t in ch.GARMENT_TYPES:
+        if ch.GARMENT_KIND[t] in gear:
+            assert table[t]["kind"] == ch.GARMENT_KIND[t], t
+    assert set(checks.HEAD_WEAR) == {t for t in ch.GARMENT_TYPES if ch.GARMENT_KIND[t] == "head"}
+
+
+def test_a_hat_or_a_helmet_covers_the_head_in_place_of_the_hair():
+    sheet = ch.clean({**GUY, "hair": {"style": "long", "colour": "#222222"},
+                      "outfit": [{"type": "tshirt"}, {"type": "brimmed_hat", "colour": "#3a2a1e"}]})[0]
+    rig = {"rig": True, "bones": 53, "skinned": True, "max_influences": 4, "stretch": {"rest": 1.0},
+           "scalp": {"share": 0.1}}
+    found = checks.character_checks({"height": sheet["height_cm"] / 100, "ground": 0.0}, rig, sheet)
+    assert found["gates"]["hair_covers"]["pass"]
+    bare = dict(sheet, outfit=[g for g in sheet["outfit"] if g["type"] != "brimmed_hat"])
+    assert not checks.character_checks({"height": sheet["height_cm"] / 100, "ground": 0.0}, rig, bare)["gates"][
+        "hair_covers"]["pass"]

@@ -26,6 +26,15 @@ The fields, their units and ranges are in the request. Give real, believable val
   tone, "pale", "dark-skinned", "freckled"); otherwise leave them out and the tools pick a believable
   ancestry and a skin tone from its real range for this character, different from one character to
   the next. Never infer ancestry from a profession or a style.
+- **species**: `human` unless the request names another: `elf`, `orc`, `zombie`, `alien`, or
+  `robot` for a humanoid robot or an android. Each is the same body and skeleton reshaped (an
+  elf's pointed ears and fine face, an orc's jaw, tusks and grey-green skin, a zombie's gaunt face
+  and blotched grey skin, an alien's tall cranium and big dark eyes; a robot is rigid plates the
+  build team makes for every bone, with no skin or hair). The species picks a skin colour from its
+  own range, a build and a height when you leave those out: leave them out unless the request says
+  otherwise ("a fat orc", "a pale green alien"). A goblin, a troll, a vampire or a skeleton is not
+  a species yet; never turn one into the nearest species. A human's skin is never chosen from a
+  species word, and a species never sets ancestry.
 - **eyes**: a colour only when asked.
 - **style**: one of the styles the request lists (realistic unless the request asks for a drawn
   look).

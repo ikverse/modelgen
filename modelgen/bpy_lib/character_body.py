@@ -724,7 +724,20 @@ def _skin_material(sheet, marks, root):
     socket = blob(marks["eye_x"], eye[1] - 0.012, eye[2] + 0.01 * D, 0.2 * D, True)
     # a soft shadow in the socket only: darkened eyelids read as eyeliner
     colour = mix(nt, M(nt, "MULTIPLY", socket, 0.2), colour, (base[0] * 0.72, base[1] * 0.62, base[2] * 0.6))
-    rough = 0.5
+    # a species' skin (tools.character.SPECIES skin_look): blotches and dark veins (a zombie's), how deep
+    # the pores are, how glossy it is
+    skin_look = sheet.get("skin_look") or {}
+    mottle = float(skin_look.get("mottle", 0.0) or 0.0)
+    if mottle > 0:
+        blot = rng(nt, noise(6.0, 3.0), 0.0, 1.0, 0.42, 0.68)
+        bruise = (base[0] * 0.62, base[1] * 0.52, base[2] * 0.58)
+        colour = mix(nt, M(nt, "MULTIPLY", blot, 0.55 * mottle), colour, bruise)
+        vein = rng(nt, M(nt, "ABSOLUTE", M(nt, "SUBTRACT", noise(38.0, 4.0), 0.5), 0.0), 1.0, 0.0, 0.0, 0.025)
+        colour = mix(nt, M(nt, "MULTIPLY", vein, 0.45 * mottle), colour, (base[0] * 0.42, base[1] * 0.45, base[2] * 0.5))
+    rough = 0.5 - 0.25 * float(skin_look.get("gloss", 0.0) or 0.0)
+    if rough != 0.5:
+        bsdf.inputs["Roughness"].default_value = rough
+        mat["mg_roughness"] = rough
     rough_socket = None
     lips = mask("lips")
     female = float(sheet.get("female", 0.5) or 0.0)
@@ -772,7 +785,7 @@ def _skin_material(sheet, marks, root):
     # the surface: pores on the face, lines across the forehead and round the eyes with age
     pores = M(nt, "MULTIPLY", noise(1700.0, 2.0), on_face)
     old = max(0.0, min(1.0, (float(sheet.get("age") or 30.0) - 38.0) / 40.0))
-    bump = M(nt, "MULTIPLY", pores, 0.25)
+    bump = M(nt, "MULTIPLY", pores, 0.5 * float(skin_look.get("pores", 0.5)))
     if old > 0:
         wave = M(nt, "SINE", M(nt, "ADD", M(nt, "MULTIPLY", z, 2 * math.pi / (0.085 * D)), M(nt, "MULTIPLY", noise(30.0), 5.0)), 0.0)
         brow = M(nt, "MULTIPLY", rng(nt, z, 0.0, 1.0, eye[2] + 0.2 * D, eye[2] + 0.32 * D),
@@ -1064,7 +1077,9 @@ def _arm_clearance(made, pieces):
         base = name.split(".")[0]
         for tail in ("_tails", "_skirt"):
             base = base[:-len(tail)] if base.endswith(tail) else base
-        if o.type == "MESH" and base in cp.GARMENTS and cp.GARMENTS[base]["kind"] != "shoes":
+        # what hangs beside the thighs; not shoes, greaves, gloves, a bag, or a cape (behind the arms)
+        if o.type == "MESH" and base in cp.GARMENTS and cp.GARMENTS[base]["kind"] not in ("shoes", "greaves", "hands",
+                                                                                         "bag", "back"):
             cloth.append(o)
     # the bare body from its own data (the skin under trousers is taken off the body mesh)
     m = cp.Map(made["data"])
@@ -1078,6 +1093,73 @@ def _arm_clearance(made, pieces):
     return math.asin(min(0.3, (extra - 0.015) / upper))
 
 
+# bones a built piece may go on (tools.character.PIECE_BONES); a hand's piece measures the fingers too
+FRAME_BONES = ("pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head", "clavicle_l", "clavicle_r",
+               "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r", "thigh_l", "thigh_r",
+               "calf_l", "calf_r", "foot_l", "foot_r")
+
+
+def bone_frames(data):
+    """For each bone a piece may be fixed to: where it runs from its joint ("to"), and the extent of
+    the body whose skin follows it most ("x", "y", "z": [low, high] from the joint), in metres."""
+    v = np.asarray(data["vertices"])
+    names = [b["name"] for b in data["bones"]]
+    main = np.full(len(v), -1)
+    for i, pairs in enumerate(data["weights"]):
+        if pairs:
+            main[i] = max(pairs, key=lambda p: p[1])[0]
+    bones = {b["name"]: b for b in data["bones"]}
+    body = sorted({i for f in data["parts"]["body"]["faces"] for i in f})
+    on_body = np.zeros(len(v), dtype=bool)
+    on_body[body] = True
+    out = {}
+    for name in FRAME_BONES:
+        if name not in bones:
+            continue
+        head, tail = np.array(bones[name]["head"]), np.array(bones[name]["tail"])
+        side = name[-2:] if name.endswith(("_l", "_r")) else ""
+        mine = [i for i, n in enumerate(names) if n == name or (name.startswith("hand_") and n.endswith(side)
+                                                                and n.split("_")[0] in ("thumb", "index", "middle",
+                                                                                         "ring", "pinky"))]
+        pts = v[np.isin(main, mine) & on_body] - head
+        entry = {"to": [round(float(x), 4) for x in tail - head]}
+        if len(pts):
+            for k, axis in enumerate("xyz"):
+                entry[axis] = [round(float(pts[:, k].min()), 4), round(float(pts[:, k].max()), 4)]
+        out[name] = entry
+    return out
+
+
+def _built_piece(spec, made):
+    """A piece a builder wrote (spec["file"]: its module with build()), made, joined into one mesh
+    and fixed to its bone (character_parts.attach_piece)."""
+    import importlib.util
+    from . import character_parts
+    loader = importlib.util.spec_from_file_location("mg_piece_" + spec["name"], spec["file"])
+    module = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(module)
+    obj = helpers.finalize_part(module.build(), spec["name"], 0.0015)
+    obj[PIECE_KEY] = spec["name"]
+    out = character_parts.attach_piece(obj, made["rig"], character_parts.Map(made["data"]), spec)
+    for o in out:
+        o[PIECE_KEY] = spec["name"]
+    return out
+
+
+PIECE_KEY = "mg_piece"  # on a built piece: not cloth (a sword's grip sits inside the fist by design)
+
+
+def _feet_on_floor(objs):
+    """A robot's foot plates, built about the ankle, set down so their soles touch the floor."""
+    for obj in objs:
+        co = np.empty(len(obj.data.vertices) * 3)
+        obj.data.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        co[:, 2] -= co[:, 2].min()
+        obj.data.vertices.foreach_set("co", co.ravel())
+        obj.data.update()
+
+
 def build_character(step):
     """The job step: the body for the sheet, its skin and eyes, its clips. Returns what was made."""
     from . import rig as studio
@@ -1085,9 +1167,12 @@ def build_character(step):
     look = step.get("look") or {}
     toon = look.get("shading") == "toon"
     made = build(step["body"], step["root"], step.get("cache"), eye_cuts=2 if toon else 1)
+    if step.get("frames_only"):  # the body measured round each bone, for the builders of pieces
+        return {"height": round(made["height"], 4), "frames": {**bone_frames(made["data"]),
+                                                               "height_m": round(made["height"], 4)}}
     hair_look = look.get("hair") or {}
     dress(made["parts"], {**(step.get("sheet") or {}),
-                          **{k: look[k] for k in ("skin", "eyes", "iris_deg", "glint", "shading") if look.get(k)},
+                          **{k: look[k] for k in ("skin", "eyes", "iris_deg", "glint", "shading", "skin_look") if look.get(k)},
                           "stubble": hair_look.get("stubble"), "hair_colour": hair_look.get("colour")},
           made["data"], step["root"])
     pieces = {}
@@ -1095,11 +1180,23 @@ def build_character(step):
         from . import character_parts
         dressed = character_parts.dress_up(look, made["data"], made["rig"], made["parts"])
         pieces = dressed["pieces"]
+        for spec in step.get("pieces") or []:  # built from scratch by the build team, fixed to a bone
+            for obj in _built_piece(spec, made):
+                pieces[obj.name] = obj
+        if look.get("hide_body"):  # a robot: its plates alone, no skin, eyes or mouth
+            for name in ("body", "eyes", "eyelashes"):
+                obj = made["parts"].pop(name, None)
+                if obj is not None:
+                    bpy.data.objects.remove(obj)
+            for name in [k for k in pieces if k.split(".")[0] in ("brows", "glasses", "tusks")
+                         or k.startswith(("hair", "ponytail", "bun"))]:
+                bpy.data.objects.remove(pieces.pop(name))
+            _feet_on_floor([o for o in pieces.values() if o.vertex_groups.get("foot_l") or o.vertex_groups.get("foot_r")])
         if look.get("shading") == "toon":
             character_parts.toonify([o for o in bpy.context.scene.objects if o.type == "MESH" and o.get(helpers.PART_KEY)],
                                     made["rig"], look.get("outline", 0.004))
     mouth, expressions = {}, []
-    if step.get("expressions", True):  # teeth, tongue and the face's shape keys (blink, smile, talk...)
+    if step.get("expressions", True) and "body" in made["parts"]:  # teeth, tongue and the face's shape keys
         mouth = mouth_parts(made["data"], made["rig"], step["root"], step.get("cache"))
         if look.get("shading") == "toon":  # made after the drawn look: the same cel bands (no ink shell inside the mouth)
             from . import character_parts
@@ -1124,7 +1221,7 @@ def build_character(step):
         if fn is not None:
             clips.append(fn(made["rig"]))
     springs = {}
-    if pieces and step.get("physics", True):
+    if pieces and step.get("physics", True) and "body" in made["parts"]:
         from . import physics_bake
         springs = physics_bake.run(made["rig"], list(pieces.values()), made["parts"]["body"],
                                    fps=bpy.context.scene.render.fps)
@@ -1179,7 +1276,7 @@ MOUTH_PARTS = {"teeth": (("helper-upper-teeth", "helper-lower-teeth"), "#e9e3d3"
 KEYED_PARTS = {"body": ("body",), "eyelashes": ("helper-l-eyelashes-1", "helper-l-eyelashes-2",
                                                  "helper-r-eyelashes-1", "helper-r-eyelashes-2"),
                "teeth": MOUTH_PARTS["teeth"][0], "tongue": MOUTH_PARTS["tongue"][0]}
-FOLLOW_SKIN = ("brows",)  # pieces laid on the skin: each vertex moves as the nearest skin vertex does
+FOLLOW_SKIN = ("brows", "tusks")  # pieces laid on the skin: each vertex moves as the nearest skin vertex does
 SAME_VERTEX = 0.002       # metres: a part's vertex this close to a base-mesh vertex is that vertex
 _UNITS = {}
 
@@ -1542,7 +1639,7 @@ SKIN_PARTS = ("body",)
 # shoes are built round the foot and the foot inside them is removed, and an open shoe shows the
 # instep by design: they are not cloth the skin could show through
 NOT_CLOTH = ("body", "eyes", "eyelashes", "brows", "hair", "hair_strands", "hair_spikes", "ponytail", "bun", "glasses",
-             "sneakers", "shoes", "flats", "boots", "teeth", "tongue")  # teeth, tongue: inside the mouth by design
+             "sneakers", "shoes", "flats", "boots", "teeth", "tongue", "tusks")  # teeth, tongue: inside the mouth by design
 
 
 HAND_PREFIXES = ("hand_", "thumb_", "index_", "middle_", "ring_", "pinky_")
@@ -1568,7 +1665,7 @@ def poke_through(objs, near=0.03, skip_hands=False):
     clearance, not the clothes)."""
     from mathutils.bvhtree import BVHTree
     dg = bpy.context.evaluated_depsgraph_get()
-    cloth = [o for o in objs if not o.name.split(".")[0].startswith(NOT_CLOTH)]
+    cloth = [o for o in objs if not o.name.split(".")[0].startswith(NOT_CLOTH) and not o.get(PIECE_KEY)]
     body = next((o for o in objs if o.name.split(".")[0] == "body"), None)
     if not cloth or body is None:
         return {"checked": 0, "through": 0, "share": 0.0}

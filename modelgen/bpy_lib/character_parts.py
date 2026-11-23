@@ -30,7 +30,8 @@ FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 
 # how far each layer sits off the skin (metres) and how thick the cloth is
 LAYERS = {"under": (0.003, 0.0015), "shirt": (0.005, 0.002), "knit": (0.012, 0.003), "pants": (0.006, 0.003),
-          "jacket": (0.018, 0.004), "coat": (0.024, 0.005), "shoes": (0.006, 0.004), "skirt": (0.012, 0.002)}
+          "jacket": (0.018, 0.004), "coat": (0.024, 0.005), "shoes": (0.006, 0.004), "skirt": (0.012, 0.002),
+          "plate": (0.028, 0.003)}  # plate: worn over everything (armour, capes, hats, gloves, bags)
 SMOOTHING = {"under": 1, "shirt": 1, "knit": 3, "pants": 2, "jacket": 4, "coat": 4, "skirt": 0}  # muscles ironed out
 
 # garment kinds: what they cover and how they are made. fit: how loosely the cloth hangs (0 skin
@@ -86,6 +87,25 @@ GARMENTS = {
     # and a block heel; a pull tab at the back of the shaft
     "boots": {"kind": "shoes", "layer": "shoes", "height": 0.09, "sole": 0.03, "heel": 0.025, "toe": 0.066,
               "laces": True, "shaft": 0.012, "toe_shape": "round", "toe_round": 0.1, "tab": True},
+    # a padded tunic, thigh-length: what is worn under armour
+    "tunic": {"kind": "top", "layer": "knit", "sleeves": 0.97, "hem": "thigh", "neck": "crew", "fit": 0.85,
+              "ease": 0.012, "material": "wool"},
+    # a uniform's jacket: done up to a low stand collar, buttons down the front, flap pockets, a belt
+    # round it and a board on each shoulder
+    "uniform_jacket": {"kind": "top", "layer": "jacket", "sleeves": 0.99, "hem": "hip", "neck": "collar",
+                       "open": 0.06, "open_hem": 0.02, "fit": 0.85, "ease": 0.012, "collar": 0.03, "lapel": 0.0,
+                       "buttons": True, "closed_v": 0.0, "pockets": True, "material": "wool", "belt": True,
+                       "epaulettes": True},
+    # a robe: one piece from the shoulders to the ankle, its body loose, its sleeves wide at the wrist,
+    # its skirt (the skirt shell, on spring chains) flaring from the hips
+    "robe": {"kind": "dress", "layer": "knit", "sleeves": 0.98, "neck": "crew", "length": "long", "fit": 0.9,
+             "ease": 0.045, "flare": 0.6, "material": "wool", "belt": True},
+    # worn over the clothes (made by gear(); each plate of armour follows one bone)
+    "cuirass": {"kind": "cuirass", "layer": "plate"}, "pauldrons": {"kind": "pauldrons", "layer": "plate"}, "gauntlets": {"kind": "hands", "layer": "plate"},
+    "greaves": {"kind": "greaves", "layer": "plate"}, "gloves": {"kind": "hands", "layer": "plate"}, "cape": {"kind": "back", "layer": "plate"},
+    "cap": {"kind": "head", "layer": "plate"}, "beanie": {"kind": "head", "layer": "plate"}, "brimmed_hat": {"kind": "head", "layer": "plate"},
+    "pointed_hat": {"kind": "head", "layer": "plate"}, "helmet": {"kind": "head", "layer": "plate"}, "backpack": {"kind": "bag", "layer": "plate"},
+    "satchel": {"kind": "bag", "layer": "plate"},
 }
 ROUGHNESS = {"cotton": 0.8, "denim": 0.85, "leather": 0.35, "knit": 0.95, "silk": 0.3, "wool": 0.9, "rubber": 0.6}
 
@@ -1061,9 +1081,9 @@ def _biker(obj, m, spec, metal=1):
                     nrm.append(found[1])
             if len(pts) >= 3:
                 _bar(bm, pts, nrm, 0.042, 0.004, 0, like)
-    # the cuff zips: up the back of each forearm from the cuff
+    # the cuff zips: up the back of each forearm from the cuff (a biker's only: a uniform has none)
     end = float(spec.get("sleeves", 0.99))
-    for code in (1, 2):
+    for code in ((1, 2) if spec.get("biker") else ()):
         arm = np.where((region == code) & (along > end - 0.2))[0]
         if len(arm) < 8:
             continue
@@ -1080,7 +1100,7 @@ def _biker(obj, m, spec, metal=1):
     # the chest pockets: a slanted zip on each side of the front
     chest = m.neck - 0.4 * (m.neck - m.waist)
     front_y = float(co[body, 1].min()) - 0.2 if body.any() else -0.5
-    for sign in (1.0, -1.0):
+    for sign in ((1.0, -1.0) if spec.get("biker") else ()):
         pts, nrm = [], []
         for t in (0.0, 0.5, 1.0):
             x = sign * (0.125 - 0.045 * t)
@@ -1333,7 +1353,7 @@ def _piece(name, made, rig, faces, face_uvs, layer, colour, kind, smooth=0, bias
         _thicken(obj, thick)
         if spec.get("loops"):
             _belt_loops(obj, m)
-        if spec.get("biker"):
+        if spec.get("biker") or spec.get("epaulettes"):
             _biker(obj, m, spec)
         fastened = _fastening(obj, m, spec) if spec.get("kind") == "top" else False
         if spec.get("feet"):  # footed: the soles stand on the floor, not under it
@@ -2746,6 +2766,9 @@ def hide_covered(body_obj, made, m, garments):
             covered |= bottom_mask(m, idx, spec)
         elif kind == "shoes":
             covered |= shoe_mask(m, idx, {**spec, "height": float(spec.get("height", 0.0)) - 0.012})
+        elif kind == "hands":  # inside gloves: the hand and the wrist under the glove's cuff
+            g = m.group(idx)
+            covered |= (g == "hand") | ((g == "arm") & (m.along[idx] >= 0.965))
     ok = dict(zip(idx.tolist(), covered.tolist()))
     neighbours = {}
     for f in body["faces"]:
@@ -2922,6 +2945,1135 @@ def toonify(objs, rig, outline=0.004):
     return shells
 
 
+# --- armour, capes, hats, helmets, gloves, bags, built pieces ------------------------------------------
+#
+# Worn over the clothes. Armour is rigid: every plate follows one bone, as real plates are strapped to
+# one limb segment, and the plates of a joint overlap so none opens a gap when it bends (a breastplate
+# on the chest bone over a fauld on the lower spine over two tassets on the thighs). Plates are the
+# skin's shape pushed out past what is worn under them, smoothed to a hard shell and hung straight
+# where a plate bridges a hollow; domes (pauldrons, knee guards, helmets, hats) are shrink-wrapped
+# round a centre onto what is under them. A cape hangs from the shoulders on spring chains
+# (physics_bake). Each piece keeps to its triangle share (TRI_SHARE) so the game file stays near its
+# budget, and the export then never thins it.
+
+GEAR_KINDS = ("cuirass", "pauldrons", "greaves", "hands", "back", "bag", "head")
+PLATE = {"plate": (0.028, 0.003), "leather": (0.022, 0.0045)}  # how far off what is under it, how thick
+TRI_SHARE = {"cuirass": 2600, "pauldrons": 1000, "gauntlets": 1300, "greaves": 1100, "gloves": 1400, "cape": 1300,
+             "helmet": 1500, "cap": 700, "beanie": 700, "brimmed_hat": 900, "pointed_hat": 900, "backpack": 900,
+             "satchel": 700}
+PLATE_COLOUR = "#9a9ea3"
+
+
+def _one_bone(obj, rig, bone):
+    """A piece follows one bone alone (rigid): every vertex weighted wholly to it."""
+    obj.vertex_groups.clear()
+    g = obj.vertex_groups.new(name=bone)
+    g.add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
+    obj.parent = rig
+    if not any(md.type == "ARMATURE" for md in obj.modifiers):
+        mod = obj.modifiers.new("rig", "ARMATURE")
+        mod.object = rig
+    obj[helpers.PART_KEY] = obj.name
+    obj[helpers.NO_BEVEL_KEY] = True
+    return obj
+
+
+def _rgb(colour):
+    return tuple(int(colour.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def gear_material(name, colour, material):
+    """Steel plate (brushed, a little worn), hardened leather, or cloth."""
+    from . import materials
+    if material == "plate":
+        mat = materials.brushed_metal(_rgb(colour), 0.3, 900.0, "Z", name=name)
+    elif material == "leather":
+        mat = materials.leather(_rgb(colour), 0.5, 320.0, name=name)
+    else:
+        mat = materials.cloth(_rgb(colour), material if material in ROUGHNESS else "cotton", name=name, seams=False)
+    return mat
+
+
+def _to_share(obj, share):
+    """Thin a piece to its triangle share now (the export then keeps it as it is)."""
+    tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+    if share and tris > share:
+        mod = obj.modifiers.new("share", "DECIMATE")
+        mod.decimate_type = "COLLAPSE"
+        mod.ratio = max(0.05, share / tris)
+        mod.use_collapse_triangulate = True
+        _apply_first(obj, mod)
+        _limit(obj)
+    obj[cb.KEEP_DETAIL] = True
+    return obj
+
+
+def _trees(objs):
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    return [BVHTree.FromObject(o, dg) for o in objs if o is not None and o.type == "MESH" and len(o.data.polygons)]
+
+
+def _outermost(trees, origin, direction, reach):
+    """How far from `origin` along `direction` the outermost surface is, cast inwards from `reach`
+    beyond it (None when nothing is there)."""
+    d = Vector(direction).normalized()
+    start = Vector(origin) + d * reach
+    best = None
+    for t in trees:
+        hit = t.ray_cast(start, -d, reach)
+        if hit[0] is not None:
+            r = reach - hit[3]
+            best = r if best is None else max(best, r)
+    return best
+
+
+def _mesh(name, verts, faces, colour_mat=None):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(map(float, v)) for v in verts], [], faces)
+    me.validate()
+    me.update()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    if colour_mat is not None:
+        me.materials.append(colour_mat)
+    for p in me.polygons:
+        p.use_smooth = True
+    return obj
+
+
+def _grid_faces(rows, cols, wrap=False):
+    faces = []
+    for i in range(rows - 1):
+        for j in range(cols if wrap else cols - 1):
+            j2 = (j + 1) % cols
+            faces.append((i * cols + j, i * cols + j2, (i + 1) * cols + j2, (i + 1) * cols + j))
+    return faces
+
+
+def _lip(obj, out=0.003):
+    """A plate's rolled edge: the open edge pushed out a little, so the rim reads as turned over."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.normal_update()
+    for v in bm.verts:
+        if v.is_boundary:
+            v.co += v.normal * out
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+
+
+def _shell(name, made, m, rig, mask, gap, thick, smooth=8, under=(), source="tights", shape=None):
+    """A plate or a glove cut from the skin's shape: the faces the mask keeps, pushed `gap` out
+    (smoothed first, so muscles do not show through steel), shaped (shape(obj)), kept clear of what is
+    under it, given its thickness. Keeps the skin weights (rigid plates are given one bone after)."""
+    src = made["helpers"]["helper-tights"] if source == "tights" else made["parts"]["body"]
+    chosen = select(m, src["faces"], mask, {})
+    if len(chosen) < 6:
+        return None
+    f, u = _subset(src["faces"], src["face_uvs"], chosen)
+    obj, used = cb.skinned_part(name, made, f, u, rig)
+    _tag_where(obj, m, used)
+    _weld(obj)
+    smooth_edges(obj)
+    _smooth_inside(obj, smooth)
+    _push(obj, gap, 0, 0)
+    if shape is not None:
+        shape(obj)
+    smooth_edges(obj, 4)
+    _clear(obj, under, gap=0.006)
+    _outside(obj, under)
+    if thick > 0.0025:
+        _lip(obj, min(0.004, thick))
+    _thicken(obj, thick)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    return obj
+
+
+def _outside(obj, under, gap=0.006, reach=0.07):
+    """Move a plate out past everything under it, however far that hangs (a tunic's flared hem): from
+    each vertex look outwards along its normal; whatever is found within `reach` the vertex goes past.
+    The moves are spread over the plate's surface so it stays one smooth shell."""
+    trees = _trees(under)
+    if not trees:
+        return
+    me = obj.data
+    me.update()
+    co = _coords(me)
+    no = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("normal", no)
+    no = no.reshape(-1, 3)
+    move = np.zeros(len(co))
+    for i in range(len(co)):
+        p, n = Vector(co[i]), Vector(no[i])
+        far = 0.0
+        for _ in range(3):
+            best = None
+            for t in trees:
+                hit = t.ray_cast(p + n * (far + 1e-4), n, reach)
+                if hit[0] is not None:
+                    d = far + 1e-4 + hit[3]
+                    best = d if best is None else min(best, d)
+            if best is None:
+                break
+            far = best + gap
+        move[i] = min(far, reach)
+    if not move.any():
+        return
+    ed = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", ed)
+    ed = ed.reshape(-1, 2)
+    deg = np.maximum(np.bincount(ed.ravel(), minlength=len(co)), 1)
+    for _ in range(6):  # spread: never less than its own need, eased towards its neighbours'
+        acc = np.zeros(len(co))
+        np.add.at(acc, ed[:, 0], move[ed[:, 1]])
+        np.add.at(acc, ed[:, 1], move[ed[:, 0]])
+        move = np.maximum(move, 0.5 * move + 0.5 * acc / deg)
+    me.vertices.foreach_set("co", (co + no * move[:, None]).ravel())
+    me.update()
+
+
+def _body_points(made, m, bones):
+    """The skin's own points (not the helper shells the body data carries) that follow these bones."""
+    body = np.zeros(len(m.v), dtype=bool)
+    body[sorted({i for f in made["parts"]["body"]["faces"] for i in f})] = True
+    return m.v[body & np.isin(m.main, list(bones))]
+
+
+def _smooth_inside(obj, iterations):
+    """Smooth a plate's surface with its open edge held where it is (a plain smooth draws an open
+    edge in, and a small plate shrinks to a blob)."""
+    if not iterations:
+        return
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    inner = [v.index for v in bm.verts if not v.is_boundary]
+    bm.free()
+    group = obj.vertex_groups.new(name="mg_inner")
+    group.add(inner, 1.0, "REPLACE")
+    mod = obj.modifiers.new("smooth", "SMOOTH")
+    mod.factor, mod.iterations, mod.vertex_group = 0.5, iterations, group.name
+    _apply_first(obj, mod)
+    done = obj.vertex_groups.get("mg_inner")  # looked up again: applying a modifier renews the groups
+    if done is not None:
+        obj.vertex_groups.remove(done)
+
+
+def _hang(m, top, ridge=0.0):
+    """A breastplate's shape: below `top` it falls straight from the chest (a plate bridges the
+    belly and the small of the back), and a low ridge runs down the middle of its front."""
+    def shape(obj):
+        co = _coords(obj.data)
+        sel = np.ones(len(co), dtype=bool)
+        drape_torso(co, sel, m, 1.0, top, float(co[:, 2].min()))
+        if ridge:
+            cy = float(m.bones["spine_03"][0][1])
+            front = co[:, 1] < cy
+            co[front, 1] -= ridge * np.clip(1.0 - np.abs(co[front, 0]) / 0.07, 0.0, 1.0)
+        obj.data.vertices.foreach_set("co", co.ravel())
+        obj.data.update()
+    return shape
+
+
+def _tube(m, chain, fit=0.9, ease=0.008, end=1.0, flare=0.0, flare_from=0.85):
+    """A greave or a cuff: a straight tube down its limb (it bridges the hollows a cloth sleeve would
+    follow), flaring out towards its end."""
+    def shape(obj):
+        me = obj.data
+        co = _coords(me)
+        along = _get(me, ALONG)
+        region = _get(me, REGION, "i")
+        pts = [np.array(m.bones[b][0]) for b in chain]
+        code = next((c for c, ch in CHAINS.items() if ch[0] == chain[0]), None)
+        sel = region == code if code is not None else np.ones(len(co), dtype=bool)
+        drape_limb(co, sel, pts, along, fit, ease, end, fade=(0.0, 0.01))
+        if flare:
+            q = _on_chain(pts, co)
+            d = co - q
+            r = np.maximum(np.linalg.norm(d, axis=1), 1e-6)
+            grow = flare * _step(along, flare_from, end)
+            co = q + d * ((r + grow) / r)[:, None]
+        me.vertices.foreach_set("co", co.ravel())
+        me.update()
+    return shape
+
+
+def _cloud(objs, centre, reach, extra=None):
+    """The points of what lies near `centre` (within `reach`): every vertex of these objects as they
+    stand in the rest pose, and `extra` points (the body's own)."""
+    pts = [] if extra is None else [np.asarray(extra)]
+    for o in objs:
+        if o is None or o.type != "MESH" or not len(o.data.vertices):
+            continue
+        pts.append(_coords(o.data) @ np.array(o.matrix_world)[:3, :3].T + np.array(o.matrix_world)[:3, 3])
+    if not pts:
+        return np.zeros((0, 3))
+    allp = np.concatenate(pts)
+    return allp[np.linalg.norm(allp - np.array(tuple(centre)), axis=1) < reach]
+
+
+def _wrap(cloud, centre, dirs, gap, floor_r, cone=0.3):
+    """How far out along each direction a shell round `centre` must sit to clear the cloud of points:
+    the furthest projection of the points within `cone` radians of it, plus `gap`."""
+    c = np.array(tuple(centre))
+    d = np.asarray(dirs, dtype=float).reshape(-1, 3)
+    if not len(cloud):
+        return np.full(len(d), floor_r + gap)
+    rel = cloud - c
+    ln = np.maximum(np.linalg.norm(rel, axis=1), 1e-9)
+    proj = d @ rel.T                       # (dirs, points): along each direction
+    near = proj / ln[None, :] > math.cos(cone)
+    far = np.where(near, proj, -1.0).max(axis=1)
+    return np.maximum(far, floor_r) + gap
+
+
+def _smooth_grid(r, passes=3, wrap=True, outward=True):
+    """Smooth a grid of radii (rows by angle from the pole, columns round it); outward: never in, so a
+    hollow is bridged and the shell reads as one hard piece."""
+    for _ in range(passes):
+        pad = np.pad(r, ((1, 1), (0, 0)), mode="edge")
+        down = (pad[:-2] + 2 * pad[1:-1] + pad[2:]) / 4
+        if wrap:
+            across = (np.roll(down, 1, axis=1) + 2 * down + np.roll(down, -1, axis=1)) / 4
+        else:
+            padc = np.pad(down, ((0, 0), (1, 1)), mode="edge")
+            across = (padc[:, :-2] + 2 * padc[:, 1:-1] + padc[:, 2:]) / 4
+        r = np.maximum(r, across) if outward else across
+    return r
+
+
+def _dome(cloud, centre, axis, ref, phis, thetas, gap, floor_r, cone=0.3, smooth=3, wrap=True, outward=True):
+    """A dome round `centre` over the cloud of points: rows by angle from the pole (`axis`), columns
+    round it from `ref` by `thetas`. Returns the points (rows, columns, 3)."""
+    axis = Vector(axis).normalized()
+    ref = (Vector(ref) - axis * Vector(ref).dot(axis)).normalized()
+    side = axis.cross(ref)
+    A, R, S = (np.array(tuple(v)) for v in (axis, ref, side))
+    ph = np.asarray(phis)[:, None]
+    th = np.asarray(thetas)[None, :]
+    dirs = (A[None, None, :] * np.cos(ph)[..., None]
+            + (R[None, None, :] * np.cos(th)[..., None] + S[None, None, :] * np.sin(th)[..., None]) * np.sin(ph)[..., None])
+    r = _wrap(cloud, centre, dirs.reshape(-1, 3), gap, floor_r, cone).reshape(len(phis), len(thetas))
+    r = _smooth_grid(r, smooth, wrap, outward)
+    if not outward:  # smoothed, but never into what it covers
+        r = np.maximum(r, _wrap(cloud, centre, dirs.reshape(-1, 3), gap * 0.6, floor_r, cone).reshape(r.shape))
+    return np.array(tuple(centre)) + dirs * r[..., None]
+
+
+def _flip_out(obj, centre):
+    """Faces of a shell pointing away from `centre`."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    c = Vector(tuple(centre))
+    score = sum((f.calc_center_median() - c).dot(f.normal) for f in bm.faces)
+    if score < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+
+
+def _limit(obj):
+    """At most four bones per vertex, renormalised (a thinned piece blends its neighbours' weights)."""
+    groups = list(obj.vertex_groups)
+    for v in obj.data.vertices:
+        pairs = sorted(((g.group, g.weight) for g in v.groups if g.weight > 1e-4), key=lambda p: -p[1])
+        keep = pairs[:cb.MAX_INFLUENCES]
+        total = sum(w for _, w in keep) or 1.0
+        for gi, _ in pairs:
+            groups[gi].remove([v.index])
+        for gi, w in keep:
+            groups[gi].add([v.index], w / total, "REPLACE")
+
+
+# --- armour ---
+
+def _cuirass(spec, made, m, rig, under, colour, mat):
+    material = spec.get("material", "plate")
+    gap, thick = PLATE[material]
+    # each plate reaches well under the one above it: a smoothed shell's edge draws in a little
+    low = m.waist - 0.02    # the breastplate's lower edge (the chest bone's plate)
+    fauld_low = m.hip_joint - 0.005
+    out = []
+
+    def chest(mm, idx, s):
+        g, v = mm.group(idx), mm.v[idx]
+        return (g == "torso") & (v[:, 2] >= low) & (v[:, 2] <= mm.neck - 0.012)
+
+    def fauld(mm, idx, s):
+        g, v = mm.group(idx), mm.v[idx]
+        return (np.isin(g, ["torso", "leg"])) & (v[:, 2] >= fauld_low) & (v[:, 2] <= low + 0.08)
+
+    top = m.neck - 0.38 * (m.neck - m.waist)
+    plate = _shell("cuirass", made, m, rig, chest, gap + 0.008, thick, 10, under,
+                   shape=_hang(m, top, ridge=0.006 if material == "plate" else 0.0))
+    if plate is not None:
+        out.append(_one_bone(plate, rig, "spine_03"))
+    belly = _shell("cuirass_fauld", made, m, rig, fauld, gap, thick, 10, under, shape=_hang(m, low + 0.04))
+    if belly is not None:
+        out.append(_one_bone(belly, rig, "spine_01"))
+    tasset_low = m.hip_joint - 0.38 * (m.hip_joint - m.knee)
+    for side, sign in (("l", 1.0), ("r", -1.0)):
+        thigh_y = float(m.bones[f"thigh_{side}"][0][1])
+
+        def tasset(mm, idx, s, sign=sign, thigh_y=thigh_y):
+            g, v = mm.group(idx), mm.v[idx]
+            return ((g == "leg") & (v[:, 0] * sign > 0.025) & (v[:, 1] < thigh_y + 0.01) & (v[:, 2] <= fauld_low + 0.05)
+                    & (v[:, 2] >= tasset_low))
+        t = _shell(f"cuirass_tasset_{side}", made, m, rig, tasset, gap - 0.004, thick, 10, under)
+        if t is not None:
+            out.append(_one_bone(t, rig, f"thigh_{side}"))
+    share = TRI_SHARE["cuirass"]
+    for o in out:
+        o.data.materials.append(mat)
+        _to_share(o, share * (0.46 if o.name == "cuirass" else 0.2 if "fauld" in o.name else 0.17))
+    return out
+
+
+def _pauldrons(spec, made, m, rig, under, colour, mat, body):
+    """A pauldron on each shoulder: a rounded cop over the point of the shoulder and two lames below
+    it down the outside of the upper arm, each lying over the one below; open on the inner side (it
+    covers the shoulder, not the collar), fixed to the upper arm."""
+    material = spec.get("material", "plate")
+    gap, thick = PLATE[material]
+    out = []
+    for side, sign in (("l", 1.0), ("r", -1.0)):
+        joint = Vector(m.bones[f"upperarm_{side}"][0])
+        elbow = Vector(m.bones[f"upperarm_{side}"][1])
+        down_arm = (elbow - joint).normalized()
+        centre = joint + Vector((-sign * 0.015, 0.0, -0.015))
+        axis = (Vector((0, 0, 1)) * 0.8 + Vector((sign, 0, 0)) * 0.6).normalized()
+        body_pts = _body_points(made, m, [f"upperarm_{side}", f"clavicle_{side}"])
+        cloud = _cloud(under, centre, 0.2, body_pts)
+        out_dir = Vector((sign, 0, 0))
+        ref = (out_dir - axis * out_dir.dot(axis)).normalized()  # theta 0: straight out over the arm
+        thetas = np.linspace(-1.75, 1.75, 15)  # the outer side only, from the front round to the back
+        verts, faces = [], []
+        for k, (a, b) in enumerate(((0.0, 0.7), (0.62, 1.0), (0.92, 1.3))):
+            phis = np.linspace(a, b, 5 if k == 0 else 3)
+            pts = _dome(cloud, centre, axis, ref, phis, thetas, gap + 0.006 * (2 - k), 0.07, cone=0.28, smooth=3,
+                        wrap=False)
+            base = len(verts)
+            verts += [tuple(p) for row in pts for p in row]
+            faces += [tuple(base + i for i in f) for f in _grid_faces(len(phis), len(thetas))]
+        obj = _mesh(f"pauldron_{side}", verts, faces, mat)
+        _flip_out(obj, centre)
+        _lip(obj, 0.003)
+        _thicken(obj, thick)
+        _one_bone(obj, rig, f"upperarm_{side}")
+        _to_share(obj, TRI_SHARE["pauldrons"] // 2)
+        out.append(obj)
+    return out
+
+
+def _palm_frame(m, side):
+    """A hand's grip: (centre of the closed fist, grip axis from the little finger to the index,
+    forwards from the wrist to the knuckles, the palm's normal)."""
+    hand = np.array(m.bones[f"hand_{side}"][0])
+    idx = np.array(m.bones.get(f"index_01_{side}", m.bones[f"hand_{side}"])[0])
+    pinky = np.array(m.bones.get(f"pinky_01_{side}", m.bones[f"hand_{side}"])[0])
+    middle = np.array(m.bones[f"middle_01_{side}"][0] if f"middle_01_{side}" in m.bones else m.bones[f"hand_{side}"][1])
+    thumb = np.array(m.bones[f"thumb_01_{side}"][1] if f"thumb_01_{side}" in m.bones else m.bones[f"hand_{side}"][1])
+    grip = idx - pinky
+    grip /= max(np.linalg.norm(grip), 1e-9)
+    fwd = middle - hand
+    fwd /= max(np.linalg.norm(fwd), 1e-9)
+    # a grip lies across the palm on a slant (from the heel of the hand to the index's root), so what is
+    # held leans forward of the knuckle line by about 35 degrees
+    grip = grip * math.cos(math.radians(35)) + fwd * math.sin(math.radians(35))
+    grip /= max(np.linalg.norm(grip), 1e-9)
+    fwd = middle - hand
+    fwd -= grip * (fwd @ grip)
+    fwd /= max(np.linalg.norm(fwd), 1e-9)
+    palm = np.cross(fwd, grip)
+    if palm @ (thumb - hand) < 0:
+        palm = -palm
+    centre = hand + (middle - hand) * 0.72 + palm * 0.028
+    return centre, grip, fwd, palm
+
+
+def _gauntlets(spec, made, m, rig, under, colour, mat, gloves_only=False):
+    material = spec.get("material", "plate" if not gloves_only else "leather")
+    out = []
+    glove_colour = colour if gloves_only else "#3a2a1e"
+    glove_mat = gear_material(f"{spec['type']}_glove", glove_colour, "leather" if material != "cloth" else "cloth")
+    for side in ("l", "r"):
+        chain = ARM_L if side == "l" else ARM_R
+
+        def hand(mm, idx, s, chain=chain):
+            g, main = mm.group(idx), mm.main[idx]
+            mine = np.array([str(n).endswith("_" + chain[0][-1]) for n in main])
+            return mine & ((g == "hand") | ((g == "arm") & (mm.along[idx] >= 0.95)))
+        glove = _shell(f"{spec['type']}_{side}", made, m, rig, hand, 0.0022, 0.0016, 1, (), source="body")
+        if glove is None:
+            continue
+        smooth_weights(glove, repeat=3)
+        glove.data.materials.append(glove_mat)
+        _to_share(glove, (TRI_SHARE["gloves"] if gloves_only else TRI_SHARE["gauntlets"] * 0.5) // 2)
+        out.append(glove)
+        if gloves_only:
+            continue
+        gap, thick = PLATE[material]
+
+        def cuff(mm, idx, s, chain=chain):
+            g, main = mm.group(idx), mm.main[idx]
+            return (main == chain[1]) & (mm.along[idx] >= 0.7)
+        c = _shell(f"gauntlet_cuff_{side}", made, m, rig, cuff, gap - 0.01, thick, 6, under,
+                   shape=_tube(m, chain, 0.95, 0.012, 1.0, flare=0.016, flare_from=0.84))
+        if c is not None:
+            c.data.materials.append(mat)
+            out.append(_to_share(_one_bone(c, rig, chain[1]), TRI_SHARE["gauntlets"] * 0.3 // 2))
+        # the plate over the back of the hand
+        centre, grip, fwd, palm = _palm_frame(m, side)
+
+        def back(mm, idx, s, side=side, palm=palm, centre=centre):
+            main = mm.main[idx]
+            return (main == f"hand_{side}") & (((mm.v[idx] - centre) @ palm) < -0.012)
+        b = _shell(f"gauntlet_plate_{side}", made, m, rig, back, 0.009, thick, 4, (), source="body")
+        if b is not None:
+            b.data.materials.append(mat)
+            out.append(_to_share(_one_bone(b, rig, f"hand_{side}"), TRI_SHARE["gauntlets"] * 0.2 // 2))
+    return out
+
+
+def _greaves(spec, made, m, rig, under, colour, mat, body):
+    """A greave round each shin from below the knee down to the boot's shaft (or the ankle),
+    following the calf, and a knee guard (a small dome) over the front of the knee; both on the calf."""
+    material = spec.get("material", "plate")
+    gap, thick = PLATE[material]
+    out = []
+    boots = [o for o in under if o.name.startswith(("boots", "shoes", "sneakers", "flats"))]
+    top_of_boot = max((float(_coords(o.data)[:, 2].max()) for o in boots), default=m.ankle + 0.03)
+    low = max(m.ankle + 0.03, top_of_boot - 0.025)  # over the boot's top edge, not flared round its shaft
+    for side, chain in (("l", LEG_L), ("r", LEG_R)):
+        def shin(mm, idx, s, chain=chain):
+            z = mm.v[idx, 2]
+            return (mm.main[idx] == chain[1]) & (mm.along[idx] >= 0.58) & (z >= low)
+        g = _shell(f"greave_{side}", made, m, rig, shin, 0.012, thick, 10,
+                   [o for o in under if not o.name.startswith(("boots", "shoes", "sneakers", "flats"))],
+                   shape=_tube(m, chain[:3], 0.6, 0.004, 0.95))
+        if g is not None:
+            g.data.materials.append(mat)
+            out.append(_to_share(_one_bone(g, rig, chain[1]), TRI_SHARE["greaves"] * 0.35))
+        knee = Vector(m.bones[chain[1]][0])
+        centre = knee + Vector((0, 0.025, 0.0))
+        body_pts = _body_points(made, m, chain[:2])
+        cloud = _cloud([*under, *out], centre, 0.15, body_pts)
+        phis = np.linspace(0.0, 0.95, 5)
+        thetas = np.linspace(0, 2 * math.pi, 14, endpoint=False)
+        pts = _dome(cloud, centre, Vector((0, -1, 0.1)), Vector((0, 0, 1)), phis, thetas, 0.006, 0.05, cone=0.3)
+        flat = pts.reshape(-1, 3)
+        cop = _mesh(f"knee_guard_{side}", [tuple(p) for p in flat], _grid_faces(len(phis), len(thetas), wrap=True),
+                    mat)
+        _flip_out(cop, centre)
+        _lip(cop, 0.002)
+        _thicken(cop, thick)
+        out.append(_to_share(_one_bone(cop, rig, chain[1]), TRI_SHARE["greaves"] * 0.15))
+    return out
+
+
+# --- head pieces ---
+
+def _head_frame(made, m):
+    """The head: (centre, half width, depth to the front and to the back, eye height, top, chin)."""
+    head = _body_points(made, m, ["head"])
+    eyes = _eye_centres(made)
+    eye_z = float(np.mean([e[2] for e in eyes])) if eyes else float(head[:, 2].mean())
+    cx = 0.0
+    cy = float(np.median(head[:, 1]))
+    top = float(head[:, 2].max())
+    chin = float(head[:, 2].min())
+    return {"centre": Vector((cx, cy, (eye_z + top) / 2)), "eye_z": eye_z, "top": top, "chin": chin,
+            "half_w": float(np.abs(head[:, 0]).max()), "front": float(head[:, 1].min()), "back": float(head[:, 1].max())}
+
+
+def _rim(hf, front, side_, back):
+    """A rim's height round the head, by direction: `front`, `side_`, `back` are heights above the
+    eyes at the front, the sides (over the ears) and the back."""
+    def z(direction):
+        d = Vector(direction)
+        a = math.atan2(d.x, -d.y)  # 0 at the front, pi at the back
+        t = abs(a) / math.pi
+        h = front + (side_ - front) * min(1.0, t * 2) if t < 0.5 else side_ + (back - side_) * (t - 0.5) * 2
+        return hf["eye_z"] + h
+    return z
+
+
+def _cap_dome(name, made, m, cloud, rim_fn, gap, mat, rows=9, cols=24, extra=None, cone=0.3, scale=None):
+    """A dome over the head down to its rim (rim_fn: the rim height in each direction), each column
+    ending where it meets the rim. extra(direction, share down): more distance off the head there;
+    scale(direction, z): how much of its radius the shell keeps there (a helmet narrows to the chin)."""
+    hf = _head_frame(made, m)
+    centre = hf["centre"]
+    fine = np.linspace(0.0, 2.7, 46)
+    thetas = np.linspace(0, 2 * math.pi, cols, endpoint=False)
+    # the head's radius in every direction; below the rim (the face, the chin) each column keeps its
+    # radius at the rim, so the face never drags the shell out where it ends
+    c0 = np.array(tuple(centre))
+    dirs = np.stack([np.stack([np.array((math.sin(ph) * math.sin(th), -math.sin(ph) * math.cos(th), math.cos(ph)))
+                               for th in thetas]) for ph in fine])
+    r = _wrap(cloud, centre, dirs.reshape(-1, 3), gap, 0.07, cone).reshape(len(fine), len(thetas))
+    for j, th in enumerate(thetas):
+        rim_z = rim_fn(Vector((math.sin(th), -math.cos(th), 0.0)))
+        z = c0[2] + dirs[:, j, 2] * r[:, j]
+        below = np.where(z < rim_z - 0.01)[0]
+        if len(below):
+            r[below[0]:, j] = r[max(below[0] - 1, 0), j]
+    r = _smooth_grid(r, 4, True, outward=False)
+    full = c0 + dirs * r[..., None]
+    columns = []
+    for j, th in enumerate(thetas):
+        horiz = Vector((math.sin(th), -math.cos(th), 0.0))
+        col = full[:, j, :].copy()
+        if scale is not None:
+            c = np.array(tuple(centre))
+            for i in range(len(col)):
+                f = scale(horiz, col[i, 2])
+                col[i, :2] = c[:2] + (col[i, :2] - c[:2]) * f
+        rim_z = rim_fn(horiz)
+        below = np.where(col[:, 2] <= rim_z)[0]
+        last = below[0] if len(below) else len(col) - 1
+        # the column's length to the rim, then `rows` points evenly along it
+        seg = np.linalg.norm(np.diff(col[: last + 1], axis=0), axis=1)
+        if last > 0 and col[last - 1, 2] > rim_z:  # end exactly on the rim
+            t = (col[last - 1, 2] - rim_z) / max(col[last - 1, 2] - col[last, 2], 1e-9)
+            col[last] = col[last - 1] + (col[last] - col[last - 1]) * t
+            seg = np.linalg.norm(np.diff(col[: last + 1], axis=0), axis=1)
+        s = np.concatenate([[0.0], np.cumsum(seg)])
+        want = np.linspace(0.0, s[-1], rows)
+        pts = np.stack([np.interp(want, s, col[: last + 1, k]) for k in range(3)], axis=1)
+        if extra is not None:
+            for i in range(rows):
+                d = pts[i] - np.array(tuple(centre))
+                pts[i] += d / max(np.linalg.norm(d), 1e-9) * extra(horiz, i / (rows - 1))
+        columns.append(pts)
+    pts = np.stack(columns, axis=1)
+    flat = [tuple(p) for row in pts[1:] for p in row]
+    verts = [tuple(pts[0].mean(axis=0))] + flat
+    faces = [(0, 1 + (j + 1) % cols, 1 + j) for j in range(cols)]
+    faces += [tuple(1 + i for i in f) for f in _grid_faces(rows - 1, cols, wrap=True)]
+    obj = _mesh(name, verts, faces, mat)
+    _flip_out(obj, centre)
+    return obj, pts, hf
+
+
+def _ring_mesh(rings, cap_top=True):
+    """Verts and faces of stacked rings (each the same count), capped with a vertex at the top."""
+    n = len(rings[0])
+    verts = [tuple(p) for ring in rings for p in ring]
+    faces = _grid_faces(len(rings), n, wrap=True)
+    if cap_top:
+        verts.append(tuple(np.mean(rings[-1], axis=0)))
+        top = len(verts) - 1
+        base = (len(rings) - 1) * n
+        faces += [(base + j, base + (j + 1) % n, top) for j in range(n)]
+    return verts, faces
+
+
+def _head_ring(made, m, cloud, z, gap, n=32):
+    """The ring round the head at height z, `gap` outside the head's points there."""
+    hf = _head_frame(made, m)
+    c = Vector((0.0, (hf["front"] + hf["back"]) / 2, z))
+    band = cloud[np.abs(cloud[:, 2] - z) < 0.02]
+    dirs = [(math.sin(2 * math.pi * j / n), -math.cos(2 * math.pi * j / n), 0.0) for j in range(n)]
+    r = _wrap(band, c, dirs, gap, 0.07, cone=0.35)
+    arr = np.array(tuple(c)) + np.array(dirs) * r[:, None]
+    rad = arr - np.array(tuple(c))
+    ln0 = np.maximum(np.linalg.norm(rad, axis=1), 1e-9)
+    ln = ln0.copy()
+    for _ in range(3):  # smooth round the ring, never inwards
+        ln = np.maximum(ln, (np.roll(ln, 1) + 2 * ln + np.roll(ln, -1)) / 4)
+    return np.array(tuple(c)) + rad / ln0[:, None] * ln[:, None], c, hf
+
+
+def _helmet(spec, made, m, rig, trees, colour, mat):
+    material = spec.get("material", "plate")
+    gap, thick = (0.012, 0.0032) if material == "plate" else (0.012, 0.0045)
+    closed = spec.get("details", "open") == "closed"
+    hf = _head_frame(made, m)
+    below_eye = hf["eye_z"] - hf["chin"]
+    if closed:  # the whole head to under the chin, the nape covered
+        rim = _rim(hf, -below_eye - 0.012, -below_eye - 0.01, -below_eye + 0.005)
+    else:       # a skull over the brow, the ears and the back of the head
+        rim = _rim(hf, 0.035, 0.012, -0.02)
+    narrow = (lambda d, z: 1.0 - 0.12 * _step(hf["eye_z"] - z, 0.0, below_eye)) if closed else None
+    # a helmet's crown rises to a low point (a round skull cap reads as a bowl, not a helm)
+    crown = lambda d, t: 0.03 * max(0.0, 1.0 - t / 0.55) ** 2
+    obj, pts, _ = _cap_dome("helmet", made, m, trees, rim, gap, mat, rows=11, cols=28, cone=0.22, scale=narrow,
+                            extra=crown)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    if closed:  # the eye slit: a band across the front at the eyes
+        slit = [f for f in bm.faces if abs(f.calc_center_median().z - (hf["eye_z"] + 0.004)) < 0.011
+                and f.calc_center_median().y < hf["centre"].y - 0.04
+                and abs(math.atan2(f.calc_center_median().x, hf["centre"].y - f.calc_center_median().y)) < 1.05]
+        bmesh.ops.delete(bm, geom=slit, context="FACES")
+        # a ridge down the middle of the face
+        for v in bm.verts:
+            if v.co.y < hf["centre"].y and abs(v.co.x) < 0.02:
+                v.co.y -= 0.005 * (1 - abs(v.co.x) / 0.02)
+    bm.to_mesh(obj.data)
+    bm.free()
+    _lip(obj, 0.003)
+    _thicken(obj, thick)
+    out = [obj]
+    if not closed:  # the nose bar, from the brow to the tip of the nose
+        face_trees = trees
+        bm = bmesh.new()
+        top_z, low_z = rim(Vector((0, -1, 0))) + 0.01, hf["eye_z"] - 0.045
+        prev = None
+        for k, z in enumerate(np.linspace(top_z, low_z, 6)):
+            row = face_trees[(np.abs(face_trees[:, 2] - z) < 0.008) & (np.abs(face_trees[:, 0]) < 0.014)]
+            y = (float(row[:, 1].min()) if len(row) else hf["front"]) - (0.013 - 0.007 * k / 5)
+            w = 0.007 - 0.0025 * k / 5
+            ring = [bm.verts.new((x, y + dy, z)) for x, dy in ((-w, 0), (w, 0), (w, -thick * 1.6), (-w, -thick * 1.6))]
+            if prev:
+                for i in range(4):
+                    bm.faces.new((prev[i], prev[(i + 1) % 4], ring[(i + 1) % 4], ring[i]))
+            else:
+                bm.faces.new(ring[::-1])
+            prev = ring
+        bm.faces.new(prev)
+        me = bpy.data.meshes.new("helmet_nasal")
+        bm.to_mesh(me)
+        bm.free()
+        nasal = bpy.data.objects.new("helmet_nasal", me)
+        bpy.context.scene.collection.objects.link(nasal)
+        me.materials.append(mat)
+        out.append(nasal)
+    for o in out:
+        _one_bone(o, rig, "head")
+        _to_share(o, TRI_SHARE["helmet"] * (0.9 if o.name == "helmet" else 0.1))
+    return out, rim
+
+
+def _hat(spec, made, m, rig, trees, colour, mat):
+    kind = spec["type"]
+    hf = _head_frame(made, m)
+    out = []
+    if kind in ("beanie", "cap"):
+        rim = _rim(hf, 0.045, 0.005, -0.03) if kind == "beanie" else _rim(hf, 0.06, 0.035, 0.012)
+        cuff = (lambda d, t: 0.006 * _step(np.array(t), 0.75, 0.9)) if kind == "beanie" else None
+        dome, pts, _ = _cap_dome(kind, made, m, trees, rim, 0.007, mat, rows=9, cols=24, extra=cuff)
+        _thicken(dome, 0.003)
+        out.append(dome)
+        if kind == "cap":  # the peak: a curved plate out from the front of the rim
+            front = [p for p in pts[-1] if p[1] < hf["centre"].y - 0.02]
+            front.sort(key=lambda p: p[0])
+            rows = []
+            for k, depth in enumerate((0.0, 0.035, 0.07)):
+                rows.append([(p[0] * (1 - 0.15 * k / 2), p[1] - depth * (1 - (p[0] / 0.1) ** 2 * 0.4),
+                              p[2] - 0.006 * k - 0.012 * (k / 2) ** 2) for p in front])
+            verts = [v for r in rows for v in r]
+            peak = _mesh("cap_peak", verts, _grid_faces(len(rows), len(front)), mat)
+            _thicken(peak, 0.004)
+            out.append(peak)
+        rim_fn = rim
+    else:  # a crown and a brim all round (a brimmed hat; a pointed hat's crown is a tall bent cone)
+        z0 = hf["eye_z"] + 0.055
+        ring, c, _ = _head_ring(made, m, trees, z0, 0.012)
+        rim_fn = lambda d: z0
+        rings = [ring]
+        height = (hf["top"] - z0) + (0.06 if kind == "brimmed_hat" else 0.36)
+        steps = 6 if kind == "brimmed_hat" else 12
+        for k in range(1, steps + 1):
+            t = k / steps
+            if kind == "brimmed_hat":
+                shrink, lean = 1.0 - 0.1 * t, 0.0
+            else:
+                shrink, lean = (1.0 - t) ** 1.25 * 0.98 + 0.02, 0.12 * t ** 2.2
+            cz = Vector((0.0, c.y + lean, z0 + height * t))
+            rings.append(np.array(tuple(cz)) + (ring - np.array(tuple(c))) * shrink * np.array([1, 1, 0]))
+        verts, faces = _ring_mesh(rings)
+        crown = _mesh(kind, verts, faces, mat)
+        bm = bmesh.new()
+        bm.from_mesh(crown.data)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        bm.to_mesh(crown.data)
+        bm.free()
+        _thicken(crown, 0.003)
+        out.append(crown)
+        wide = 0.07 if kind == "brimmed_hat" else 0.085
+        rad = ring - np.array(tuple(c))
+        unit = rad / np.linalg.norm(rad[:, :2], axis=1)[:, None]
+        brim_rings = [ring - unit * 0.006, ring + unit * wide * 0.5, ring + unit * wide]
+        brim_rings[2] = brim_rings[2] + np.array([0, 0, 0.008])  # its edge turned up a little
+        bverts = [tuple(p) for r in brim_rings for p in r]
+        brim = _mesh(f"{kind}_brim", bverts, _grid_faces(3, len(ring), wrap=True), mat)
+        _thicken(brim, 0.004)
+        out.append(brim)
+    for o in out:
+        _one_bone(o, rig, "head")
+        _to_share(o, TRI_SHARE[kind] // max(1, len(out)))
+    return out, rim_fn
+
+
+def _trim_hair(pieces, rim_fn, hf, closed=False):
+    """Hair under a hat or a helmet: every hair face above the rim is taken away (a closed helmet
+    takes the beard as well)."""
+    for name, obj in list(pieces.items()):
+        base = name.split(".")[0]
+        if not base.startswith(("hair", "ponytail", "bun")):
+            continue
+        if base.startswith(("hair_beard", "hair_moustache")) and not closed:
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        gone = []
+        for f in bm.faces:
+            c = f.calc_center_median()
+            d = Vector((c.x, c.y - hf["centre"].y, 0.0))
+            if d.length > 0.22:
+                continue
+            if closed or c.z > rim_fn(d if d.length > 1e-6 else Vector((0, -1, 0))) - 0.004:
+                gone.append(f)
+        if gone:
+            bmesh.ops.delete(bm, geom=gone, context="FACES")
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        bm.to_mesh(obj.data)
+        bm.free()
+        obj.data.update()
+        if not obj.data.polygons:
+            bpy.data.objects.remove(obj)
+            del pieces[name]
+
+
+# --- a cape ---
+
+CAPE_HEM = {"knee": lambda m: m.knee - 0.03, "midi": lambda m: m.knee - 0.45 * (m.knee - m.ankle),
+            "long": lambda m: m.ankle + 0.07}
+CAPE_U, CAPE_V = "mg_cape_u", "mg_cape_v"  # across the cape (0 its left edge .. 1 its right), down it
+
+
+def cape(spec, made, m, rig, under, colour, body):
+    """A cape from the shoulders to its hem: wrapped over the shoulders to a clasp under the throat,
+    then hanging behind the arms, at every point at least as far out as the widest part above it
+    (the shoulder blades, the seat), flaring a little to the hem. Its chains are planned from
+    CAPE_U and CAPE_V (physics_bake)."""
+    trees = _trees([body, *under])
+    hem = CAPE_HEM.get(spec.get("length", "midi"), CAPE_HEM["midi"])(m)
+    top = m.neck - 0.03
+    cy = float(m.bones["spine_03"][0][1])
+    rows, cols = 16, 17
+    zs = np.concatenate([np.linspace(top, m.neck - 0.08, 3), np.linspace(m.neck - 0.12, hem, rows - 3)])
+    pts = np.zeros((rows, cols, 3))
+    radii = np.zeros((rows, cols))
+    angles = np.zeros((rows, cols))
+    for i, z in enumerate(zs):
+        # the top three rows wrap over the shoulders towards the front; below they stay behind the arms
+        span = math.radians(236 - 66 * min(1.0, i / 3))
+        for j in range(cols):
+            a = math.pi + (j / (cols - 1) - 0.5) * span  # pi: straight behind (+Y)
+            d = Vector((math.sin(a), -math.cos(a), 0.0))
+            centre = Vector((0.0, cy, float(z)))
+            r = _outermost(trees, centre, d, 0.34)
+            radii[i, j] = (r if r is not None else 0.12) + 0.022
+            angles[i, j] = a
+    # hang: never narrower than the widest point above (per column), then a flare to the hem
+    for j in range(cols):
+        radii[3:, j] = np.maximum.accumulate(np.maximum(radii[3:, j], radii[2, j] * 0.97))
+    flare = np.linspace(0.0, 1.0, rows - 3) ** 1.3 * 0.05
+    radii[3:] += flare[:, None]
+    for _ in range(2):  # smooth across, never in (the ends are the cape's edges: not wrapped round)
+        pad = np.pad(radii, ((0, 0), (1, 1)), mode="edge")
+        radii = np.maximum(radii, (pad[:, :-2] + 2 * pad[:, 1:-1] + pad[:, 2:]) / 4)
+    for i, z in enumerate(zs):
+        for j in range(cols):
+            a = angles[i, j]
+            pts[i, j] = (math.sin(a) * radii[i, j], cy - math.cos(a) * radii[i, j], z)
+    # gathered folds down the back: a gentle wave across, growing to the hem
+    u_ = np.linspace(0, 1, cols)
+    wave = 0.7 * np.sin(u_ * math.pi * 3.5) + 0.3 * np.sin(u_ * math.pi * 7.3 + 1.0)  # folds of uneven size
+    depth = np.concatenate([np.zeros(3), np.linspace(0.2, 1.0, rows - 3) ** 0.7]) * 0.07
+    for i in range(rows):
+        for j in range(cols):
+            a = angles[i, j]
+            pts[i, j, 0] += math.sin(a) * wave[j] * depth[i]
+            pts[i, j, 1] -= math.cos(a) * wave[j] * depth[i]
+    verts = [tuple(p) for row in pts for p in row]
+    mat = cloth_material("cape", colour, "wool", {"seams": False}, m)
+    obj = _mesh("cape", verts, _grid_faces(rows, cols), mat)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    if bm.faces and bm.faces[len(bm.faces) // 2].normal.dot(Vector((0, 1, 0))) < 0:  # outward is away from the back
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    bm.to_mesh(obj.data)
+    bm.free()
+    u = np.tile(np.linspace(0.0, 1.0, cols), rows)
+    v = np.repeat(np.linspace(0.0, 1.0, rows), cols)
+    _put(obj.data, CAPE_U, u)
+    _put(obj.data, CAPE_V, v)
+    _put(obj.data, REST, _coords(obj.data), "v")
+    _thicken(obj, 0.004)
+    _one_bone(obj, rig, "spine_03")
+    _to_share(obj, TRI_SHARE["cape"])
+    out = [obj]
+    # the clasp: a round brooch on each front corner and a short chain between them
+    metal = gear_material("cape_clasp", "#b08d57", "plate")
+    bm = bmesh.new()
+    left, right = Vector(pts[0, 0]), Vector(pts[0, -1])
+    for p in (left, right):
+        n = Vector((p.x, p.y - cy, 0.0)).normalized()
+        _disc(bm, p + n * 0.004, n, 0.016, 0.005, 0, lambda q: None, seg=12)
+    me = bpy.data.meshes.new("cape_clasp")
+    bm.to_mesh(me)
+    bm.free()
+    _ring_tube_obj = bmesh.new()
+    _ring_tube_obj.from_mesh(me)
+    _ring_tube(_ring_tube_obj, [left + Vector((0, -0.006, -0.012)), (left + right) / 2 + Vector((0, -0.02, -0.03)),
+                                right + Vector((0, -0.006, -0.012))], 0.0025, closed=False)
+    _ring_tube_obj.to_mesh(me)
+    _ring_tube_obj.free()
+    clasp = bpy.data.objects.new("cape_clasp", me)
+    bpy.context.scene.collection.objects.link(clasp)
+    me.materials.append(metal)
+    out.append(_one_bone(clasp, rig, "spine_03"))
+    return out
+
+
+# --- bags ---
+
+def _rounded_box(name, centre, size, mat, bevel=0.015):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=tuple(centre))
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.data.name = name
+    obj.scale = tuple(size)
+    bpy.ops.object.transform_apply(scale=True)
+    mod = obj.modifiers.new("round", "BEVEL")
+    mod.width, mod.segments = bevel, 2
+    helpers.apply_modifiers(obj)
+    obj.data.materials.append(mat)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    return obj
+
+
+def _strap(name, trees, path, mat, width=0.035, thick=0.004, out=0.006):
+    """A strap laid over what is under it: each point of `path` (around an axis point, a direction)
+    is cast onto the outermost surface and lifted `out` off it."""
+    bm = bmesh.new()
+    prev = None
+    pts = []
+    for centre, d in path:
+        r = _outermost(trees, centre, d, 0.4)
+        if r is None:
+            continue
+        pts.append((Vector(centre) + Vector(d).normalized() * (r + out), Vector(d).normalized()))
+    for k, (p, n) in enumerate(pts):
+        nxt = pts[min(k + 1, len(pts) - 1)][0] - pts[max(k - 1, 0)][0]
+        side = nxt.cross(n).normalized() * width / 2 if nxt.length > 1e-6 else Vector((width / 2, 0, 0))
+        ring = [bm.verts.new(p - side), bm.verts.new(p + side), bm.verts.new(p + side + n * thick),
+                bm.verts.new(p - side + n * thick)]
+        if prev:
+            for i in range(4):
+                bm.faces.new((prev[i], prev[(i + 1) % 4], ring[(i + 1) % 4], ring[i]))
+        prev = ring
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    me.materials.append(mat)
+    return obj
+
+
+def _bag(spec, made, m, rig, under, colour, body):
+    trees = _trees([body, *under])
+    mat = gear_material(spec["type"], colour, "leather" if spec["type"] == "satchel" else "cotton")
+    cy = float(m.bones["spine_03"][0][1])
+    out = []
+    if spec["type"] == "backpack":
+        z = (m.neck + m.waist) / 2 - 0.03
+        back = _outermost(trees, Vector((0, cy, z)), Vector((0, 1, 0)), 0.4) or 0.12
+        pack = _rounded_box("backpack", (0.0, cy + back + 0.075, z), (0.3, 0.14, 0.4), mat, 0.04)
+        out.append(_one_bone(pack, rig, "spine_03"))
+        for sign in (1.0, -1.0):
+            path = []
+            for k in range(9):
+                t = k / 8  # from the pack's top, over the shoulder, down the front to under the arm
+                a = math.pi * (1.0 - t * 0.92)
+                x = sign * (0.085 + 0.02 * math.sin(t * math.pi))
+                zz = m.neck - 0.02 - (1 - math.sin(a)) * 0.0 + (math.sin(t * math.pi) * 0.04) - t * t * 0.2
+                path.append((Vector((x, cy, zz)), Vector((0.0, -math.cos(a), math.sin(a)))))
+            out.append(_one_bone(_strap(f"backpack_strap_{'l' if sign > 0 else 'r'}", trees, path, mat), rig, "spine_03"))
+    else:  # a satchel on the left hip, its strap across the body from the right shoulder
+        z = m.hip_joint + 0.02
+        hip = _outermost(trees, Vector((0, float(m.bones["pelvis"][0][1]), z)), Vector((1, 0, 0)), 0.4) or 0.17
+        bag = _rounded_box("satchel", (hip + 0.05, float(m.bones["pelvis"][0][1]) - 0.02, z), (0.08, 0.26, 0.2), mat, 0.02)
+        out.append(_one_bone(bag, rig, "pelvis"))
+        path = []
+        for k in range(15):
+            t = k / 14
+            zz = m.neck - 0.01 + (z + 0.1 - (m.neck - 0.01)) * t
+            x = -0.11 + (hip + 0.03 + 0.11) * t
+            path.append((Vector((x * 0.6, cy, zz)), Vector((x, -0.18, 0.12 * (1 - t) + 0.0)).normalized()))
+        out.append(_one_bone(_strap("satchel_strap", trees, path, mat, 0.03), rig, "spine_03"))
+    for o in out:
+        _to_share(o, TRI_SHARE[spec["type"]] // len(out))
+    return out
+
+
+def gear(spec, made, m, rig, pieces, body, colour):
+    """One piece of armour, a cape, a hat or a helmet, gloves or a bag over what is worn (pieces:
+    {name: object} so far). Returns (objects, the hair rim (a hat's or helmet's) or None)."""
+    under = [o for o in pieces.values() if o.type == "MESH" and not o.name.startswith(("hair", "ponytail", "bun",
+                                                                                     "brows", "glasses"))]
+    material = spec.get("material", "cotton")
+    t = spec["type"]
+    mat = gear_material(t, colour, material if t in ("cuirass", "pauldrons", "gauntlets", "greaves", "helmet")
+                        else "wool")
+    if t == "cuirass":
+        return _cuirass(spec, made, m, rig, under, colour, mat), None
+    if t == "pauldrons":
+        return _pauldrons(spec, made, m, rig, under, colour, mat, body), None
+    if t == "gauntlets":
+        return _gauntlets(spec, made, m, rig, under, colour, mat), None
+    if t == "gloves":
+        return _gauntlets(spec, made, m, rig, under, colour, mat, gloves_only=True), None
+    if t == "greaves":
+        return _greaves(spec, made, m, rig, under, colour, mat, body), None
+    if t == "cape":
+        return cape(spec, made, m, rig, under, colour, body), None
+    if t in ("backpack", "satchel"):
+        return _bag(spec, made, m, rig, under, colour, body), None
+    if t in ("helmet", "cap", "beanie", "brimmed_hat", "pointed_hat"):
+        # the head's own points (the hair under it is trimmed away): what a hat or a helmet sits over
+        trees = _body_points(made, m, ["head"])
+        if t == "helmet":
+            objs, rim = _helmet(spec, made, m, rig, trees, colour, mat)
+        else:
+            knit = gear_material(t, colour, "knit" if t == "beanie" else "wool" if "hat" in t else "cotton")
+            objs, rim = _hat(spec, made, m, rig, trees, colour, knit)
+        return objs, rim
+    return [], None
+
+
+# --- tusks ---
+
+def tusks(made, m, rig, colour="#e8dfc4"):
+    """An orc's two lower tusks: short curved cones rising from inside the lower lip near the mouth's
+    corners, past the upper lip. They move with the lower lip (character_body.FOLLOW_SKIN)."""
+    hf = _head_frame(made, m)
+    v = m.v
+    lips = _lips_mask(made)
+    if lips is not None and lips.any():
+        lp = v[lips]
+        mouth_z = float(np.median(lp[:, 2]))
+        half = float(np.percentile(np.abs(lp[:, 0]), 95))
+        front = float(lp[np.abs(lp[:, 0]) < 0.6 * half, 1].min()) if (np.abs(lp[:, 0]) < 0.6 * half).any() else hf["front"]
+    else:
+        mouth_z = hf["eye_z"] - 0.55 * (hf["eye_z"] - hf["chin"])
+        half, front = 0.024, hf["front"] + 0.02
+    bm = bmesh.new()
+    for sign in (1.0, -1.0):
+        base = Vector((sign * 0.72 * half, front + 0.011, mouth_z - 0.012))
+        prev = None
+        for k in range(5):
+            t = k / 4
+            r = 0.0052 * (1 - t) + 0.0009
+            c = base + Vector((sign * 0.003 * t, -0.008 * t * t - 0.004 * t, 0.032 * t))
+            ring = [bm.verts.new(c + Vector((r * math.cos(a), r * math.sin(a) * 0.85, 0)))
+                    for a in np.linspace(0, 2 * math.pi, 8, endpoint=False)]
+            if prev:
+                for j in range(8):
+                    bm.faces.new((prev[j], prev[(j + 1) % 8], ring[(j + 1) % 8], ring[j]))
+            else:
+                bm.faces.new(ring[::-1])
+            prev = ring
+        tip = bm.verts.new(c + Vector((0, -0.001, 0.003)))
+        for j in range(8):
+            bm.faces.new((prev[j], prev[(j + 1) % 8], tip))
+    me = bpy.data.meshes.new("tusks")
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new("tusks", me)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(cb._material("tusks", colour, roughness=0.4, specular=0.5))
+    for p in me.polygons:
+        p.use_smooth = True
+    obj[cb.KEEP_DETAIL] = True
+    return [_rigid(obj, rig)]
+
+
+def cord_belt(robe, m, rig, colour="#8a7350"):
+    """A robe's rope belt: a cord round the waist over the robe, knotted at the front with its two
+    ends hanging down; it hides where the robe's body meets its skirt."""
+    co = _coords(robe.data)
+    region = _get(robe.data, REGION, "i")
+    torso = (region == 0) if region is not None else np.abs(co[:, 0]) < 0.22  # not the sleeves beside it
+    co = co[torso]
+    z = float(co[:, 2].min()) + 0.02
+    band = co[np.abs(co[:, 2] - z) < 0.02]
+    if len(band) < 12:
+        return []
+    cy = float(m.bones["pelvis"][0][1])
+    dirs = [(math.sin(2 * math.pi * j / 28), -math.cos(2 * math.pi * j / 28), 0.0) for j in range(28)]
+    r = _wrap(band, Vector((0.0, cy, z)), dirs, 0.006, 0.1, cone=0.25)
+    ring = [Vector((d[0] * ri, cy + d[1] * ri, z)) for d, ri in zip(dirs, r)]
+    bm = bmesh.new()
+    _ring_tube(bm, ring, 0.0075, closed=True, seg=8)
+    knot = ring[0] + Vector((0.035, -0.004, 0.0))
+    for dx, length in ((0.0, 0.26), (0.03, 0.22)):
+        top = knot + Vector((dx, -0.006, -0.005))
+        _ring_tube(bm, [top, top + Vector((0.004, -0.01, -length * 0.5)), top + Vector((0.008, -0.012, -length))],
+                   0.0065, closed=False, seg=8)
+    me = bpy.data.meshes.new("robe_belt")
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new("robe_belt", me)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(gear_material("robe_belt", colour, "cotton"))
+    for p in me.polygons:
+        p.use_smooth = True
+    return [_to_share(_one_bone(obj, rig, "spine_01"), 500)]
+
+
+# --- pieces built from scratch by the build team -------------------------------------------------
+
+def attach_piece(obj, rig, m, spec):
+    """A piece a builder made (its own frame: a held piece has its grip's centre at the origin and
+    the grip along +Z, its front (a blade's edge, a barrel) towards -Y; a worn piece is built about
+    its bone's joint in the rest pose, Z up, front -Y) moved onto its bone and skinned wholly to it.
+    mirror: a copy on the bone's _l twin, mirrored across the body's middle. Returns the objects."""
+    bone = spec["bone"]
+    obj.name = spec["name"]
+    me = obj.data
+    co = _coords(me)
+    if spec.get("held"):
+        side = bone[-1]
+        centre, grip, fwd, palm = _palm_frame(m, side)
+        x = np.cross(-fwd, grip)  # local X, so (X, -fwd as Y, grip as Z) is right-handed
+        rot = np.stack([x, -fwd, grip], axis=1)  # columns: where local X, Y, Z go
+        co = co @ rot.T + centre
+    else:
+        co = co + np.array(m.bones[bone][0])
+    me.vertices.foreach_set("co", co.ravel())
+    me.update()
+    if not me.materials:  # a builder sets no materials: the sheet's colour, else plain steel
+        me.materials.append(cb._material(spec["name"], spec["colour"], roughness=0.45) if spec.get("colour")
+                            else gear_material(spec["name"], PLATE_COLOUR, "plate"))
+    out = [_one_bone(obj, rig, bone)]
+    if spec.get("mirror") and bone.endswith("_r"):
+        twin = obj.copy()
+        twin.data = obj.data.copy()
+        twin.name = spec["name"] + "_l"
+        bpy.context.scene.collection.objects.link(twin)
+        c2 = _coords(twin.data)
+        c2[:, 0] *= -1
+        twin.data.vertices.foreach_set("co", c2.ravel())
+        twin.data.flip_normals()
+        twin.data.update()
+        out.append(_one_bone(twin, rig, bone[:-1] + "l"))
+    for o in out:
+        _to_share(o, int(spec.get("triangles") or 1500))
+    return out
+
+
 # --- the whole look ----------------------------------------------------------------------------------
 
 def worn(g):
@@ -2933,7 +4085,7 @@ def worn(g):
     if spec["kind"] == "top" and g.get("length") in ("tucked", "normal", "long"):
         spec.pop("length")
     if spec.get("open"):
-        spec["closure"] = g.get("closure") or ("closed" if g["type"] == "coat" else "open")
+        spec["closure"] = g.get("closure") or ("closed" if g["type"] in ("coat", "uniform_jacket") else "open")
     if g["type"] == "leather_jacket":
         biker = g.get("details", "biker") == "biker"
         spec.update(biker=biker, belt=biker, epaulettes=biker)
@@ -2951,10 +4103,15 @@ def dress_up(look, made, rig, parts):
     m = Map(made)
     made_parts = {}
     tint_scalp(parts.get("body"), made, m, look)  # before any of the body is hidden: its vertices are still all there
-    outfit = [worn(g) for g in look.get("outfit") or [] if g.get("type") in GARMENTS]
+    every = [worn(g) for g in look.get("outfit") or [] if g.get("type") in GARMENTS]
+    outfit = [g for g in every if g["kind"] not in GEAR_KINDS]
+    worn_over = [g for g in every if g["kind"] in GEAR_KINDS]  # made last, over everything (gear())
     # made from the skin outwards, so each piece can be kept clear of what is worn under it: trousers,
     # then tops by how far off the skin their layer sits, then shoes
     rank = lambda g: (2 if g["kind"] == "shoes" else 0 if g["kind"] == "bottom" else 1, LAYERS[g["layer"]][0])
+    if any(g["kind"] == "greaves" for g in worn_over):
+        # under greaves the trousers close round the calf like hose, so the plate can hug the shin
+        outfit = [{**g, "ease": 0.004} if g["kind"] == "bottom" else g for g in outfit]
     if any(g["kind"] == "shoes" and float(g.get("height", 0)) > 0.06 for g in outfit):
         # over boots, trousers stop above the ankle: their hem rests on the boot's shaft, about 5 cm
         # above the ankle bone, and the shaft shows below it
@@ -2967,7 +4124,8 @@ def dress_up(look, made, rig, parts):
             made_parts[obj.name] = obj
             if g["kind"] != "shoes":
                 under.append((obj, g["kind"]))
-    hidden = hide_covered(parts["body"], made, m, outfit) if outfit else 0
+    covers = outfit + [g for g in worn_over if g["kind"] == "hands"]
+    hidden = hide_covered(parts["body"], made, m, covers) if covers else 0
     if look.get("hair"):
         for obj in hair({**look["hair"], "skin": look.get("skin")}, made, m, rig) + beard(look["hair"], made, m, rig):
             made_parts[obj.name] = obj
@@ -2980,5 +4138,23 @@ def dress_up(look, made, rig, parts):
         if acc.get("type") == "glasses":
             for obj in glasses(acc, made, rig):
                 made_parts[obj.name] = obj
+    if look.get("tusks"):
+        for obj in tusks(made, m, rig):
+            made_parts[obj.name] = obj
+    if "robe" in made_parts:
+        for obj in cord_belt(made_parts["robe"], m, rig):
+            made_parts[obj.name] = obj
+    # armour, then gloves, the cape, a bag and what goes on the head, each over what is on already
+    order = {k: i for i, k in enumerate(("greaves", "cuirass", "pauldrons", "hands", "back", "bag", "head"))}
+    covered_head = None
+    for g in sorted(worn_over, key=lambda g: order[g["kind"]]):
+        bpy.context.view_layer.update()
+        objs, rim = gear(g, made, m, rig, made_parts, parts.get("body"), g.get("colour", "#777777"))
+        for obj in objs:
+            made_parts[obj.name] = obj
+        if rim is not None:
+            covered_head = (rim, g.get("type") == "helmet" and g.get("details") == "closed")
+    if covered_head is not None:
+        _trim_hair(made_parts, covered_head[0], _head_frame(made, m), closed=covered_head[1])
     bpy.context.view_layer.update()
     return {"pieces": made_parts, "hidden_faces": hidden}
