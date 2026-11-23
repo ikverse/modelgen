@@ -27,9 +27,10 @@ cannot be built. Fix it and submit again. Then stop.
   wider than they look in side photos: a white rhinoceros weighs about 2,200 kg, its trunk is about
   2.6 m long, 1.25 m wide and 1.05 m deep, with a short thick neck (about 0.45 m long) and a head
   about 0.45 m wide.
-- `neck_raise_deg` is how far the neck rises above level (a horse about 45, a rhino about 5 to 10,
-  a cat about 30). `head_drop_deg` is how far the face points down from level (a rhino about 30 to
-  40, a horse grazing much more; standing, about 50).
+- `neck_raise_deg` is how far the neck rises above level (a horse about 45, a cat about 30); it is
+  negative when the neck slopes down from the shoulders, as on a rhino (about -15), whose head
+  hangs low. `head_drop_deg` is how far the face points down from level (a rhino about 50, a horse
+  standing about 50, grazing much more).
 - `snout` is the share of the head's length taken by the muzzle; `snout_taper` how thick the
   muzzle's end is against the skull (a cat's short round face: snout 0.2, taper 0.8; a rhino's long
   square muzzle: snout 0.45, taper 0.75; a horse: snout 0.55, taper 0.55).
@@ -40,7 +41,8 @@ cannot be built. Fix it and submit again. Then stop.
   for a cow's), its length along the curve, its base radius, `curve_deg` (backward is positive)
   and, on the nose, `forward` (0 at the eyes, 1 at the tip of the nose; a rhino's front horn about
   0.9, its back horn about 0.55). A pair on the sides is one entry: the builder mirrors it.
-- `hump` is a share of the shoulder height (a bison 0.15, a zebu 0.1), else leave it out.
+- `hump` is a share of the shoulder height (a bison 0.15, a zebu 0.1, the muscle hump over a white
+  rhino's shoulders 0.07), else leave it out.
 - `colours`: the body's real colour as #rrggbb (a white rhino is a warm grey, about #8d8478, not
   white), a lighter `belly` only if the real animal has one, `horns`, `feet` (hooves, nails or
   pads) and `eyes`.

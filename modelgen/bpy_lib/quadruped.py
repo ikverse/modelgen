@@ -9,11 +9,13 @@ What it makes, and how:
   merged into one watertight surface (voxel remesh), smoothed and thinned to the triangle budget;
   horns and eyes are their own pieces on the head bone. No fur, folds or patterns: flat colours
   with a lighter belly and darker feet when the sheet asks;
-- the skin weights: Blender's bone-heat weighting, at most four bones a vertex, any vertex it
-  misses given to its nearest bone;
+- the skin weights, from how the body was made: each point follows the bone it lies beside along
+  its chain (spine, leg, tail), every joint blended over a band as wide as the limb, a leg taking
+  over from the trunk as the skin leaves the trunk's surface; at most four bones a vertex;
 - the clips, made in code: Walk (a lateral-sequence walk in place: left hind, left fore, right
-  hind, right fore, each foot planted for 65% of the stride, placed by two-bone IK so a planted
-  foot stays on the floor) and Idle (breathing, a slow look around, ear flicks, a swaying tail).
+  hind, right fore, each foot planted for 65% of the stride; the lower leg swings from the elbow
+  or stifle, which sits where the leg leaves the body, so a planted foot stays on the floor) and
+  Idle (breathing, a slow look around, ear flicks, a swaying tail).
 The report measures how far planted feet leave the floor in the walk and how much the skin
 stretches in each clip, so a poor result is reported, not hidden.
 """
@@ -27,7 +29,7 @@ from mathutils import Matrix, Vector
 from . import character_body as cb
 from . import helpers as h
 
-RING = 20
+RING = 48
 SIDES = (("L", 1.0), ("R", -1.0))
 WALK_FRAMES = 32
 IDLE_FRAMES = 72
@@ -46,22 +48,25 @@ def layout(s):
     out = {"chest_c": Vector((0, yc + 0.18 * bl, sh - d / 2)), "rump_c": Vector((0, yr - 0.15 * bl, hh - 0.47 * d)),
            "yc": yc, "yr": yr}
     out["mid_c"] = (out["chest_c"] + out["rump_c"]) / 2 + Vector((0, 0, -0.03 * d))
-    elbow = {"hoof": 0.58, "paw": 0.52, "pillar": 0.5}[legs]
-    knee = {"hoof": 0.3, "paw": 0.25, "pillar": 0.24}[legs]
+    # the elbow and the stifle sit where the leg leaves the body (the underside of the chest, the
+    # flank): a leg that swings from a joint deep inside the trunk drags its skin across the body
+    elbow = min({"hoof": 0.58, "paw": 0.52, "pillar": 0.5}[legs], (sh - d) / sh + 0.03)
+    knee = min({"hoof": 0.3, "paw": 0.25, "pillar": 0.24}[legs], 0.55 * elbow)
+    stifle = min(0.6 * (0.92 if legs == "pillar" else 1.0), (hh - 0.85 * d) / hh + 0.03)
     fet = {"hoof": 0.09, "paw": 0.07, "pillar": 0.06}[legs]
     # the legs under the body, never so close that the left and right legs touch
     xf = xb = max(0.3 * w, 1.3 * s["legs"]["upper_thickness"])
     ys = yc + 0.16 * bl
     out["front"] = {"top": Vector((0, ys - 0.04 * sh, sh - 0.05 * d)),
                     "joint": Vector((0, ys, sh - 0.62 * d)),
-                    "elbow": Vector((0, ys + 0.11 * sh, elbow * sh)),
+                    "elbow": Vector((0, ys + 0.07 * sh, elbow * sh)),
                     "knee": Vector((0, ys + 0.05 * sh, knee * sh)),
                     "fetlock": Vector((0, ys + 0.03 * sh, fet * sh)),
                     "toe": Vector((0, ys - (0.03 if legs != "pillar" else 0.0) * sh, 0.0)), "x": xf}
     yh = yr - 0.18 * bl
     out["back"] = {"joint": Vector((0, yh, hh - 0.4 * d)),
-                   "stifle": Vector((0, yh - 0.13 * hh, 0.6 * hh * (0.92 if legs == "pillar" else 1.0))),
-                   "hock": Vector((0, yh + 0.07 * hh, (0.33 if legs != "pillar" else 0.27) * hh)),
+                   "stifle": Vector((0, yh - 0.1 * hh, stifle * hh)),
+                   "hock": Vector((0, yh + 0.05 * hh, min(0.33 if legs != "pillar" else 0.27, 0.58 * stifle) * hh)),
                    "fetlock": Vector((0, yh + 0.04 * hh, fet * hh)),
                    "toe": Vector((0, yh - (0.03 if legs != "pillar" else 0.0) * hh, 0.0)), "x": xb}
     # neck and head
@@ -167,6 +172,21 @@ def _dense(keys, n=6):
     return pts + [p], rx + [a], rz + [b]
 
 
+def trunk_profile(s):
+    """The trunk along its length: (t from chest 0 to rump 1, top z, bottom z, half width share)."""
+    sh, d, hh, hump = s["shoulder_height"], s["body_depth"], s["hip_height"], s.get("hump") or 0.0
+    prof = [(0.02, sh - 0.25 * d, sh - 0.8 * d, 0.62), (0.15, sh, sh - 1.0 * d, 0.95),
+            (0.32, sh - 0.03 * d, sh - 1.05 * d, 1.0), (0.55, (sh + hh) / 2 - 0.05 * d, sh - 1.07 * d, 1.04),
+            (0.78, hh, hh - 0.85 * d, 0.97), (0.92, hh - 0.08 * d, hh - 0.6 * d, 0.82),
+            (0.99, hh - 0.3 * d, hh - 0.55 * d, 0.5)]
+    out = []
+    for t, top, bottom, fx in prof:
+        if t < 0.5:   # a hump is part of the shoulder height: the back in front of the hips sits lower
+            top += hump * (math.exp(-((t - 0.15) / 0.1) ** 2) - 1.0)
+        out.append((t, top, bottom, fx))
+    return out
+
+
 def _body_shapes(bm, s, L, voxel):
     sh, d, w = s["shoulder_height"], s["body_depth"], s["body_width"]
     hump = s.get("hump") or 0.0
@@ -175,14 +195,8 @@ def _body_shapes(bm, s, L, voxel):
     yc, yr = L["yc"], L["yr"]
     hh = s["hip_height"]
     # t, top z, bottom z, half width share
-    prof = [(0.02, sh - 0.25 * d, sh - 0.8 * d, 0.62), (0.15, sh, sh - 1.0 * d, 0.95),
-            (0.32, sh - 0.03 * d, sh - 1.05 * d, 1.0), (0.55, (sh + hh) / 2 - 0.05 * d, sh - 1.07 * d, 1.04),
-            (0.78, hh, hh - 0.85 * d, 0.97), (0.92, hh - 0.08 * d, hh - 0.6 * d, 0.82),
-            (0.99, hh - 0.3 * d, hh - 0.55 * d, 0.5)]
     keys = []
-    for t, top, bottom, fx in prof:
-        if t < 0.5:   # a hump is part of the shoulder height: the back in front of the hips sits lower
-            top += hump * (math.exp(-((t - 0.15) / 0.1) ** 2) - 1.0)
+    for t, top, bottom, fx in trunk_profile(s):
         mid = (top + bottom) / 2
         keys.append((Vector((0, yc + (yr - yc) * t, mid)), w / 2 * fx, (top - bottom) / 2))
     pts, rx, rz = _dense(keys, 5)
@@ -456,86 +470,136 @@ def make_skeleton(s, L):
     return arm
 
 
-BODY_BONES = ("pelvis", "spine1", "spine2", "chest", "neck1")
+AXIAL = ("pelvis", "spine1", "spine2", "chest", "neck1", "neck2", "head")
 
 
 def _segment_distance(p, a, b):
     ab = b - a
     k = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
-    return (a + ab * k - p).length
+    return (a + ab * k - p).length, k
 
 
-def bone_radii(arm, s):
-    """How thick the body is around each bone: a bone owns the skin about this far from it."""
-    up, low, foot = (s["legs"][k] for k in ("upper_thickness", "lower_thickness", "foot_size"))
-    trunk = (s["body_width"] + s["body_depth"]) / 4
-    radii = {"pelvis": trunk, "spine1": trunk, "spine2": trunk, "chest": trunk,
-             "neck1": max(s["neck_thickness"] / 2, trunk * 0.7), "neck2": s["neck_thickness"] / 2,
-             "head": s["head_depth"] / 2, "ear.L": s["ears"]["width"] / 2, "ear.R": s["ears"]["width"] / 2}
-    for i in range(4):   # the last tail bone carries the tuft, about three times the tail's thickness
-        radii[f"tail{i + 1}"] = max(s["tail"]["thickness"], 0.01) * (3.0 if i == 3 and s["tail"]["tuft"] else 1.0)
-    for side, _ in SIDES:
-        radii.update({f"shoulder.{side}": trunk, f"upperarm.{side}": up * 0.95, f"thigh.{side}": up * 1.0,
-                      f"forearm.{side}": (up + low) / 2, f"shin.{side}": (up + low) / 2,
-                      f"cannon_front.{side}": low, f"cannon_back.{side}": low,
-                      f"foot_front.{side}": foot, f"foot_back.{side}": foot})
-    return radii
+def _smooth(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
 
 
-def skin(arm, body, extras, s):
-    """The skin weights, from where each vertex lies: every bone owns the skin within its own
-    thickness of it (distance over that thickness, weighted by its inverse fourth power), a leg
-    bone only its own leg's skin (within 1.6 of its thickness, and a lower leg bone only below its
-    top: the chest, belly and flank beside a leg follow the body), then blended over the joints;
-    at most four bones a vertex, normalised. The horns and eyes follow the head."""
+def _chain_weights(co, chain, seg, bands, shift=None):
+    """Weights along a chain of bones for a point, from its place along the chain: each joint is
+    blended over its band (half the band each side; shift moves a joint's blend up the chain, so a
+    foot keeps its whole sole). Returns ({bone: weight}, distance from the chain)."""
+    best, start = None, 0.0
+    joints = []
+    for i, name in enumerate(chain):
+        a, b = seg[name]
+        length = (b - a).length
+        d, k = _segment_distance(co, a, b)
+        if best is None or d < best[0]:
+            best = (d, start + k * length)
+        start += length
+        joints.append(start)
+    d, at = best
+    joints = joints[:-1]
+
+    def below(j):   # the share of the point that lies past joint j
+        band = bands[j] if isinstance(bands, (list, tuple)) else bands
+        centre = joints[j] - (shift[j] if shift else 0.0)
+        return _smooth(0.5 + (at - centre) / max(2 * band, 1e-6))
+    out = {}
+    for i, name in enumerate(chain):
+        w = (below(i - 1) if i > 0 else 1.0) - (below(i) if i < len(joints) else 0.0)
+        if w > 1e-4:
+            out[name] = w
+    total = sum(out.values()) or 1.0
+    return {n: w / total for n, w in out.items()}, d
+
+
+def _trunk_shell(s, L):
+    """e(co): 1 on the trunk's surface, under 1 inside it, growing outside (the trunk's own ellipse
+    at the point's place along the body)."""
+    d, w = s["body_depth"], s["body_width"]
+    yc, yr = L["yc"], L["yr"]
+    prof = trunk_profile(s)
+
+    def e(co):
+        t = (co.y - yc) / (yr - yc)
+        tc = max(prof[0][0], min(prof[-1][0], t))
+        for (t0, a0, b0, f0), (t1, a1, b1, f1) in zip(prof, prof[1:]):
+            if tc <= t1:
+                k = (tc - t0) / max(t1 - t0, 1e-6)
+                top, bottom, fx = a0 + (a1 - a0) * k, b0 + (b1 - b0) * k, f0 + (f1 - f0) * k
+                break
+        mid, rz, rx = (top + bottom) / 2, (top - bottom) / 2, w / 2 * fx
+        over = max(0.0, yc - co.y, co.y - yr)   # in front of the chest or behind the rump
+        return math.sqrt((co.x / rx) ** 2 + ((co.z - mid) / rz) ** 2 + (over / (0.35 * d)) ** 2)
+    return e
+
+
+def skin(arm, body, extras, s, L):
+    """The skin weights, from how the body was made. The trunk, neck and head follow the spine
+    bones, each point the bone it lies beside, blended over each joint. A leg's skin follows the
+    leg's bones by where it lies along the leg, and takes over from the trunk gradually as the
+    skin leaves the trunk's own surface (so the flank and belly beside a leg stay with the spine).
+    The tail and ears the same. At most four bones a vertex, normalised. Horns and eyes: the head."""
     body.parent = arm
     mod = body.modifiers.new("skeleton", "ARMATURE")
     mod.object = arm
-    radii = bone_radii(arm, s)
     seg = {b.name: (b.head_local.copy(), b.tail_local.copy()) for b in arm.data.bones if b.use_deform}
     groups = {name: body.vertex_groups.new(name=name) for name in seg}
-    legs = set(LOWER_LEG) | {f"{b}.{side}" for b in ("upperarm", "thigh") for side in ("L", "R")}
-    small = {"ear.L", "ear.R"} | {f"tail{i + 1}" for i in range(4)}
+    up, low, foot = (s["legs"][n] for n in ("upper_thickness", "lower_thickness", "foot_size"))
+    shell = _trunk_shell(s, L)
+    trunk_r = (s["body_width"] + s["body_depth"]) / 4
+    legs = []
+    for end, chain in LEG_CHAINS.items():
+        for side, sg in SIDES:
+            names = [f"{b}.{side}" for b in chain]
+            if shell(seg[names[0]][1]) < 1.1:   # the upper bone lies inside the trunk: it holds no skin
+                names = names[1:]
+            legs.append((names, sg, end))
+    tail = [f"tail{i + 1}" for i in range(4)]
+    tail_r = max(s["tail"]["thickness"], 0.01) * (4.0 if s["tail"]["tuft"] else 2.0)
+    ymid = (L["front"]["joint"].y + L["back"]["joint"].y) / 2
+    belly = s["shoulder_height"] - 0.5 * s["body_depth"]
     table = {}
     for v in body.data.vertices:
         co = v.co
-        found = []
-        for name, (a, b) in seg.items():
-            d = _segment_distance(co, a, b)
-            r = radii.get(name, 0.1)
-            if name in legs:
-                if d > 1.6 * r:
+        axial, _ = _chain_weights(co, AXIAL, seg, trunk_r * 0.5)
+        out = dict(axial)
+        e = shell(co)
+        if co.z < belly:   # legs: the leg on this side and this end, below the middle of the trunk
+            for chain, sg, end in legs:
+                if co.x * sg <= 0 or (end == "front") != (co.y < ymid):
                     continue
-                if name in LOWER_LEG and co.z > a.z + 0.03 * s["shoulder_height"]:
+                bands, shift = [up, (up + low) / 2, max(low, foot)], [0.0, 0.0, 0.9 * max(low, foot)]
+                w, d = _chain_weights(co, chain, seg, bands[4 - len(chain):], shift[4 - len(chain):])
+                if d > 2.2 * up:
                     continue
-            if name in small and d > 2.5 * r:
-                continue
-            found.append((max(d / r, 0.05) ** -4, name))
-        if not found:
-            found = [(1.0, min(BODY_BONES, key=lambda n: _segment_distance(co, *seg[n])))]
-        found.sort(reverse=True)
-        table[v.index] = {n: w for w, n in found[:4]}
-    near = {i: [] for i in table}
-    for e in body.data.edges:
-        a, b = e.vertices
-        near[a].append(b)
-        near[b].append(a)
-    for _ in range(3):
-        new = {}
-        for i, own in table.items():
-            tot = sum(own.values()) or 1.0
-            mix = {n: 0.5 * w / tot for n, w in own.items()}
-            for j in near[i]:
-                tj = sum(table[j].values()) or 1.0
-                for n, w in table[j].items():
-                    mix[n] = mix.get(n, 0.0) + 0.5 * w / tj / max(len(near[i]), 1)
-            new[i] = mix
-        table = new
+                share = _smooth((e - 1.0) / 0.45)
+                share *= _smooth(1.0 - (co.z - seg[chain[0]][0].z) / up)   # none above the leg's top joint
+                out = {n: x * (1 - share) for n, x in axial.items()}
+                for n, x in w.items():
+                    out[n] = out.get(n, 0.0) + x * share
+        if co.y > L["yr"] - 0.1 * s["body_length"] and s["tail"]["length"] > 0.02:
+            # the tail: more of it the further along the tail and the nearer the tail's own line
+            w, d = _chain_weights(co, tail, seg, tail_r)
+            along = (co - seg[tail[0]][0]).length / max(s["tail"]["length"], 1e-6)
+            share = _smooth(along / 0.3) * _smooth((2.0 * tail_r - d) / tail_r)
+            if share > 0:
+                out = {n: x * (1 - share) for n, x in out.items()}
+                for n, x in w.items():
+                    out[n] = out.get(n, 0.0) + x * share
+        for side, sg in SIDES:
+            a, b = seg[f"ear.{side}"]
+            d, kk = _segment_distance(co, a, b)
+            if co.x * sg > 0 and d < max(s["ears"]["width"], 0.02) * 0.9 and kk > 0.02:
+                share = _smooth((kk - 0.05) / 0.3)
+                out = {"head": 1 - share, f"ear.{side}": share}
+        table[v.index] = out
     for i, own in table.items():
         top = sorted(own.items(), key=lambda kv: -kv[1])[:4]
         total = sum(w for _, w in top) or 1.0
         for n, w in top:
-            if w / total > 0.02:
+            if w / total > 0.01:
                 groups[n].add([i], w / total, "REPLACE")
     for obj in extras:
         if obj is None:
@@ -600,27 +664,40 @@ LEG_CHAINS = {"front": ("upperarm", "forearm", "cannon_front", "foot_front"),
               "back": ("thigh", "shin", "cannon_back", "foot_back")}
 
 
+UPPER_TURN = 12.0   # degrees the buried upper bone may turn to let the leg reach
+
+
+def _leg_pose(bones, chain_names, s0, toe, pitch):
+    """The joints of one leg with its toe at toe: (elbow, knee, fetlock, foot end, upper turn in
+    degrees). The lower leg and cannon swing from the elbow (or stifle), which sits where the leg
+    leaves the body; the upper bone, inside the body, turns only as far as the leg needs to reach."""
+    up, low, cannon, foot = (bones[n] for n in chain_names)
+    rest_u = up.tail_local - up.head_local
+    rest_f = foot.tail_local - foot.head_local
+    l1 = (low.tail_local - low.head_local).length
+    l2 = (cannon.tail_local - cannon.head_local).length
+    rot = Matrix.Rotation(math.radians(pitch), 3, Vector((1, 0, 0)))
+    fet = toe - rot @ rest_f
+    elbow = s0 + rest_u
+    full = 0.985 * (l1 + l2)
+    if (fet - elbow).length > full:
+        elbow = _ik(s0, fet, rest_u.length, full, up.tail_local, up.head_local, cannon.tail_local)
+    knee = _ik(elbow, fet, l1, l2, low.tail_local, low.head_local, cannon.tail_local)
+    turn = math.degrees(rest_u.angle(elbow - s0)) if (elbow - s0).length > 1e-9 else 0.0
+    return elbow, knee, fet, fet + rot @ rest_f, turn
+
+
 def _place_legs(arm, feet, lift_pitch):
-    """Pose every leg so its foot (toe) is where feet[(end, side)] says; lift_pitch tips the
-    lower leg back while the foot swings."""
+    """Pose every leg so its foot (toe) is where feet[(end, side)] says; lift_pitch tips the foot
+    while it swings."""
     for (end, side), toe in feet.items():
-        up, low, cannon, foot = (f"{b}.{side}" for b in LEG_CHAINS[end])
-        bones = arm.data.bones
-        l1 = (bones[up].tail_local - bones[up].head_local).length
-        l2 = (bones[low].tail_local - bones[low].head_local).length
-        rest_c = bones[cannon].tail_local - bones[cannon].head_local
-        rest_f = bones[foot].tail_local - bones[foot].head_local
-        pitch = lift_pitch.get((end, side), 0.0)
-        rot = Matrix.Rotation(math.radians(pitch), 3, Vector((1, 0, 0)))
-        fet = toe - rot @ rest_f
-        knee = fet - rot @ rest_c
-        s0 = arm.pose.bones[up].head.copy()
-        joint = _ik(s0, knee, l1, l2, bones[up].tail_local, bones[up].head_local, bones[low].tail_local)
-        k2 = s0 + (knee - s0).normalized() * min((knee - s0).length, (l1 + l2) * 0.999)
-        _aim(arm, up, s0, joint)
-        _aim(arm, low, joint, k2)
-        _aim(arm, cannon, k2, k2 + rot @ rest_c)
-        _aim(arm, foot, k2 + rot @ rest_c, k2 + rot @ rest_c + rot @ rest_f)
+        names = [f"{b}.{side}" for b in LEG_CHAINS[end]]
+        s0 = arm.pose.bones[names[0]].head.copy()
+        elbow, knee, fet, tip, _ = _leg_pose(arm.data.bones, names, s0, toe, lift_pitch.get((end, side), 0.0))
+        _aim(arm, names[0], s0, elbow)
+        _aim(arm, names[1], elbow, knee)
+        _aim(arm, names[2], knee, fet)
+        _aim(arm, names[3], fet, tip)
 
 
 def _new_clip(arm, name, frames):
@@ -632,29 +709,37 @@ def _new_clip(arm, name, frames):
     return act
 
 
-def _reach(arm):
-    """The longest sweep every foot can make while its leg reaches the floor (the upper two leg
-    bones straight at most 97%, the lower leg upright as at rest)."""
-    best = math.inf
-    for end, chain in LEG_CHAINS.items():
-        for side, _ in SIDES:
-            b = arm.data.bones
-            up, low, cannon = (b[f"{n}.{side}"] for n in chain[:3])
-            l12 = 0.985 * ((up.tail_local - up.head_local).length + (low.tail_local - low.head_local).length)
-            s0, knee = up.head_local, cannon.head_local
-            dz = s0.z - knee.z + 0.015 * s0.z   # with room for the body's bob
-            if dz >= l12:
-                return 0.0
-            half = math.sqrt(l12 * l12 - dz * dz) - abs(knee.y - s0.y)
-            best = min(best, 2 * max(half, 0.0))
-    return best
+def _reach(arm, want, bob):
+    """The longest sweep, up to want, every planted foot can make with its leg reaching the floor
+    and its upper bone turning no more than UPPER_TURN."""
+    def fits(sweep):
+        for end, chain in LEG_CHAINS.items():
+            for side, _ in SIDES:
+                names = [f"{n}.{side}" for n in chain]
+                b = arm.data.bones
+                s0 = b[names[0]].head_local + Vector((0, 0, bob))
+                rest = b[names[3]].tail_local
+                for k in (-0.5, 0.5):
+                    toe = rest + Vector((0, k * sweep, 0))
+                    elbow, knee, fet, _, turn = _leg_pose(b, names, s0, toe, 0.0)
+                    if turn > UPPER_TURN or (fet - s0).length > 0.985 * ((elbow - s0).length + (fet - elbow).length) + 1e-6:
+                        return False
+                    l12 = (b[names[1]].tail_local - b[names[1]].head_local).length + \
+                        (b[names[2]].tail_local - b[names[2]].head_local).length
+                    if (fet - elbow).length > 0.99 * l12:
+                        return False
+        return True
+    sweep = want
+    while sweep > 0.02 and not fits(sweep):
+        sweep *= 0.94
+    return sweep if fits(sweep) else 0.0
 
 
 def make_walk(arm, s):
     sh = s["shoulder_height"]
-    stride = {"hoof": 0.45, "paw": 0.42, "pillar": 0.32}[s["legs"]["type"]] * sh   # the planted foot's sweep
-    stride = min(stride, _reach(arm))   # every foot sweeps the same, so the shortest reach decides
-    lift = 0.1 * sh
+    stride = {"hoof": 0.45, "paw": 0.42, "pillar": 0.26}[s["legs"]["type"]] * sh   # the planted foot's sweep
+    stride = _reach(arm, stride, 0.012 * sh)   # every foot sweeps the same, so the shortest reach decides
+    lift = {"hoof": 0.1, "paw": 0.08, "pillar": 0.05}[s["legs"]["type"]] * sh
     # how far the lower leg folds back in the swing: a horse folds its knee far, a rhino hardly
     fold = {"hoof": {"front": 35.0, "back": 25.0}, "paw": {"front": 25.0, "back": 20.0},
             "pillar": {"front": 10.0, "back": 8.0}}[s["legs"]["type"]]
@@ -799,7 +884,7 @@ def build_quadruped(step):
         horns.data.materials.append(_material("horns", s["colours"]["horns"], 0.55))
     eyes.data.materials.append(_material("eyes", s["colours"]["eyes"], 0.15))
     arm = make_skeleton(s, L)
-    skin(arm, body, [horns, eyes], s)
+    skin(arm, body, [horns, eyes], s, L)
     walk, stance = make_walk(arm, s)
     idle = make_idle(arm, s)
     stretch, feet = report(arm, body, [idle, walk], stance)

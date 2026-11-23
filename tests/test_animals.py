@@ -169,6 +169,8 @@ def test_a_rhino_on_the_four_legged_skeleton_walks_with_planted_feet():
     gates = found["gates"]
     for gate in ("correct_size", "on_floor", "skeleton", "skinned", "triangles", "feet_planted", "skin_follows"):
         assert gates[gate]["pass"], (gate, gates[gate])
+    made = json.loads((folder / "animal.json").read_text(encoding="utf-8"))
+    assert max(made["stretch"].values()) < 2.0, made["stretch"]
     gltf = _glb(folder / "game" / f"{proj['name']}_game.glb")
     assert {a["name"] for a in gltf["animations"]} == {"Idle", "Walk"} and len(gltf["skins"][0]["joints"]) >= 30
     assert found["game"]["triangles"]["game"] <= 20000
