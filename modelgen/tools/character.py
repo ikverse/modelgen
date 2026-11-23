@@ -45,7 +45,11 @@ ARMOUR = ("cuirass", "pauldrons", "gauntlets", "greaves", "helmet")  # rigid: ea
 MATERIALS = {"cuirass": ("plate", "leather"), "pauldrons": ("plate", "leather"), "gauntlets": ("plate", "leather"),
              "greaves": ("plate", "leather"), "helmet": ("plate", "leather"), "gloves": ("leather", "cloth")}
 MATERIAL_DEFAULT = {"gloves": "leather"}  # armour: plate
-HELMET_DETAILS = ("open", "closed")  # an open face with a nose bar, or a closed face with an eye slit
+# cloth that may instead be chainmail (steel rings): only when the sheet says so
+CLOTH_MATERIALS = {"tunic": ("wool", "mail"), "pants": ("cotton", "mail")}
+# open: an open face with a nose bar; closed: a closed face with an eye slit; bare: an open face, no
+# nose bar, the edge above the brows; kettle: a brimmed steel war hat, the face open
+HELMET_DETAILS = ("open", "closed", "bare", "kettle")
 CAPE_LENGTHS = ("knee", "midi", "long")  # a cape's hem: the knee, mid-calf, the ankle
 ROBE_LENGTHS = ("midi", "long")
 BOOT_LENGTHS = ("ankle", "calf", "knee")  # where a boot's shaft ends: over the ankle, mid-calf, under the knee
@@ -337,8 +341,13 @@ def clean_look(raw, sheet, assumed):
                 raise CharacterError(f"{where}.material of a {g['type']} must be one of "
                                      f"{', '.join(MATERIALS[g['type']])}")
             item["material"] = material
+        elif g["type"] in CLOTH_MATERIALS and g.get("material"):
+            if g["material"] not in CLOTH_MATERIALS[g["type"]]:
+                raise CharacterError(f"{where}.material of a {g['type']} must be one of "
+                                     f"{', '.join(CLOTH_MATERIALS[g['type']])}")
+            item["material"] = g["material"]
         elif g.get("material"):
-            raise CharacterError(f"{where}: only {', '.join(MATERIALS)} take a material")
+            raise CharacterError(f"{where}: only {', '.join([*MATERIALS, *CLOTH_MATERIALS])} take a material")
         if g["type"] == "helmet":
             details = g.get("details") or "open"
             if details not in HELMET_DETAILS:
@@ -830,7 +839,8 @@ def catalogue():
                             "bottom (or a dress or a robe, or a onesie alone), one pair of shoes; and one of each: "
                             "cuirass, pauldrons, greaves, gloves or gauntlets, a cape, a hat or a helmet, a bag",
                    "types": list(GARMENT_TYPES), "slots": dict(GARMENT_KIND),
-                   "material": {k: list(v) for k, v in MATERIALS.items()},
+                   "material": {**{k: list(v) for k, v in MATERIALS.items()},
+                                **{k: list(v) for k, v in CLOTH_MATERIALS.items()}},
                    "helmet_details": list(HELMET_DETAILS), "cape_lengths": list(CAPE_LENGTHS),
                    "robe_lengths": list(ROBE_LENGTHS), "boot_lengths": list(BOOT_LENGTHS),
                    "outer": list(OUTER), "lengths": list(SKIRT_LENGTHS),

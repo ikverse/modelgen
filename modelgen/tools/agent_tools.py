@@ -647,10 +647,12 @@ def character_tailor_tools(sink, sheet, project=None):
                         "description": "an outer top only: open, half (done up to mid-chest), closed"},
             "details": {"type": "string", "enum": list(character.DETAILS) + list(character.HELMET_DETAILS),
                         "description": "a leather_jacket: biker (diagonal zip, belt, shoulder straps) or plain; a "
-                                       "helmet: open (face shows, nose bar) or closed (eye slit)"},
-            "material": {"type": "string", "enum": ["plate", "leather", "cloth"],
+                                       "helmet: open (face shows, nose bar), closed (eye slit), bare (face and brows show, "
+                                       "no nose bar) or kettle (a brimmed steel war hat)"},
+            "material": {"type": "string", "enum": ["plate", "leather", "cloth", "wool", "cotton", "mail"],
                          "description": "armour (cuirass, pauldrons, gauntlets, greaves, helmet): plate or leather; "
-                                        "gloves: leather or cloth"}},
+                                        "gloves: leather or cloth; a tunic (wool) or pants (cotton): mail for "
+                                        "chainmail"}},
             "required": ["type", "colour"]}},
         "accessories": {"type": "array", "items": {"type": OBJ}},
         "pieces": {"type": "array", "description": "what no garment makes, built from scratch and fixed to a bone",

@@ -1581,3 +1581,42 @@ def test_plate_gauntlets_are_steel_but_on_the_palm_and_boots_come_tall():
     with pytest.raises(ch.CharacterError, match="length of boots"):
         ch.clean({**GUY, "outfit": [{"type": "boots", "length": "thigh"}]})
     assert set(ch.BOOT_LENGTHS) == set(parts.BOOT_HEIGHT)
+
+
+def test_plates_are_thinned_on_one_surface_before_they_get_their_thickness():
+    """The root of the torn gauntlet fingers and crumpled plate edges: a shell given its thickness
+    and then thinned has its two sides collapsed into each other. Every armour and hat builder now
+    leaves its thickness until it is thinned (_thicken_later, given in _to_share)."""
+    import ast
+    source = (config.PACKAGE / "bpy_lib" / "character_parts.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    builders = {"_shell", "_pauldrons", "_greaves", "_helmet", "_hat", "_gauntlets"}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in builders:
+            calls = {c.func.id for c in ast.walk(node) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
+            assert "_thicken" not in calls, node.name
+    parts = _blender_side("character_parts")
+    assert parts.surface_share(700) == 336 and parts.surface_share(10) == 40
+    assert parts.GAUNTLET_GLOVE >= 600  # steel fingers need the triangles of the hand they replace
+
+
+def test_greaves_run_to_the_ankle_and_the_new_helmets_and_mail_are_on_the_sheet():
+    parts = _blender_side("character_parts")
+    assert parts.GREAVE_TOP < 0.58 and parts.GREAVE_ANKLE <= 0.03  # under the knee guard to the ankle
+    assert set(parts.HELMET_ABOVE_BROWS) == set(ch.HELMET_DETAILS) - {"open", "closed"}
+    for front, side, back in parts.HELMET_ABOVE_BROWS.values():
+        assert front >= 0.045  # above the brows
+    sheet = ch.clean({**GUY, "outfit": [{"type": "tunic", "colour": "#50545a", "material": "mail"},
+                                        {"type": "pants", "material": "mail"}, {"type": "boots"},
+                                        {"type": "helmet", "details": "kettle"}]})[0]
+    got = {g["type"]: g for g in sheet["outfit"]}
+    assert got["tunic"]["material"] == "mail" and got["pants"]["material"] == "mail"
+    assert got["helmet"]["details"] == "kettle"
+    plain = {g["type"]: g for g in ch.clean({**GUY, "outfit": [{"type": "tunic"}, {"type": "pants"}]})[0]["outfit"]}
+    assert "material" not in plain["tunic"] and "material" not in plain["pants"]  # cloth unless asked
+    with pytest.raises(ch.CharacterError, match="material of a tunic"):
+        ch.clean({**GUY, "outfit": [{"type": "tunic", "material": "plate"}]})
+    with pytest.raises(ch.CharacterError, match="take a material"):
+        ch.clean({**GUY, "outfit": [{"type": "jeans", "material": "mail"}]})
+    with pytest.raises(ch.CharacterError, match="details of a helmet"):
+        ch.clean({**GUY, "outfit": [{"type": "helmet", "details": "visor"}]})

@@ -1311,6 +1311,31 @@ def _tuck(obj, m, spec, co0):
     me.update()
 
 
+PENDING_THICK = "mg_pending_thick"  # a plate's thickness, given after it is thinned to its share (_to_share)
+
+
+def _thicken_later(obj, thickness):
+    """A plate, a glove or a helmet: its thickness waits until it is thinned (_to_share), so the
+    thinning works on one surface. Thinning a shell after it has its thickness collapses its two
+    sides into each other: the torn fingers and crumpled plate edges."""
+    if thickness > 0:
+        obj[PENDING_THICK] = float(thickness)
+
+
+def settle_thickness(obj):
+    """Give a plate the thickness it is still waiting for (one never thinned)."""
+    t = obj.get(PENDING_THICK)
+    if t:
+        del obj[PENDING_THICK]
+        _thicken(obj, float(t))
+
+
+def surface_share(share):
+    """How many triangles a plate's one surface may keep so that, given its thickness (two sides
+    and a rim round its edge), it comes to its share."""
+    return max(40, int(share * 0.48))
+
+
 def _thicken(obj, thickness):
     if thickness <= 0:
         return
@@ -1377,8 +1402,10 @@ def _piece(name, made, rig, faces, face_uvs, layer, colour, kind, smooth=0, bias
 
 def cloth_material(name, colour, kind, spec, m):
     """The cloth of one garment (materials.cloth), with what is stitched on it: a waistband, a fly
-    and back pockets on trousers."""
+    and back pockets on trousers. Mail (a tunic or trousers of chainmail) is steel rings instead."""
     from . import materials
+    if kind == "mail":
+        return materials.mail(_rgb(colour), name=name)
     marks = []
     if spec.get("kind") == "bottom" and spec.get("layer") != "under":
         band = m.belt - 0.038
@@ -2998,8 +3025,22 @@ def gear_material(name, colour, material):
 
 
 def _to_share(obj, share):
-    """Thin a piece to its triangle share now (the export then keeps it as it is)."""
+    """Thin a piece to its triangle share now (the export then keeps it as it is). A plate still
+    waiting for its thickness is thinned first, on its one surface, then given it."""
     tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+    pending = obj.get(PENDING_THICK)
+    if pending:
+        want = surface_share(share) if share else tris
+        if tris > want:
+            mod = obj.modifiers.new("share", "DECIMATE")
+            mod.decimate_type = "COLLAPSE"
+            mod.ratio = max(0.02, want / tris)
+            mod.use_collapse_triangulate = True
+            _apply_first(obj, mod)
+            _limit(obj)
+        settle_thickness(obj)
+        obj[cb.KEEP_DETAIL] = True
+        return obj
     if share and tris > share:
         mod = obj.modifiers.new("share", "DECIMATE")
         mod.decimate_type = "COLLAPSE"
@@ -3089,7 +3130,7 @@ def _shell(name, made, m, rig, mask, gap, thick, smooth=8, under=(), source="tig
     _outside(obj, under)
     if thick > 0.0025:
         _lip(obj, min(0.004, thick))
-    _thicken(obj, thick)
+    _thicken_later(obj, thick)
     for p in obj.data.polygons:
         p.use_smooth = True
     return obj
@@ -3365,7 +3406,7 @@ def _pauldrons(spec, made, m, rig, under, colour, mat, body):
         obj = _mesh(f"pauldron_{side}", verts, faces, mat)
         _flip_out(obj, centre)
         _lip(obj, 0.003)
-        _thicken(obj, thick)
+        _thicken_later(obj, thick)
         _one_bone(obj, rig, f"upperarm_{side}")
         _to_share(obj, TRI_SHARE["pauldrons"] // 2)
         out.append(obj)
@@ -3398,6 +3439,7 @@ def _palm_frame(m, side):
     return centre, grip, fwd, palm
 
 
+GAUNTLET_GLOVE = 700  # a plate gauntlet's glove, each hand: steel fingers that stay whole (the hidden cloth gives way)
 KNUCKLE_REACH = 0.015  # a gauntlet's back plate runs this far down each finger from its knuckle
 PALM_FACING = 0.3  # a plate gauntlet's glove: faces turned this much towards the palm stay leather
 
@@ -3433,7 +3475,7 @@ def _gauntlets(spec, made, m, rig, under, colour, mat, gloves_only=False):
             palm_side = palm_faces(normals, _palm_frame(m, side)[3])
             glove.data.polygons.foreach_set("material_index", palm_side.astype(np.int32))
             glove.data.update()
-        _to_share(glove, (TRI_SHARE["gloves"] if gloves_only else TRI_SHARE["gauntlets"] * 0.5) // 2)
+        _to_share(glove, TRI_SHARE["gloves"] // 2 if gloves_only else GAUNTLET_GLOVE)
         out.append(glove)
         if gloves_only:
             continue
@@ -3466,21 +3508,23 @@ def _gauntlets(spec, made, m, rig, under, colour, mat, gloves_only=False):
     return out
 
 
+GREAVE_TOP = 0.54  # a greave starts this far down the leg (0 hip, 1 toe tip): just under the knee guard
+GREAVE_ANKLE = 0.015  # and ends this far above the ankle bone
+
+
 def _greaves(spec, made, m, rig, under, colour, mat, body):
-    """A greave round each shin from below the knee down to the boot's shaft (or the ankle),
-    following the calf, and a knee guard (a small dome) over the front of the knee; both on the calf."""
+    """A greave round each shin from just under the knee guard down to the ankle, over a boot's
+    shaft (as real greaves are worn), following the calf, and a knee guard (a small dome) over the
+    front of the knee; both on the calf."""
     material = spec.get("material", "plate")
     gap, thick = PLATE[material]
     out = []
-    boots = [o for o in under if o.name.startswith(("boots", "shoes", "sneakers", "flats"))]
-    top_of_boot = max((float(_coords(o.data)[:, 2].max()) for o in boots), default=m.ankle + 0.03)
-    low = max(m.ankle + 0.03, top_of_boot - 0.025)  # over the boot's top edge, not flared round its shaft
+    low = m.ankle + GREAVE_ANKLE  # down to the ankle: no cloth shows between the knee and the foot
     for side, chain in (("l", LEG_L), ("r", LEG_R)):
         def shin(mm, idx, s, chain=chain):
             z = mm.v[idx, 2]
-            return (mm.main[idx] == chain[1]) & (mm.along[idx] >= 0.58) & (z >= low)
-        g = _shell(f"greave_{side}", made, m, rig, shin, 0.012, thick, 10,
-                   [o for o in under if not o.name.startswith(("boots", "shoes", "sneakers", "flats"))],
+            return (mm.main[idx] == chain[1]) & (mm.along[idx] >= GREAVE_TOP) & (z >= low)
+        g = _shell(f"greave_{side}", made, m, rig, shin, 0.012, thick, 10, under,
                    shape=_tube(m, chain[:3], 0.6, 0.004, 0.95))
         if g is not None:
             g.data.materials.append(mat)
@@ -3497,7 +3541,7 @@ def _greaves(spec, made, m, rig, under, colour, mat, body):
                     mat)
         _flip_out(cop, centre)
         _lip(cop, 0.002)
-        _thicken(cop, thick)
+        _thicken_later(cop, thick)
         out.append(_to_share(_one_bone(cop, rig, chain[1]), TRI_SHARE["greaves"] * 0.15))
     return out
 
@@ -3616,14 +3660,23 @@ def _head_ring(made, m, cloud, z, gap, n=32):
     return np.array(tuple(c)) + rad / ln0[:, None] * ln[:, None], c, hf
 
 
+# helmets with an open face whose edge sits above the brows: the rim's height above the eyes at the
+# front, the sides and the back. bare: a plain skull cap, no nose bar; kettle: a brimmed war hat
+HELMET_ABOVE_BROWS = {"bare": (0.05, 0.015, -0.02), "kettle": (0.055, 0.03, 0.0)}
+KETTLE_BRIM, KETTLE_DROP = 0.065, 0.03  # how far out and down a kettle hat's brim reaches
+
+
 def _helmet(spec, made, m, rig, trees, colour, mat):
     material = spec.get("material", "plate")
     gap, thick = (0.012, 0.0032) if material == "plate" else (0.012, 0.0045)
-    closed = spec.get("details", "open") == "closed"
+    details = spec.get("details", "open")
+    closed = details == "closed"
     hf = _head_frame(made, m)
     below_eye = hf["eye_z"] - hf["chin"]
     if closed:  # the whole head to under the chin, the nape covered
         rim = _rim(hf, -below_eye - 0.012, -below_eye - 0.01, -below_eye + 0.005)
+    elif details in HELMET_ABOVE_BROWS:  # a skull cap whose front edge sits above the brows
+        rim = _rim(hf, *HELMET_ABOVE_BROWS[details])
     else:       # a skull over the brow, the ears and the back of the head
         rim = _rim(hf, 0.035, 0.012, -0.02)
     narrow = (lambda d, z: 1.0 - 0.12 * _step(hf["eye_z"] - z, 0.0, below_eye)) if closed else None
@@ -3631,6 +3684,7 @@ def _helmet(spec, made, m, rig, trees, colour, mat):
     crown = lambda d, t: 0.03 * max(0.0, 1.0 - t / 0.55) ** 2
     obj, pts, _ = _cap_dome("helmet", made, m, trees, rim, gap, mat, rows=11, cols=28, cone=0.22, scale=narrow,
                             extra=crown)
+    edge = np.array([tuple(p) for p in pts[-1]], dtype=float)  # the rim, before the slit and the lip
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     if closed:  # the eye slit: a band across the front at the eyes
@@ -3645,9 +3699,21 @@ def _helmet(spec, made, m, rig, trees, colour, mat):
     bm.to_mesh(obj.data)
     bm.free()
     _lip(obj, 0.003)
-    _thicken(obj, thick)
+    _thicken_later(obj, thick)
     out = [obj]
-    if not closed:  # the nose bar, from the brow to the tip of the nose
+    if details == "kettle":  # a kettle hat: a brim all round, sloping down and out from the rim
+        mid = np.array(tuple(hf["centre"]))
+        rad = edge - mid
+        unit = rad / np.maximum(np.linalg.norm(rad[:, :2], axis=1), 1e-6)[:, None]
+        unit[:, 2] = 0.0
+        rings = [edge - unit * 0.004] + [edge + unit * KETTLE_BRIM * t - np.array([0, 0, KETTLE_DROP * t])
+                                         for t in (0.5, 1.0)]
+        brim = _mesh("helmet_brim", [tuple(p) for r in rings for p in r], _grid_faces(3, len(edge), wrap=True), mat)
+        _flip_out(brim, hf["centre"])
+        _lip(brim, 0.002)
+        _thicken_later(brim, thick)
+        out.append(brim)
+    if details == "open":  # the nose bar, from the brow to the tip of the nose
         face_trees = trees
         bm = bmesh.new()
         top_z, low_z = rim(Vector((0, -1, 0))) + 0.01, hf["eye_z"] - 0.045
@@ -3673,7 +3739,7 @@ def _helmet(spec, made, m, rig, trees, colour, mat):
         out.append(nasal)
     for o in out:
         _one_bone(o, rig, "head")
-        _to_share(o, TRI_SHARE["helmet"] * (0.9 if o.name == "helmet" else 0.1))
+        _to_share(o, TRI_SHARE["helmet"] * (0.9 if o.name == "helmet" else 0.1) if len(out) > 1 else TRI_SHARE["helmet"])
     return out, rim
 
 
@@ -3685,7 +3751,7 @@ def _hat(spec, made, m, rig, trees, colour, mat):
         rim = _rim(hf, 0.045, 0.005, -0.03) if kind == "beanie" else _rim(hf, 0.06, 0.035, 0.012)
         cuff = (lambda d, t: 0.006 * _step(np.array(t), 0.75, 0.9)) if kind == "beanie" else None
         dome, pts, _ = _cap_dome(kind, made, m, trees, rim, 0.007, mat, rows=9, cols=24, extra=cuff)
-        _thicken(dome, 0.003)
+        _thicken_later(dome, 0.003)
         out.append(dome)
         if kind == "cap":  # the peak: a curved plate out from the front of the rim
             front = [p for p in pts[-1] if p[1] < hf["centre"].y - 0.02]
@@ -3696,7 +3762,7 @@ def _hat(spec, made, m, rig, trees, colour, mat):
                               p[2] - 0.006 * k - 0.012 * (k / 2) ** 2) for p in front])
             verts = [v for r in rows for v in r]
             peak = _mesh("cap_peak", verts, _grid_faces(len(rows), len(front)), mat)
-            _thicken(peak, 0.004)
+            _thicken_later(peak, 0.004)
             out.append(peak)
         rim_fn = rim
     else:  # a crown and a brim all round (a brimmed hat; a pointed hat's crown is a tall bent cone)
@@ -3721,7 +3787,7 @@ def _hat(spec, made, m, rig, trees, colour, mat):
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
         bm.to_mesh(crown.data)
         bm.free()
-        _thicken(crown, 0.003)
+        _thicken_later(crown, 0.003)
         out.append(crown)
         wide = 0.07 if kind == "brimmed_hat" else 0.085
         rad = ring - np.array(tuple(c))
@@ -3730,7 +3796,7 @@ def _hat(spec, made, m, rig, trees, colour, mat):
         brim_rings[2] = brim_rings[2] + np.array([0, 0, 0.008])  # its edge turned up a little
         bverts = [tuple(p) for r in brim_rings for p in r]
         brim = _mesh(f"{kind}_brim", bverts, _grid_faces(3, len(ring), wrap=True), mat)
-        _thicken(brim, 0.004)
+        _thicken_later(brim, 0.004)
         out.append(brim)
     for o in out:
         _one_bone(o, rig, "head")
@@ -4257,6 +4323,7 @@ def dress_up(look, made, rig, parts):
         bpy.context.view_layer.update()
         objs, rim = gear(g, made, m, rig, made_parts, parts.get("body"), g.get("colour", "#777777"))
         for obj in objs:
+            settle_thickness(obj)  # every plate has its thickness before the next piece goes over it
             made_parts[obj.name] = obj
         if rim is not None:
             covered_head = (rim, g.get("type") == "helmet" and g.get("details") == "closed")
