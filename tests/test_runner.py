@@ -18,12 +18,12 @@ PLAN_MODELS = {
     "researcher": "claude-sonnet-5-5", "caster": "claude-haiku-5-5", "router": "claude-sonnet-5-5",
     "engineer": "claude-sonnet-5-5",
     "character_designer": "claude-sonnet-5-5", "character_tailor": "claude-sonnet-5-5",
-    "character_hair": "claude-sonnet-5-5", "sorter": "claude-haiku-5-5",
+    "character_hair": "claude-sonnet-5-5", "sorter": "claude-haiku-5-5", "animal_designer": "claude-sonnet-5-5",
 }
 # who they sit in for on the map
 SEATS = {"shell_architect": "architect", "shell_builder": "builder", "researcher": "brief", "caster": "brief", "router": "director",
          "engineer": "brief", "character_designer": "brief", "character_tailor": "builder",
-         "character_hair": "builder", "sorter": "brief"}
+         "character_hair": "builder", "sorter": "brief", "animal_designer": "brief"}
 
 
 def result_message(**kw):
