@@ -159,15 +159,23 @@ def loft(bm, pts, rx, rz, ref=Vector((0, 0, 1)), caps=True, rz_low=None, round_e
 
 
 def _dense(keys, n=6):
-    """Points along the key points (straight between them), n per span, with each key's values
-    interpolated: keys are (point, rx, rz)."""
+    """Points along a smooth curve through the key points (a Catmull-Rom spline, so the tube has no
+    kink at a key), n per span, each key's radii following the same curve: keys are (point, rx, rz)."""
+    def at(i):
+        return keys[max(0, min(len(keys) - 1, i))]
+
+    def spline(a, b, c, d, k):
+        return 0.5 * ((2 * b) + (c - a) * k + (2 * a - 5 * b + 4 * c - d) * k * k + (3 * b - a - 3 * c + d) * k ** 3)
     pts, rx, rz = [], [], []
-    for (p0, a0, b0), (p1, a1, b1) in zip(keys, keys[1:]):
-        for i in range(n):
-            k = i / n
-            pts.append(p0.lerp(p1, k))
-            rx.append(a0 + (a1 - a0) * k)
-            rz.append(b0 + (b1 - b0) * k)
+    for i in range(len(keys) - 1):
+        k0, k1, k2, k3 = at(i - 1), at(i), at(i + 1), at(i + 2)
+        for j in range(n):
+            k = j / n
+            pts.append(spline(k0[0], k1[0], k2[0], k3[0], k))
+            lo, hi = sorted((k1[1], k2[1]))
+            rx.append(max(lo * 0.9, min(hi * 1.1, spline(k0[1], k1[1], k2[1], k3[1], k))))
+            lo, hi = sorted((k1[2], k2[2]))
+            rz.append(max(lo * 0.9, min(hi * 1.1, spline(k0[2], k1[2], k2[2], k3[2], k))))
     p, a, b = keys[-1]
     return pts + [p], rx + [a], rz + [b]
 
@@ -347,9 +355,24 @@ def build_body(s, L, budget):
     bpy.context.view_layer.objects.active = obj
     mod = obj.modifiers.new("remesh", "REMESH")
     mod.mode, mod.voxel_size, mod.use_smooth_shade = "VOXEL", voxel, True
+    h.apply_modifiers(obj)
+    # the trunk and the tops of the legs are smoothed hard, so a leg flows into the body with no
+    # crease; the head, ears, tail and lower legs keep their shape
+    soft = obj.vertex_groups.new(name="soft")
+    knee = max(L["front"]["knee"].z, L["back"]["hock"].z)
+    y0, y1 = L["yc"] + 0.06 * s["body_length"], L["yr"] - 0.02 * s["body_length"]
+    band = 0.08 * s["body_length"]
+    for v in obj.data.vertices:
+        along = min(1.0, max(0.0, (v.co.y - y0) / band)) * min(1.0, max(0.0, (y1 - v.co.y) / band))
+        up = min(1.0, max(0.0, (v.co.z - knee) / (0.12 * sh)))
+        if along * up > 0:
+            soft.add([v.index], along * up, "REPLACE")
+    hard = obj.modifiers.new("blend", "LAPLACIANSMOOTH")
+    hard.iterations, hard.lambda_factor, hard.use_volume_preserve, hard.vertex_group = 40, 1.5, True, "soft"
     sm = obj.modifiers.new("smooth", "LAPLACIANSMOOTH")
     sm.iterations, sm.lambda_factor, sm.use_volume_preserve = 4, 0.4, True
     h.apply_modifiers(obj)
+    obj.vertex_groups.remove(obj.vertex_groups["soft"])
     obj.data.calc_loop_triangles()
     have = len(obj.data.loop_triangles)
     if have > budget:
@@ -591,9 +614,11 @@ def skin(arm, body, extras, s, L):
         for side, sg in SIDES:
             a, b = seg[f"ear.{side}"]
             d, kk = _segment_distance(co, a, b)
-            if co.x * sg > 0 and d < max(s["ears"]["width"], 0.02) * 0.9 and kk > 0.02:
-                share = _smooth((kk - 0.05) / 0.3)
-                out = {"head": 1 - share, f"ear.{side}": share}
+            reach = max(s["ears"]["width"], 0.02)
+            if co.x * sg > 0 and d < reach:   # more of the ear the further up it and the nearer its line
+                share = _smooth(kk / 0.6) * _smooth((reach - d) / (0.8 * reach))
+                out = {n: x * (1 - share) for n, x in out.items()}
+                out[f"ear.{side}"] = share
         table[v.index] = out
     for i, own in table.items():
         top = sorted(own.items(), key=lambda kv: -kv[1])[:4]
