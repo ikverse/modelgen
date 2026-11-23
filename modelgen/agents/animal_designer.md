@@ -21,6 +21,12 @@ cannot be built. Fix it and submit again. Then stop.
 - `body_length` is the trunk only, from the front of the chest to the rump (not the head, neck or
   tail). `body_depth` is from the withers to the underside of the chest; `body_width` across the
   ribs.
+- Always give `weight_kg`, a typical adult's weight, and size the trunk's girth from it: the trunk
+  as a tube (pi/4 x width x depth x length x 1000) comes to about the animal's weight in kg. The
+  sheet is sent back if the trunk is too thin or too thick for that weight. Heavy animals are much
+  wider than they look in side photos: a white rhinoceros weighs about 2,200 kg, its trunk is about
+  2.6 m long, 1.25 m wide and 1.05 m deep, with a short thick neck (about 0.45 m long) and a head
+  about 0.45 m wide.
 - `neck_raise_deg` is how far the neck rises above level (a horse about 45, a rhino about 5 to 10,
   a cat about 30). `head_drop_deg` is how far the face points down from level (a rhino about 30 to
   40, a horse grazing much more; standing, about 50).

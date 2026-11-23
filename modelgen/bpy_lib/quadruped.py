@@ -456,85 +456,86 @@ def make_skeleton(s, L):
     return arm
 
 
-def skin(arm, body, extras):
-    """Bone-heat weights on the body (each vertex at most four bones, normalised; a vertex the
-    heat misses goes to its nearest bone); the horns and eyes follow the head."""
-    for o in bpy.context.scene.objects:
-        o.select_set(o in (arm, body))
-    bpy.context.view_layer.objects.active = arm
-    try:
-        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-    except RuntimeError:
-        bpy.ops.object.parent_set(type="ARMATURE_ENVELOPE")
-    deform = [b.name for b in arm.data.bones if b.use_deform]
-    groups = {g.name: g for g in body.vertex_groups}
-    for name in deform:
-        if name not in groups:
-            groups[name] = body.vertex_groups.new(name=name)
-    index = {g.index: g.name for g in body.vertex_groups}
-    heads = {b.name: (b.head_local, b.tail_local) for b in arm.data.bones if b.use_deform}
+BODY_BONES = ("pelvis", "spine1", "spine2", "chest", "neck1")
 
-    def nearest(p):
-        best, dist = None, math.inf
-        for name, (a, b) in heads.items():
-            ab = b - a
-            k = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
-            dd = (a + ab * k - p).length
-            if dd < dist:
-                best, dist = name, dd
-        return best
 
-    parent = {b.name: b.parent.name for b in arm.data.bones if b.parent is not None}
+def _segment_distance(p, a, b):
+    ab = b - a
+    k = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
+    return (a + ab * k - p).length
 
-    def held(name, co):
-        """A lower leg bone holds only the skin below its own top (the skin above it, the flank
-        or the shoulder, follows the bone above): the bone the vertex goes to."""
-        while name in LOWER_LEG and co.z > arm.data.bones[name].head_local.z + 0.04 * reach:
-            name = parent[name]
-        return name
 
-    reach = max(b.head_local.z for b in arm.data.bones)
+def bone_radii(arm, s):
+    """How thick the body is around each bone: a bone owns the skin about this far from it."""
+    up, low, foot = (s["legs"][k] for k in ("upper_thickness", "lower_thickness", "foot_size"))
+    trunk = (s["body_width"] + s["body_depth"]) / 4
+    radii = {"pelvis": trunk, "spine1": trunk, "spine2": trunk, "chest": trunk,
+             "neck1": max(s["neck_thickness"] / 2, trunk * 0.7), "neck2": s["neck_thickness"] / 2,
+             "head": s["head_depth"] / 2, "ear.L": s["ears"]["width"] / 2, "ear.R": s["ears"]["width"] / 2}
+    for i in range(4):   # the last tail bone carries the tuft, about three times the tail's thickness
+        radii[f"tail{i + 1}"] = max(s["tail"]["thickness"], 0.01) * (3.0 if i == 3 and s["tail"]["tuft"] else 1.0)
+    for side, _ in SIDES:
+        radii.update({f"shoulder.{side}": trunk, f"upperarm.{side}": up * 0.95, f"thigh.{side}": up * 1.0,
+                      f"forearm.{side}": (up + low) / 2, f"shin.{side}": (up + low) / 2,
+                      f"cannon_front.{side}": low, f"cannon_back.{side}": low,
+                      f"foot_front.{side}": foot, f"foot_back.{side}": foot})
+    return radii
+
+
+def skin(arm, body, extras, s):
+    """The skin weights, from where each vertex lies: every bone owns the skin within its own
+    thickness of it (distance over that thickness, weighted by its inverse fourth power), a leg
+    bone only its own leg's skin (within 1.6 of its thickness, and a lower leg bone only below its
+    top: the chest, belly and flank beside a leg follow the body), then blended over the joints;
+    at most four bones a vertex, normalised. The horns and eyes follow the head."""
+    body.parent = arm
+    mod = body.modifiers.new("skeleton", "ARMATURE")
+    mod.object = arm
+    radii = bone_radii(arm, s)
+    seg = {b.name: (b.head_local.copy(), b.tail_local.copy()) for b in arm.data.bones if b.use_deform}
+    groups = {name: body.vertex_groups.new(name=name) for name in seg}
+    legs = set(LOWER_LEG) | {f"{b}.{side}" for b in ("upperarm", "thigh") for side in ("L", "R")}
+    small = {"ear.L", "ear.R"} | {f"tail{i + 1}" for i in range(4)}
     table = {}
     for v in body.data.vertices:
-        merged = {}
-        for g in v.groups:
-            name = index.get(g.group)
-            if name in heads and g.weight > 1e-4:
-                name = held(name, v.co)
-                merged[name] = merged.get(name, 0.0) + g.weight
-        ws = sorted(((w, n) for n, w in merged.items()), reverse=True)
-        for g in list(v.groups):
-            body.vertex_groups[g.group].remove([v.index])
-        if not ws:
-            continue
-        table[v.index] = {n: w for w, n in ws}
-    for v in body.data.vertices:
-        if v.index not in table:
-            table[v.index] = {nearest(v.co): 1.0}
-    # blend each joint over a wider band (fewer sharp creases): each vertex's weights move halfway
-    # to its neighbours' a few times; then at most four bones a vertex, normalised
+        co = v.co
+        found = []
+        for name, (a, b) in seg.items():
+            d = _segment_distance(co, a, b)
+            r = radii.get(name, 0.1)
+            if name in legs:
+                if d > 1.6 * r:
+                    continue
+                if name in LOWER_LEG and co.z > a.z + 0.03 * s["shoulder_height"]:
+                    continue
+            if name in small and d > 2.5 * r:
+                continue
+            found.append((max(d / r, 0.05) ** -4, name))
+        if not found:
+            found = [(1.0, min(BODY_BONES, key=lambda n: _segment_distance(co, *seg[n])))]
+        found.sort(reverse=True)
+        table[v.index] = {n: w for w, n in found[:4]}
     near = {i: [] for i in table}
     for e in body.data.edges:
         a, b = e.vertices
         near[a].append(b)
         near[b].append(a)
-    for _ in range(4):
+    for _ in range(3):
         new = {}
         for i, own in table.items():
-            mix = dict((n, w * 0.5) for n, w in own.items())
+            tot = sum(own.values()) or 1.0
+            mix = {n: 0.5 * w / tot for n, w in own.items()}
             for j in near[i]:
+                tj = sum(table[j].values()) or 1.0
                 for n, w in table[j].items():
-                    mix[n] = mix.get(n, 0.0) + 0.5 * w / len(near[i])
+                    mix[n] = mix.get(n, 0.0) + 0.5 * w / tj / max(len(near[i]), 1)
             new[i] = mix
         table = new
-    for g in list(body.vertex_groups):
-        if g.name in heads:
-            g.remove([v.index for v in body.data.vertices])
     for i, own in table.items():
         top = sorted(own.items(), key=lambda kv: -kv[1])[:4]
         total = sum(w for _, w in top) or 1.0
         for n, w in top:
-            if w / total > 1e-3:
+            if w / total > 0.02:
                 groups[n].add([i], w / total, "REPLACE")
     for obj in extras:
         if obj is None:
@@ -542,8 +543,8 @@ def skin(arm, body, extras):
         obj.parent = arm
         g = obj.vertex_groups.new(name="head")
         g.add([v.index for v in obj.data.vertices], 1.0, "REPLACE")
-        mod = obj.modifiers.new("skeleton", "ARMATURE")
-        mod.object = arm
+        m = obj.modifiers.new("skeleton", "ARMATURE")
+        m.object = arm
 
 
 # --- the clips ----------------------------------------------------------------------------------
@@ -798,7 +799,7 @@ def build_quadruped(step):
         horns.data.materials.append(_material("horns", s["colours"]["horns"], 0.55))
     eyes.data.materials.append(_material("eyes", s["colours"]["eyes"], 0.15))
     arm = make_skeleton(s, L)
-    skin(arm, body, [horns, eyes])
+    skin(arm, body, [horns, eyes], s)
     walk, stance = make_walk(arm, s)
     idle = make_idle(arm, s)
     stretch, feet = report(arm, body, [idle, walk], stance)

@@ -84,6 +84,18 @@ def test_the_four_legged_sheet_is_checked_and_completed():
             animals.clean_sheet(bad)
 
 
+def test_the_trunk_must_be_wide_enough_for_the_weight():
+    sheet, _ = animals.clean_sheet({**RHINO, "weight_kg": 2200})
+    assert sheet["weight_kg"] == 2200 and animals.clean_sheet(RHINO)[0]["weight_kg"] is None
+    narrow = {**RHINO, "weight_kg": 2200, "body_width": 0.8, "body_depth": 0.85}   # a lanky rhino
+    with pytest.raises(animals.SheetError, match=r"body_width 0.8 m and body_depth 0.85 m are too thin") as err:
+        animals.clean_sheet(narrow)
+    assert "about body_width 1.0" in str(err.value)
+    with pytest.raises(animals.SheetError, match="too thick"):
+        animals.clean_sheet({**RHINO, "weight_kg": 900})
+    assert "weight_kg" in animals.sheet_schema()
+
+
 def test_animal_checks_hold_size_floor_skin_and_feet():
     made = {"height": 2.1, "width": 0.6, "length": 2.5, "ground": 0.0, "bones": 50, "clips": [{"name": "Walk"}],
             "unweighted": {"horse": 0}, "max_influences": 4, "triangles": 2182}
@@ -155,9 +167,8 @@ def test_a_rhino_on_the_four_legged_skeleton_walks_with_planted_feet():
     folder = pipeline.version_dir(proj["name"], out["version"])
     found = json.loads((folder / "checks.json").read_text(encoding="utf-8"))
     gates = found["gates"]
-    for gate in ("correct_size", "on_floor", "skeleton", "skinned", "triangles", "feet_planted"):
+    for gate in ("correct_size", "on_floor", "skeleton", "skinned", "triangles", "feet_planted", "skin_follows"):
         assert gates[gate]["pass"], (gate, gates[gate])
-    assert "skin_follows" in gates   # measured and reported; experimental, not yet within 2.5x in the walk
     gltf = _glb(folder / "game" / f"{proj['name']}_game.glb")
     assert {a["name"] for a in gltf["animations"]} == {"Idle", "Walk"} and len(gltf["skins"][0]["joints"]) >= 30
     assert found["game"]["triangles"]["game"] <= 20000

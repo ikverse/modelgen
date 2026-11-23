@@ -12,6 +12,7 @@ says how it is made (colour, size), `changed` applies a change asked for in word
 
 import copy
 import json
+import math
 import re
 import sys
 
@@ -275,6 +276,22 @@ def clean_sheet(raw):
             raise SheetError(f"{key} {v} is outside {lo}-{hi}")
         out[key] = round(v, 4)
     out["hump"] = round(out["hump"] * sh, 4)  # given as a share of the shoulder height, kept in metres
+    out["weight_kg"] = None
+    if raw.get("weight_kg") not in (None, ""):
+        kg = _num(raw["weight_kg"], "weight_kg")
+        if not 0.2 <= kg <= 12000:
+            raise SheetError(f"weight_kg {kg} is outside 0.2-12000 kg")
+        out["weight_kg"] = round(kg, 1)
+        # the trunk as an elliptic tube of water-dense flesh: a real trunk tapers and the head, neck
+        # and legs carry the rest, so the tube comes to about 0.75-1.3 x the whole animal's weight
+        tube = math.pi / 4 * out["body_width"] * out["body_depth"] * out["body_length"] * 1000
+        if not 0.75 <= tube / kg <= 1.3:
+            k = math.sqrt(kg / tube)
+            raise SheetError(
+                f"body_width {out['body_width']} m and body_depth {out['body_depth']} m are too "
+                f"{'thin' if tube < kg else 'thick'} for {kg:g} kg with a {out['body_length']} m trunk "
+                f"(the trunk holds about {tube:.0f} kg): about body_width {out['body_width'] * k:.2f} m "
+                f"and body_depth {out['body_depth'] * k:.2f} m fit that weight")
     legs = dict(raw.get("legs") or {})
     kind = str(legs.get("type") or "hoof").lower()
     if kind not in LEG_TYPES:
@@ -352,6 +369,7 @@ def quadruped_step(sheet):
 def sheet_schema():
     """What the animal designer fills in, for its prompt."""
     return {"species": "the animal's name", "shoulder_height": "metres, at the withers (required)",
+            "weight_kg": "a typical adult's weight, kg (the trunk's width and depth are checked against it)",
             **{k: f"metres (default {v[2]} x shoulder height)" for k, v in _SHARE.items()},
             **{k: f"default {v[2]}, range {v[0]} to {v[1]}" for k, v in _PLAIN.items()},
             "legs": {"type": list(LEG_TYPES), "upper_thickness": "radius, m", "lower_thickness": "radius, m",
