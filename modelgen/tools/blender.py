@@ -86,6 +86,15 @@ try:
         elif kind == "character":
             from bpy_lib import character_body
             result["outputs"]["character"] = character_body.build_character(step)
+        elif kind == "animal":
+            from bpy_lib import animals
+            if step.get("scan"):  # the catalogue: every pack file read in turn
+                result["outputs"]["animal"] = {k: animals.scan(p) for k, p in step["scan"].items()}
+            else:
+                result["outputs"]["animal"] = animals.build_animal(step)
+        elif kind == "quadruped":
+            from bpy_lib import quadruped
+            result["outputs"]["animal"] = quadruped.build_quadruped(step)
         elif kind == "rig_report":
             from bpy_lib import character_body
             result["outputs"]["rig_report"] = character_body.rig_report()

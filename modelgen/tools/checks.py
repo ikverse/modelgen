@@ -311,6 +311,57 @@ def character_checks(made, rig, sheet, floor_tolerance=None):
     return out
 
 
+ANIMAL_SIZE_TOLERANCE = 0.03   # the animal's height or length within 3% of what was asked
+ANIMAL_MAX_STRETCH = 2.5       # the four-legged skin: an edge at most 2.5x its rest length in the clips
+ANIMAL_MAX_SINK_M = 0.03       # a planted foot at most 3 cm under or over the floor in the walk
+
+
+def animal_checks(made, want, budget, floor_tolerance=None):
+    """The checks an animal from the animal path is held to: the real size asked for (want:
+    {"height"} or {"length"} in metres), standing on the floor, a skeleton with clips, every vertex
+    skinned with at most four bones, within the triangle limit; and, for the four-legged skeleton,
+    the skin following the bones in its clips and the planted feet staying on the floor in the walk
+    (from bpy_lib.animals / bpy_lib.quadruped)."""
+    tol = floor_tolerance if floor_tolerance is not None else float(config.get("model", "floor_tolerance_m", 0.002))
+    made, want = made or {}, want or {}
+    gates = {}
+    key = "height" if want.get("height") else "length"
+    asked = float(want.get(key) or 0)
+    got = float(made.get(key) or 0)
+    if key == "length":
+        got = max(got, float(made.get("width") or 0))  # a ray's span is its width
+    gates["correct_size"] = {"pass": asked > 0 and abs(got - asked) <= ANIMAL_SIZE_TOLERANCE * asked,
+                             "detail": f"{got:.2f} m {'tall' if key == 'height' else 'long'}, asked for {asked:.2f} m"}
+    ground = float(made.get("ground") or 0)
+    gates["on_floor"] = {"pass": abs(ground) <= max(tol, 0.005), "detail": f"lowest point at Z = {ground:.4f} m"}
+    clips = [c["name"] for c in made.get("clips") or []]
+    gates["skeleton"] = {"pass": int(made.get("bones") or 0) >= 5 and bool(clips),
+                         "detail": f"{made.get('bones') or 0} bones, clips: {', '.join(clips) or 'none'}"}
+    loose = {k: v for k, v in (made.get("unweighted") or {}).items() if v}
+    most = int(made.get("max_influences") or 0)
+    gates["skinned"] = {"pass": not loose and 0 < most <= 4, "detail": (
+        f"every vertex follows the skeleton, at most {most} bones each" if not loose and most <= 4 else
+        ("vertices with no bone: " + ", ".join(f"{k} ({v})" for k, v in loose.items())) if loose else
+        f"a vertex follows {most} bones (a game engine takes 4)")}
+    tris = int(made.get("triangles") or 0)
+    gates["triangles"] = {"pass": 0 < tris <= int(budget), "detail": f"{tris} triangles, the limit is {int(budget)}"}
+    stretch = made.get("stretch") or {}
+    if stretch:
+        worst_clip = max(stretch, key=stretch.get)
+        gates["skin_follows"] = {"pass": stretch[worst_clip] <= ANIMAL_MAX_STRETCH, "detail": (
+            f"in the clips edges stretch at most {stretch[worst_clip]:.2f}x ({worst_clip.replace('_', ' ')})")}
+    feet = made.get("feet") or {}
+    if feet:
+        bad = {k: v for k, v in feet.items() if float(v) > ANIMAL_MAX_SINK_M}
+        gates["feet_planted"] = {"pass": not bad, "detail": (
+            "in the walk every planted foot stays within "
+            f"{max(float(v) for v in feet.values()) * 100:.1f} cm of the floor" if not bad else
+            "planted feet leave the floor in the walk: " + ", ".join(f"{k} ({v * 100:.0f} cm)" for k, v in bad.items()))}
+    warnings = list(made.get("warnings") or [])
+    return {"passed": all(g["pass"] for g in gates.values()), "gates": gates, "warnings": warnings,
+            "triangles": tris}
+
+
 MAX_POKE = 0.05  # share of the skin next to clothes that may show through them in a pose
 CROPPED_STYLES = ("bald", "buzz")  # no hair to cover the scalp: the scalp itself (tinted) is the hair
 MIN_SCALP = 0.80        # share of the top of the scalp the hair must cover (full short hair measures 84-90%)

@@ -1,0 +1,16 @@
+Animal packs by Quaternius (https://quaternius.com), CC0 1.0 Universal (public domain):
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Anyone may use, change and share these models, including in commercial work, with no credit
+required. ModelGen credits them anyway (CREDITS.md).
+
+quaternius_animals    Ultimate Animated Animal Pack   https://quaternius.com/packs/ultimateanimatedanimals.html
+quaternius_farm       Farm Animal Pack                https://quaternius.com/packs/farmanimal.html
+quaternius_fish       Animated Fish Pack              https://quaternius.com/packs/animatedfish.html
+quaternius_dinosaurs  Animated Dinosaur Pack          https://quaternius.com/packs/animateddinosaurs.html
+
+The GLB files were downloaded on 2026-11-23 from Poly Pizza, which hosts the same Quaternius models
+with each marked "CC0 1.0" (https://poly.pizza/u/Quaternius; bundles Animated-Animal-Pack-ILAPXeUYiS,
+Farm-Animal-Pack-1kUvRTPLzT, Animated-Fish-Bundle-ZkGbjS8m8g, Animated-Dinosaur-Bundle-SmoLdBLO2K).
+Files are unchanged; three fish were renamed Fish_1, Fish_2 and Fish_3, the manta ray Manta_Ray and
+the T-Rex T_Rex. The dinosaur pack's Triceratops is left out (its file lies on its side).

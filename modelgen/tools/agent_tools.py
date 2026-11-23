@@ -596,6 +596,29 @@ CHARACTER_SCHEMA = {"type": OBJ, "properties": {
     "required": ["character"]}
 
 
+def animal_designer_tools(sink):
+    """submit_animal: the four-legged sheet is checked by the same code that builds it
+    (tools.animals.clean_sheet); a sheet that cannot be built comes back with the field named."""
+    from . import animals
+
+    def submit(args):
+        try:
+            sheet, assumed = animals.clean_sheet(args.get("animal") or {})
+        except animals.SheetError as exc:
+            return {"ok": False, "error": str(exc)}
+        sink.update(sheet=sheet, assumed=assumed, notes=str(args.get("notes") or ""))
+        return {"ok": True, "animal": animals.describe_sheet(sheet), "filled_in": assumed}
+
+    schema = {"type": OBJ, "properties": {
+        "animal": {"type": OBJ, "description": "the four-legged sheet: species, shoulder_height and the other "
+                                               "measurements in metres, legs, tail, ears, horns, colours, source"},
+        "notes": {"type": "string", "description": "anything the person should know: a feature the four-legged "
+                                                   "skeleton cannot make (a trunk, wings, stripes)"}},
+        "required": ["animal"]}
+    return [AgentTool("submit_animal", "Submit the four-legged animal's sheet. It is checked at once: a mistake "
+                      "comes back with the field named; fix it and submit again.", schema, submit)]
+
+
 def character_designer_tools(sink, project=None):
     """submit_character: the sheet is checked by the same code that builds it (tools.character); a
     sheet that cannot be built comes back with the field named, to fix and submit again. With a

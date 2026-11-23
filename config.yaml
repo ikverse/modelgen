@@ -54,6 +54,15 @@ game:
 cars:
   generator: agents
 
+# How a request for a real animal is built (tools/animals.py). pack: the closest rigged, animated
+# animal from the free Quaternius packs in assets_cc0\animals (CC0), with its clips, in seconds and
+# with no build team. four_legged: experimental; a four-legged animal no pack has (a rhino, a cat) is
+# designed by the animal designer and built on a four-legged skeleton with made-in-code walk and idle
+# clips (a smooth one-piece body, no fine detail). false: such an animal goes to the team as before.
+animals:
+  pack: true
+  four_legged: false
+
 # How a request for a person is built: the character designer writes a character sheet, then the
 # body, its 53-bone game skeleton and skin weights are made from the CC0 MakeHuman body data in this
 # folder (as packaged by the Anny body model), with no build team. Without the folder, the team
@@ -119,6 +128,7 @@ caps:
   character_designer: {max_turns: 6, max_budget_usd: 0.30}   # turns a request for a person into a character sheet
   character_tailor:   {max_turns: 5, max_budget_usd: 0.25}   # chooses the character's clothes
   character_hair:     {max_turns: 5, max_budget_usd: 0.25}   # chooses the character's hair, brows and face
+  animal_designer:    {max_turns: 6, max_budget_usd: 0.30}   # turns a request for a four-legged animal into its sheet
 
 updates:
   # An installed copy checks this GitHub repository's latest release (only its version is read).
