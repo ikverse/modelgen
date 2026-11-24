@@ -402,6 +402,30 @@ Four body plans, each with its own sheet and real-size table:
 
 **Gap that stays**: boats and aircraft get only a simple lofted hull or fuselage in this stage.
 
+### Stage 3 as built (session 2C)
+
+29 types on the five plans: `paths/vehicle.py`, `tools/vehicle.py` (cleaner, layout, checks),
+`bpy_lib/vehicle_kit.py`, `vehicle_types.yaml`. Every type builds in Blender and passes its checks
+(wheelbase, wheel size, nose or hood length, wheels on the ground, both sides alike, dark glass).
+The hardest cases, a British 4-6-2 with tender and a 20 t excavator, are in `samples_vehicle.jpg`.
+Two things were changed from the change list: doors stay sunk panels in `k.vehicle_body`, and the
+family keeps its own light (the car studio washes a long vehicle out, as `test_objects` says).
+
+**What Phase 3 must join**
+
+1. Scenes: `paths.build("vehicle", sheet, "background")` already gives a cheaper vehicle (fewer
+   segments, no spokes or grousers); a scene places it on a road or track, and a rail vehicle's
+   `track: false` drops its own piece of track when the scene lays its own rails.
+2. Retire the old `vehicle` family's plan and build rules for whole vehicles; keep them for the
+   team's custom parts (a crane, a plough) only.
+3. `k.vehicle_body`: a second side-panel cut on one face empties the body (the fire engine's lockers
+   were moved to its door panels to avoid it); `k.wheel` style `steel` leaves its nuts floating on
+   large rims (tractor, loader use `disc`). Both are kit fixes on main, not in this path.
+4. A real job each for the locomotive and the excavator (one at a time), then a bench spec for each.
+5. Cars still route to the car path first; "pickup" and "van" requests should be checked against
+   that routing once both are on main.
+6. Docs: the `vehicle` sheet key, its types and options for API.md and VILLAGE_GUIDE.md.
+
 ---
 
 # Stage 4: creatures and stylised characters

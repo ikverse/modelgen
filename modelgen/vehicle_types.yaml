@@ -1,0 +1,380 @@
+# Real sizes of the vehicles the vehicle path builds (OBJECTS_PLAN.md, Stage 3).
+#
+# Every number is [least, usual, most] in metres (angles in degrees). The cleaner keeps a sheet's
+# number inside its range and fills a missing one with the usual value, nudged by the seed inside
+# the middle of the range so two vehicles of a type are not the same. Sources: makers' fact sheets
+# (city bus, coach, school bus Type C, 18 t box truck, CAT 320 / PC210 excavator, D6 dozer, 950
+# loader, 2.5 t forklift, LNER A3 Pacific, Class 66, Mk3 coach), bicycle and motorcycle geometry
+# charts; numbers without a checked source are rules of thumb, to be corrected against photos.
+#
+# front_overhang: from the front face (bumper or buffer face) to the first axle.
+# hood: on a bonneted type, from the cab's front face to the grille (the nose the eye judges).
+# Box-body types list `axles` as the axle count and `dual` for twin rear tyres.
+
+box:
+  city_bus:
+    words: city bus|bus|transit bus|single-decker|low-floor bus
+    length: [10.5, 12.1, 13.7]
+    width: [2.5, 2.55, 2.55]
+    height: [2.9, 3.1, 3.4]
+    wheelbase: [5.5, 5.9, 6.5]
+    front_overhang: [2.5, 2.7, 2.9]
+    wheel: [0.95, 1.0, 1.05]
+    floor: [0.3, 0.33, 0.4]
+    nose: flat
+    axles: 2
+    dual: true
+    glass: bus
+  coach:
+    words: coach bus|coaches|motor coach|tour bus|intercity bus
+    length: [12.0, 12.9, 15.0]
+    width: [2.5, 2.55, 2.55]
+    height: [3.4, 3.65, 3.9]
+    wheelbase: [6.0, 6.6, 7.2]
+    front_overhang: [2.55, 2.75, 2.95]
+    wheel: [1.0, 1.04, 1.08]
+    floor: [0.9, 1.05, 1.25]
+    nose: flat
+    axles: 2
+    dual: true
+    glass: coach
+  school_bus:
+    words: school bus
+    length: [10.5, 11.9, 12.4]
+    width: [2.4, 2.44, 2.6]
+    height: [3.0, 3.15, 3.3]
+    wheelbase: [5.3, 6.3, 7.0]
+    front_overhang: [1.0, 1.15, 1.35]
+    hood: [1.25, 1.45, 1.65]
+    wheel: [0.98, 1.02, 1.06]
+    floor: [0.85, 0.95, 1.05]
+    nose: hood
+    axles: 2
+    dual: true
+    glass: bus
+  van:
+    words: vans?|panel van|delivery van|cargo van
+    length: [5.3, 5.9, 7.4]
+    width: [1.95, 2.02, 2.1]
+    height: [2.3, 2.6, 2.9]
+    wheelbase: [3.25, 3.66, 4.33]
+    front_overhang: [0.9, 0.98, 1.05]
+    hood: [0.75, 0.9, 1.05]
+    wheel: [0.68, 0.72, 0.76]
+    floor: [0.45, 0.5, 0.6]
+    nose: hood
+    axles: 2
+    dual: false
+    glass: van
+  minibus:
+    words: minibus(es)?|shuttle bus
+    length: [5.9, 6.9, 7.8]
+    width: [1.95, 2.02, 2.1]
+    height: [2.5, 2.75, 2.95]
+    wheelbase: [3.66, 4.33, 4.33]
+    front_overhang: [0.9, 0.98, 1.05]
+    hood: [0.75, 0.9, 1.05]
+    wheel: [0.7, 0.74, 0.78]
+    floor: [0.5, 0.55, 0.65]
+    nose: hood
+    axles: 2
+    dual: true
+    glass: bus
+  rigid_truck:
+    words: box truck|lorry|lorries|rigid truck|delivery truck|trucks?
+    length: [7.5, 9.0, 10.5]
+    width: [2.48, 2.55, 2.55]
+    height: [3.5, 3.8, 4.0]
+    wheelbase: [4.2, 5.0, 6.0]
+    front_overhang: [1.35, 1.45, 1.6]
+    cab: [1.6, 1.95, 2.3]
+    cab_height: [2.9, 3.1, 3.4]
+    wheel: [0.98, 1.02, 1.06]
+    floor: [1.0, 1.1, 1.25]
+    nose: flat
+    axles: 2
+    dual: true
+    load: box
+  tractor_unit:
+    words: semi|semi-truck|semi truck|tractor unit|articulated lorry|tractor-trailer|18-wheeler|big rig
+    length: [5.8, 6.0, 6.4]
+    width: [2.48, 2.5, 2.55]
+    height: [3.6, 3.9, 4.0]
+    wheelbase: [3.6, 3.7, 3.9]
+    front_overhang: [1.4, 1.5, 1.6]
+    cab: [2.0, 2.3, 2.5]
+    cab_height: [3.0, 3.2, 3.9]
+    wheel: [0.98, 1.02, 1.06]
+    floor: [1.0, 1.1, 1.2]
+    trailer_length: [12.0, 13.6, 13.6]
+    nose: flat
+    axles: 2
+    dual: true
+    load: trailer
+  pickup:
+    words: pickups?|pick-up truck|pickup truck|ute
+    length: [5.3, 5.8, 6.2]
+    width: [1.9, 2.0, 2.1]
+    height: [1.8, 1.92, 2.0]
+    wheelbase: [3.3, 3.65, 4.0]
+    front_overhang: [0.88, 0.97, 1.05]
+    hood: [1.35, 1.55, 1.75]
+    wheel: [0.76, 0.8, 0.84]
+    floor: [0.42, 0.48, 0.55]
+    nose: hood
+    axles: 2
+    dual: false
+    load: bed
+  tipper:
+    words: tipper|dump truck|dumper truck|tipper truck
+    length: [7.5, 8.4, 9.5]
+    width: [2.48, 2.55, 2.55]
+    height: [3.1, 3.3, 3.5]
+    wheelbase: [3.9, 4.5, 5.0]
+    front_overhang: [1.35, 1.45, 1.6]
+    cab: [1.6, 1.8, 2.1]
+    cab_height: [2.9, 3.1, 3.3]
+    wheel: [1.0, 1.05, 1.1]
+    floor: [1.1, 1.2, 1.3]
+    nose: flat
+    axles: 3
+    dual: true
+    load: tipper
+  fire_engine:
+    words: fire ?engines?|fire ?trucks?|fire appliance|pumper
+    length: [7.5, 8.5, 10.0]
+    width: [2.45, 2.5, 2.55]
+    height: [3.0, 3.25, 3.6]
+    wheelbase: [4.0, 4.5, 5.0]
+    front_overhang: [1.3, 1.45, 1.6]
+    cab: [2.6, 2.9, 3.1]
+    cab_height: [2.9, 3.05, 3.2]
+    wheel: [0.98, 1.02, 1.06]
+    floor: [1.0, 1.1, 1.2]
+    nose: flat
+    axles: 2
+    dual: true
+    load: lockers
+
+two_wheels:
+  bicycle:
+    words: bicycles?|bikes?|road bike|city bike|cycle
+    length: [1.65, 1.74, 1.82]
+    wheelbase: [0.97, 1.0, 1.06]
+    head_angle: [71.5, 73.0, 74.0]
+    seat_angle: [72.0, 73.5, 75.0]
+    wheel: [0.66, 0.68, 0.7]
+    tyre: [0.023, 0.03, 0.045]
+    bar_width: [0.4, 0.44, 0.6]
+    saddle_height: [0.95, 1.0, 1.08]
+    bb_height: [0.26, 0.27, 0.29]
+    kind: pedal
+  mountain_bike:
+    words: mountain bikes?|mtb|mountain bicycles?
+    length: [1.85, 1.95, 2.05]
+    wheelbase: [1.12, 1.2, 1.3]
+    head_angle: [64.0, 66.0, 68.0]
+    seat_angle: [73.5, 75.5, 77.0]
+    wheel: [0.71, 0.74, 0.76]
+    tyre: [0.055, 0.06, 0.065]
+    bar_width: [0.74, 0.78, 0.8]
+    saddle_height: [0.98, 1.03, 1.08]
+    bb_height: [0.32, 0.34, 0.36]
+    kind: pedal
+  sport_bike:
+    words: sport ?bikes?|sportbikes?|superbikes?|motorbikes?|motorcycles?|racing bike
+    length: [2.0, 2.07, 2.15]
+    width: [0.7, 0.73, 0.76]
+    height: [1.1, 1.15, 1.2]
+    wheelbase: [1.37, 1.4, 1.45]
+    head_angle: [65.0, 66.0, 67.0]
+    wheel: [0.6, 0.62, 0.64]
+    tyre: [0.12, 0.12, 0.13]
+    rear_tyre: [0.18, 0.19, 0.2]
+    seat_height: [0.8, 0.83, 0.86]
+    kind: motor
+    style: fairing
+  cruiser:
+    words: cruisers?|chopper|cruiser motorcycle|touring motorcycle
+    length: [2.3, 2.4, 2.5]
+    width: [0.88, 0.95, 1.0]
+    height: [1.08, 1.15, 1.25]
+    wheelbase: [1.6, 1.66, 1.75]
+    head_angle: [56.0, 58.0, 60.0]
+    wheel: [0.64, 0.67, 0.7]
+    tyre: [0.13, 0.13, 0.15]
+    rear_tyre: [0.15, 0.17, 0.2]
+    seat_height: [0.64, 0.68, 0.72]
+    kind: motor
+    style: cruiser
+  dirt_bike:
+    words: dirt ?bikes?|motocross|enduro|trail bike
+    length: [2.1, 2.18, 2.25]
+    width: [0.8, 0.83, 0.86]
+    height: [1.22, 1.28, 1.32]
+    wheelbase: [1.44, 1.48, 1.5]
+    head_angle: [62.0, 63.0, 64.0]
+    wheel: [0.7, 0.73, 0.75]
+    tyre: [0.08, 0.09, 0.09]
+    rear_tyre: [0.11, 0.12, 0.13]
+    seat_height: [0.93, 0.95, 0.97]
+    kind: motor
+    style: dirt
+  scooter:
+    words: scooters?|moped|vespa-like
+    length: [1.75, 1.85, 1.95]
+    width: [0.68, 0.72, 0.76]
+    height: [1.1, 1.15, 1.2]
+    wheelbase: [1.25, 1.3, 1.36]
+    head_angle: [62.0, 63.5, 65.0]
+    wheel: [0.44, 0.48, 0.52]
+    tyre: [0.1, 0.11, 0.12]
+    rear_tyre: [0.11, 0.12, 0.13]
+    seat_height: [0.77, 0.79, 0.81]
+    kind: motor
+    style: scooter
+
+tracks_arms:
+  excavator:
+    words: excavators?|diggers?|backhoe|crawler excavator|hydraulic excavator
+    operating_tonnes: [13.0, 20.0, 36.0]
+    # at 20 t (CAT 320 / PC210 class); other sizes scale by the cube root of the weight
+    track_length: [4.2, 4.45, 4.7]
+    tumbler: [3.4, 3.65, 3.9]
+    gauge: [2.0, 2.2, 2.4]
+    shoe: [0.5, 0.6, 0.8]
+    track_height: [0.85, 0.92, 0.98]
+    house_width: [2.45, 2.54, 2.75]
+    tail_radius: [2.6, 2.8, 2.95]
+    counterweight_clearance: [0.98, 1.05, 1.1]
+    house_top: [2.15, 2.25, 2.4]
+    cab_height: [2.9, 3.0, 3.1]
+    boom: [5.4, 5.7, 6.15]
+    stick: [2.5, 2.9, 3.2]
+    bucket_width: [0.9, 1.05, 1.25]
+    bucket_radius: [1.3, 1.45, 1.6]
+  bulldozer:
+    words: bulldozers?|dozers?|crawler tractor
+    length: [4.6, 4.9, 5.3]
+    track_length: [3.2, 3.45, 3.7]
+    gauge: [1.8, 1.9, 2.0]
+    shoe: [0.5, 0.56, 0.61]
+    track_height: [0.8, 0.88, 0.95]
+    height: [3.0, 3.15, 3.3]
+    blade_width: [3.1, 3.3, 3.5]
+    blade_height: [1.2, 1.35, 1.5]
+  wheel_loader:
+    words: wheel loaders?|front loaders?|loader|front-end loader
+    length: [7.6, 8.2, 8.8]
+    width: [2.7, 2.85, 3.0]
+    height: [3.3, 3.45, 3.6]
+    wheelbase: [3.2, 3.35, 3.5]
+    wheel: [1.5, 1.6, 1.7]
+    bucket_width: [2.8, 3.0, 3.2]
+  forklift:
+    words: forklifts?|fork-lift|fork truck|lift truck
+    length: [2.4, 2.55, 2.7]
+    width: [1.1, 1.16, 1.25]
+    height: [2.1, 2.15, 2.25]
+    wheelbase: [1.5, 1.6, 1.7]
+    wheel: [0.6, 0.65, 0.7]
+    rear_wheel: [0.5, 0.55, 0.6]
+    fork_length: [0.92, 1.07, 1.22]
+    mast_height: [1.95, 2.05, 2.2]
+  farm_tractor:
+    words: farm tractors?|tractors?|agricultural tractor
+    length: [4.3, 4.6, 5.0]
+    width: [2.2, 2.4, 2.55]
+    height: [2.75, 2.9, 3.05]
+    wheelbase: [2.5, 2.65, 2.85]
+    front_overhang: [1.0, 1.15, 1.3]
+    hood: [1.45, 1.65, 1.85]
+    wheel: [1.55, 1.7, 1.85]
+    front_wheel: [1.05, 1.15, 1.25]
+  tank:
+    words: tanks?|main battle tank|battle tank|armou?red vehicle
+    length: [9.0, 9.7, 10.3]
+    hull_length: [7.2, 7.6, 7.95]
+    width: [3.4, 3.6, 3.75]
+    height: [2.3, 2.4, 2.5]
+    track_length: [4.5, 4.75, 4.95]
+    road_wheels: [6, 7, 7]
+    wheel: [0.66, 0.72, 0.78]
+
+rail:
+  steam_locomotive:
+    words: steam locomotives?|steam engines?|steam trains?|locomotives?|pacific|loco
+    gauge: 1.435
+    driver: [1.37, 1.98, 2.08]
+    leading_wheel: [0.9, 0.97, 1.0]
+    trailing_wheel: [1.0, 1.1, 1.25]
+    tender_wheel: [1.0, 1.1, 1.15]
+    coupled_spacing: [1.9, 2.21, 2.4]
+    tender_length: [6.0, 7.6, 9.5]
+  diesel_locomotive:
+    words: diesel locomotives?|diesels?|diesel trains?|freight locomotive|diesel engine locomotive
+    gauge: 1.435
+    length: [17.0, 21.3, 22.5]
+    width: [2.65, 2.7, 3.1]
+    height: [3.85, 3.9, 4.3]
+    bogie_centres: [11.0, 13.5, 14.5]
+    bogie_wheelbase: [3.6, 3.9, 4.2]
+    wheel: [1.0, 1.07, 1.1]
+    axles_per_bogie: 3
+  electric_locomotive:
+    words: electric locomotives?|electric trains?|electric engine
+    gauge: 1.435
+    length: [17.5, 19.0, 20.5]
+    width: [2.75, 2.95, 3.05]
+    height: [3.9, 4.1, 4.3]
+    bogie_centres: [9.5, 10.2, 11.5]
+    bogie_wheelbase: [2.6, 2.9, 3.1]
+    wheel: [1.1, 1.15, 1.25]
+    axles_per_bogie: 2
+  rail_coach:
+    words: railway coach|railway carriage|passenger car|passenger coach|train carriage|carriages?|wagons?
+    gauge: 1.435
+    length: [19.5, 23.0, 26.4]
+    width: [2.75, 2.82, 2.9]
+    height: [3.8, 3.9, 4.1]
+    bogie_centres: [14.0, 16.0, 19.0]
+    bogie_wheelbase: [2.4, 2.5, 2.6]
+    wheel: [0.84, 0.9, 0.92]
+    axles_per_bogie: 2
+  tram:
+    words: trams?|streetcars?|trolley ?cars?|light rail
+    gauge: 1.435
+    length: [18.0, 22.0, 32.0]
+    width: [2.3, 2.4, 2.65]
+    height: [3.3, 3.4, 3.6]
+    bogie_centres: [10.0, 12.0, 20.0]
+    bogie_wheelbase: [1.8, 1.85, 2.0]
+    wheel: [0.6, 0.66, 0.7]
+    floor: [0.3, 0.35, 0.45]
+    axles_per_bogie: 2
+
+hull:
+  boat:
+    words: boats?|motor ?boats?|speedboats?|fishing boats?|launch|dinghy|yachts?
+    length: [4.5, 7.5, 15.0]
+    beam: [1.8, 2.6, 4.5]
+    depth: [0.8, 1.2, 2.0]
+  aircraft:
+    words: aircraft|airplanes?|aeroplanes?|light aircraft|propeller plane|biplanes?
+    length: [6.5, 7.8, 9.5]
+    span: [9.0, 10.9, 12.0]
+    height: [2.3, 2.7, 3.0]
+
+# steam locomotives: the wheel arrangement (Whyte notation) sets the axles. The rest of the
+# layout follows the LNER A3 Pacific (engine wheelbase 10.9 m: bogie 1.98 m, bogie to first driver
+# 2.31 m, drivers 2.21 m apart, last driver to trailing axle 2.18 m) and the gauge's height.
+steam:
+  arrangements: ["0-4-0", "0-6-0", "2-6-0", "2-6-2", "2-8-0", "2-8-2", "4-4-0", "4-4-2", "4-6-0", "4-6-2", "4-6-4", "4-8-4"]
+  bogie_wheelbase: 1.98
+  bogie_to_driver: 2.31
+  driver_to_trailing: 2.18
+  pony_to_driver: 2.6
+  styles:
+    british: {height: 3.96, width: 2.74, boiler_centre: 2.79, boiler_diameter: 1.83, running_plate: 1.42, cab_roof: 3.88}
+    continental: {height: 4.28, width: 3.05, boiler_centre: 3.0, boiler_diameter: 1.9, running_plate: 1.55, cab_roof: 4.15}
+    american: {height: 4.6, width: 3.15, boiler_centre: 3.1, boiler_diameter: 2.05, running_plate: 1.7, cab_roof: 4.45}
