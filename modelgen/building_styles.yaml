@@ -1,0 +1,237 @@
+# Building styles for the building path (modelgen/paths/building.py, OBJECTS_PLAN.md Stage 1).
+#
+# Each style is a preset the cleaner fills a sheet from: what the designer leaves out comes from
+# here, and the numbers the designer gives are clamped to these ranges. Ranges are [low, high];
+# colours are #rrggbb, one picked per building by its seed. Numbers are standard rules of thumb
+# (starting defaults, to be corrected against photos when a sample looks wrong).
+#
+# window.kind: rect, sash, casement, round (round-arched), pointed, segmental, horseshoe, slit,
+#   lattice (screened), ribbon (a long band), curtain (a glass wall between mullions)
+# wall/roof materials: brick, plaster, stone, concrete, timber, metal, slate, clay_tiles, metal_roof,
+#   thatch, shingles, glass
+
+georgian:
+  label: Georgian
+  words: georgian|regency|neo-?classical|palladian
+  wall: {material: brick, colors: ["#8a4a34", "#9b5a3c", "#7a4030", "#b07a5a"]}
+  trim: {material: stone, colors: ["#d9d2c3", "#e4dfd4"]}
+  plinth: {material: stone, colors: ["#bdb5a6"], height: [0.45, 0.7]}
+  roof: {kinds: [hip, gable, flat], pitch: [30, 40], eaves: [0.3, 0.45], material: slate, colors: ["#3a3d45", "#45474f"]}
+  window: {kind: sash, width: [0.95, 1.1], height: [1.5, 1.8], bars: [2, 3], frame: "#f2f0ea"}
+  door: {kind: single, colors: ["#1f2a3a", "#2b3b2e", "#5a1e1e", "#1a1a1a"], fanlight: true}
+  bay: [2.6, 3.2]
+  storey: [3.0, 3.3]
+  ground: [3.2, 3.6]
+  wall_thickness: [0.45, 0.55]
+  reveal: [0.12, 0.18]
+  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: true}
+
+victorian:
+  label: Victorian terrace
+  words: victorian|edwardian|terrace|terraced
+  wall: {material: brick, colors: ["#8c3f2c", "#a0533a", "#6e3527", "#b8875e"]}
+  trim: {material: stone, colors: ["#e0d8c6", "#d2c8b2"]}
+  plinth: {material: stone, colors: ["#6f6a62", "#7c776d"], height: [0.4, 0.6]}
+  roof: {kinds: [gable, hip, mansard], pitch: [35, 45], eaves: [0.3, 0.5], material: slate, colors: ["#363941", "#41434b"]}
+  window: {kind: sash, width: [0.9, 1.1], height: [1.5, 1.8], bars: [1, 2], frame: "#f0eee6"}
+  door: {kind: single, colors: ["#1b2c44", "#5a1c1c", "#22382a", "#2a2a2a"], fanlight: true}
+  bay: [2.4, 3.0]
+  storey: [2.9, 3.2]
+  ground: [3.0, 3.4]
+  wall_thickness: [0.45, 0.55]
+  reveal: [0.12, 0.16]
+  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: false}
+
+dutch_canal:
+  label: Dutch canal house
+  words: dutch|amsterdam|canal ?house|holland|flemish|step ?gable|neck ?gable
+  wall: {material: brick, colors: ["#5a2e24", "#6b3426", "#3f2a24", "#7a4632"]}
+  trim: {material: stone, colors: ["#e8e4da", "#d8d2c4"]}
+  plinth: {material: stone, colors: ["#57524b"], height: [0.5, 0.9]}
+  roof: {kinds: [gable], pitch: [50, 60], eaves: [0.2, 0.3], material: clay_tiles, colors: ["#2e2f33", "#5a2d22"], gable: [stepped, neck, bell]}
+  window: {kind: sash, width: [1.0, 1.2], height: [1.6, 2.0], bars: [2, 3], frame: "#f4f2ec"}
+  door: {kind: single, colors: ["#1e3326", "#141414", "#3a1e18"], fanlight: true}
+  bay: [2.0, 2.6]
+  storey: [2.9, 3.3]
+  ground: [3.2, 3.8]
+  wall_thickness: [0.4, 0.5]
+  reveal: [0.1, 0.14]
+  ornament: {cornice: false, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: false}
+
+mediterranean:
+  label: Mediterranean
+  words: mediterranean|spanish|tuscan|italian|greek|provencal|provençal|andalusian|portuguese|villa
+  wall: {material: plaster, colors: ["#efe6d2", "#e8cfa6", "#f4efe6", "#dcb98a", "#e6c7b0"]}
+  trim: {material: plaster, colors: ["#f8f5ee", "#d9c8a8"]}
+  plinth: {material: stone, colors: ["#b9a88a", "#a8987c"], height: [0.3, 0.5]}
+  roof: {kinds: [hip, gable], pitch: [15, 25], eaves: [0.35, 0.6], material: clay_tiles, colors: ["#a8502e", "#b5643a", "#9a4628"]}
+  window: {kind: casement, width: [0.9, 1.1], height: [1.2, 1.5], bars: [1, 2], frame: "#f4f2ea"}
+  door: {kind: single, colors: ["#4a2e1c", "#1f4a5a", "#5a3a22"], fanlight: false}
+  bay: [2.8, 3.6]
+  storey: [2.8, 3.1]
+  ground: [2.9, 3.3]
+  wall_thickness: [0.45, 0.6]
+  reveal: [0.15, 0.2]
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: true, parapet: false}
+  shutter_colors: ["#2f5d4a", "#3b6a8a", "#6a4a2a", "#4d7a5a"]
+
+islamic:
+  label: Islamic / Egyptian
+  words: islamic|egyptian|mamluk|ottoman|moorish|arab|arabic|cairo|persian|ottoman|mughal|andalus
+  wall: {material: stone, colors: ["#d8c39c", "#cdb48a", "#e2d2b4", "#c9a97a"]}
+  trim: {material: stone, colors: ["#efe4cc", "#b99a6c"]}
+  plinth: {material: stone, colors: ["#a89272"], height: [0.4, 0.8]}
+  roof: {kinds: [flat], pitch: [0, 0], eaves: [0, 0], material: plaster, colors: ["#cbbd9f"], dome: "#7d8f86"}
+  window: {kind: pointed, width: [0.9, 1.2], height: [1.8, 2.6], bars: [1, 2], frame: "#5b4632", lattice: true}
+  door: {kind: double, colors: ["#4a3220", "#3a2a1c", "#2e4a3a"], fanlight: false}
+  bay: [3.0, 3.6]
+  storey: [3.4, 4.2]
+  ground: [4.0, 5.0]
+  wall_thickness: [0.5, 0.6]
+  reveal: [0.16, 0.2]
+  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: true, cresting: true}
+
+japanese:
+  label: Japanese
+  words: japanese|japan|kyoto|machiya|minka|ryokan|zen
+  wall: {material: plaster, colors: ["#f2eee4", "#e9e2d2"]}
+  trim: {material: timber, colors: ["#4a3324", "#3a2a1e", "#5c4030"]}
+  plinth: {material: stone, colors: ["#7a7872"], height: [0.4, 0.6]}
+  roof: {kinds: [hip], pitch: [25, 35], eaves: [0.9, 1.4], material: clay_tiles, colors: ["#3c3f45", "#2e3036"]}
+  window: {kind: lattice, width: [1.2, 1.8], height: [1.2, 1.6], bars: [4, 3], frame: "#4a3324"}
+  door: {kind: double, colors: ["#5c4030", "#4a3324"], fanlight: false}
+  bay: [1.8, 2.0]
+  storey: [2.8, 3.2]
+  ground: [3.0, 3.3]
+  wall_thickness: [0.3, 0.35]
+  reveal: [0.1, 0.12]
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: false, parapet: false, timbers: true}
+
+modern:
+  label: Modern minimalist
+  words: modern|minimalist|contemporary|minimal|scandinavian|bauhaus
+  wall: {material: plaster, colors: ["#f3f2ef", "#e6e4df", "#3a3b3d", "#d9d5cc"]}
+  trim: {material: concrete, colors: ["#bfbcb5", "#2e2f31"]}
+  plinth: {material: concrete, colors: ["#5f5f5d"], height: [0.15, 0.3]}
+  roof: {kinds: [flat, shed], pitch: [5, 15], eaves: [0.2, 0.4], material: metal_roof, colors: ["#3c3e42"]}
+  window: {kind: rect, width: [1.2, 2.4], height: [1.4, 2.2], bars: [0, 0], frame: "#2a2b2e"}
+  door: {kind: single, colors: ["#2a2b2e", "#8a6a4a"], fanlight: false}
+  bay: [3.0, 4.0]
+  storey: [2.9, 3.2]
+  ground: [3.0, 3.4]
+  wall_thickness: [0.3, 0.35]
+  reveal: [0.1, 0.15]
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: false, parapet: true}
+
+brutalist:
+  label: Brutalist
+  words: brutalist|brutalism|concrete block|soviet
+  wall: {material: concrete, colors: ["#9a9890", "#8a8780", "#a8a59c"]}
+  trim: {material: concrete, colors: ["#7e7c75"]}
+  plinth: {material: concrete, colors: ["#6a6862"], height: [0.3, 0.6]}
+  roof: {kinds: [flat], pitch: [0, 0], eaves: [0, 0], material: concrete, colors: ["#6f6d68"]}
+  window: {kind: ribbon, width: [1.4, 2.0], height: [1.2, 1.6], bars: [1, 0], frame: "#3a3a3a"}
+  door: {kind: double, colors: ["#3a3a3a"], fanlight: false}
+  bay: [3.0, 4.2]
+  storey: [3.2, 3.8]
+  ground: [4.0, 5.0]
+  wall_thickness: [0.35, 0.45]
+  reveal: [0.25, 0.4]
+  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: true, shutters: false, parapet: true}
+
+art_deco:
+  label: Art Deco tower
+  words: art ?deco|deco|jazz age|1930s|streamline
+  wall: {material: stone, colors: ["#d8cdb6", "#cfc2a4", "#e2dac8"]}
+  trim: {material: stone, colors: ["#a89878", "#8a7a60"]}
+  plinth: {material: stone, colors: ["#3e3a34", "#5a5246"], height: [0.6, 1.2]}
+  roof: {kinds: [flat], pitch: [0, 0], eaves: [0, 0], material: concrete, colors: ["#8a877f"]}
+  window: {kind: rect, width: [1.0, 1.3], height: [1.6, 2.0], bars: [1, 2], frame: "#2e3a36", spandrel: "#3a4a44"}
+  door: {kind: double, colors: ["#6a5a3a", "#2e2a24"], fanlight: true}
+  bay: [2.0, 2.6]
+  storey: [3.6, 4.0]
+  ground: [4.5, 6.0]
+  wall_thickness: [0.45, 0.6]
+  reveal: [0.12, 0.18]
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: true, shutters: false, parapet: true}
+
+glass_tower:
+  label: Glass tower
+  words: glass|curtain ?wall|skyscraper|high-?rise|corporate|office tower
+  wall: {material: glass, colors: ["#1f3442", "#23394a", "#2a3a46", "#1c2e36"]}
+  trim: {material: metal, colors: ["#3a3d42", "#8c9096", "#c4c6c8"]}
+  plinth: {material: stone, colors: ["#3a3a3c", "#5c5a58"], height: [0.15, 0.3]}
+  roof: {kinds: [flat], pitch: [0, 0], eaves: [0, 0], material: concrete, colors: ["#6a6a6a"]}
+  window: {kind: curtain, width: [1.2, 1.5], height: [2.4, 3.0], bars: [0, 0], frame: "#3a3d42", spandrel: "#2c3e4a"}
+  door: {kind: double, colors: ["#2a2c30"], fanlight: false}
+  bay: [1.2, 1.5]
+  storey: [3.6, 4.2]
+  ground: [4.5, 6.0]
+  wall_thickness: [0.3, 0.3]
+  reveal: [0.12, 0.2]
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: false, parapet: true}
+
+timber_frame:
+  label: Medieval timber-frame
+  words: medieval|tudor|timber[- ]?fram(e|ed)|half[- ]?timber(ed)?|fachwerk|elizabethan
+  wall: {material: plaster, colors: ["#efe7d4", "#e8dcc0", "#f2ede2"]}
+  trim: {material: timber, colors: ["#2e221a", "#3a2a1e", "#4a3424"]}
+  plinth: {material: stone, colors: ["#8a8274", "#7a7264"], height: [0.4, 0.7]}
+  roof: {kinds: [gable, hip], pitch: [50, 60], eaves: [0.3, 0.5], material: clay_tiles, colors: ["#7a4430", "#5a3a2a", "#c9a868"]}
+  window: {kind: casement, width: [0.9, 1.1], height: [1.0, 1.3], bars: [2, 2], frame: "#3a2a1e"}
+  door: {kind: single, colors: ["#4a3424", "#3a2a1e"], fanlight: false}
+  bay: [2.4, 3.0]
+  storey: [2.7, 3.0]
+  ground: [2.8, 3.1]
+  wall_thickness: [0.3, 0.4]
+  reveal: [0.1, 0.12]
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: false, parapet: false, timbers: true}
+
+castle:
+  label: Stone castle
+  words: castle|fortress|fort|keep|citadel|medieval stone|norman
+  wall: {material: stone, colors: ["#8a857a", "#9a9384", "#7a766c", "#a89f8c"]}
+  trim: {material: stone, colors: ["#6e695f"]}
+  plinth: {material: stone, colors: ["#6a665c"], height: [0.8, 1.5]}
+  roof: {kinds: [flat], pitch: [0, 0], eaves: [0, 0], material: stone, colors: ["#6e6a62"], cone: "#3a3d44"}
+  window: {kind: slit, width: [0.3, 0.5], height: [1.2, 1.8], bars: [0, 0], frame: "#5a564e"}
+  door: {kind: portal, colors: ["#3a2a1c"], fanlight: false}
+  bay: [4.0, 6.0]
+  storey: [4.0, 5.0]
+  ground: [4.5, 6.0]
+  wall_thickness: [1.5, 3.0]
+  reveal: [0.3, 0.6]
+  ornament: {cornice: false, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: true, battlements: true}
+
+american_suburban:
+  label: American suburban
+  words: american|suburban|ranch|colonial|craftsman|farmhouse|cape cod|bungalow
+  wall: {material: timber, colors: ["#e8e4da", "#c9d3d8", "#d8cfb6", "#9aaa9a", "#f2f0ea"]}
+  trim: {material: timber, colors: ["#f7f6f2"]}
+  plinth: {material: concrete, colors: ["#8a8780"], height: [0.3, 0.5]}
+  roof: {kinds: [gable, hip], pitch: [18, 34], eaves: [0.3, 0.5], material: shingles, colors: ["#3a3a3c", "#4a4642", "#5a4a3e"]}
+  window: {kind: sash, width: [0.9, 1.0], height: [1.3, 1.5], bars: [2, 2], frame: "#f7f6f2"}
+  door: {kind: single, colors: ["#8a1e1e", "#1e2e4a", "#2a3a2a", "#f2f0ea"], fanlight: false}
+  bay: [2.6, 3.4]
+  storey: [2.7, 2.9]
+  ground: [2.8, 3.0]
+  wall_thickness: [0.3, 0.3]
+  reveal: [0.1, 0.12]
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: true, parapet: false}
+  shutter_colors: ["#2a2a2c", "#1e2e4a", "#3a4a3a"]
+
+industrial:
+  label: Industrial warehouse
+  words: industrial|warehouse|factory|loft|mill building|depot|hangar
+  wall: {material: brick, colors: ["#7e3a2a", "#8c4a34", "#6a3a2e"]}
+  trim: {material: concrete, colors: ["#b8b2a4", "#9a958a"]}
+  plinth: {material: concrete, colors: ["#7a7870"], height: [0.4, 0.8]}
+  roof: {kinds: [gable, flat], pitch: [8, 15], eaves: [0.3, 0.5], material: metal_roof, colors: ["#5a5e62", "#6a6e70"]}
+  window: {kind: segmental, width: [1.6, 2.2], height: [2.0, 2.8], bars: [3, 3], frame: "#2e3236"}
+  door: {kind: double, colors: ["#3a4248", "#5a2a22"], fanlight: false}
+  bay: [4.0, 6.0]
+  storey: [4.0, 5.0]
+  ground: [5.0, 6.0]
+  wall_thickness: [0.45, 0.6]
+  reveal: [0.15, 0.22]
+  ornament: {cornice: true, string_courses: false, quoins: false, pilasters: true, shutters: false, parapet: false}

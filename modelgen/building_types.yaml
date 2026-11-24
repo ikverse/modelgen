@@ -1,0 +1,191 @@
+# Building types for the building path (modelgen/paths/building.py, OBJECTS_PLAN.md Stage 1).
+#
+# words: how a request in plain words names the type. styles: the styles it is usually built in (the
+# first fits best). width / depth / storeys: the usual main mass, [low, high] (metres, count).
+# storey: storey height range the cleaner holds every storey to; ground: the ground floor's.
+# must: what the cleaner adds when the sheet leaves it out (landmarks and features).
+# window_share: share of each wall that is window, [low, high], judged by the checks; null where the
+# type has few windows by nature (castle, barn, lighthouse, windmill).
+# front: the front's ground floor (plain, shopfront, arcade, garage, loading_dock); door: its door.
+
+house:
+  label: house
+  words: houses?|cottages?|villas?|homes?|bungalows?|cabins?|farmhouses?
+  styles: [american_suburban, georgian, mediterranean, modern, timber_frame, japanese, victorian]
+  width: [8, 14]
+  depth: [7, 11]
+  storeys: [1, 3]
+  storey: [2.7, 3.2]
+  ground: [2.7, 3.3]
+  must: [chimney]
+  window_share: [0.12, 0.4]
+  front: plain
+  door: single
+
+townhouse:
+  label: townhouse
+  words: townhouses?|town houses?|row ?houses?|canal ?houses?|terraced houses?|brownstones?
+  styles: [victorian, georgian, dutch_canal]
+  width: [5, 8]
+  depth: [10, 16]
+  storeys: [3, 5]
+  storey: [2.8, 3.4]
+  ground: [3.0, 3.8]
+  must: [party_walls]
+  window_share: [0.15, 0.45]
+  front: plain
+  door: single
+
+shop:
+  label: shop
+  words: shops?|stores?|corner shops?|bakery|bakeries|boutiques?|grocer(y|ies)?|pubs?|cafes?|caf[eé]s?|shopfronts?
+  styles: [victorian, georgian, mediterranean, modern, art_deco]
+  width: [6, 14]
+  depth: [8, 14]
+  storeys: [2, 4]
+  storey: [2.8, 3.3]
+  ground: [4.0, 5.0]
+  must: [shopfront, sign_board]
+  window_share: [0.15, 0.6]
+  front: shopfront
+  door: single
+
+apartment_block:
+  label: apartment block
+  words: apartments?|apartment blocks?|flats|block of flats|tenements?|condos?|condominiums?|housing blocks?
+  styles: [modern, brutalist, art_deco, georgian]
+  width: [16, 40]
+  depth: [10, 16]
+  storeys: [4, 12]
+  storey: [2.8, 3.1]
+  ground: [3.0, 4.0]
+  must: [balconies]
+  window_share: [0.18, 0.45]
+  front: plain
+  door: double
+
+office_tower:
+  label: office tower
+  words: offices?|office (buildings?|towers?|blocks?)|skyscrapers?|high-?rises?|towers? blocks?|headquarters
+  styles: [glass_tower, art_deco, brutalist, modern]
+  width: [20, 40]
+  depth: [20, 40]
+  storeys: [10, 40]
+  storey: [3.6, 4.2]
+  ground: [4.5, 6.0]
+  must: [crown]
+  window_share: [0.4, 0.9]
+  front: plain
+  door: double
+
+warehouse:
+  label: warehouse
+  words: warehouses?|factor(y|ies)|depots?|hangars?|workshops?|sheds?|mills?
+  styles: [industrial, modern]
+  width: [20, 60]
+  depth: [15, 40]
+  storeys: [1, 2]
+  storey: [6.0, 12.0]
+  ground: [6.0, 12.0]
+  must: [loading_dock, gutters]
+  window_share: null
+  front: loading_dock
+  door: double
+
+barn:
+  label: barn
+  words: barns?|stables?|granar(y|ies)|farm buildings?|cowsheds?
+  styles: [american_suburban, timber_frame, industrial]
+  width: [10, 20]
+  depth: [14, 30]
+  storeys: [1, 2]
+  storey: [3.0, 5.0]
+  ground: [3.5, 5.0]
+  must: [barn_doors]
+  window_share: null
+  front: plain
+  door: barn
+
+church:
+  label: church
+  words: church(es)?|chapels?|cathedrals?|abbe(y|ys)|basilicas?|kirks?|parish
+  styles: [victorian, georgian, timber_frame, mediterranean]
+  width: [8, 14]
+  depth: [20, 40]
+  storeys: [1, 1]
+  storey: [8.0, 20.0]
+  ground: [8.0, 20.0]
+  must: [bell_tower, buttresses]
+  window_share: null
+  front: plain
+  door: portal
+
+mosque:
+  label: mosque
+  words: mosques?|masjids?|jamis?|madrasas?|madrassas?
+  styles: [islamic]
+  width: [14, 30]
+  depth: [14, 30]
+  storeys: [1, 1]
+  storey: [6.0, 12.0]
+  ground: [6.0, 12.0]
+  must: [dome, minaret]
+  window_share: null
+  front: plain
+  door: portal
+
+castle:
+  label: castle
+  words: castles?|forts?|fortress(es)?|keeps?|citadels?|strongholds?
+  styles: [castle]
+  width: [20, 50]
+  depth: [20, 50]
+  storeys: [2, 4]
+  storey: [4.0, 6.0]
+  ground: [4.5, 6.0]
+  must: [battlements, corner_towers]
+  window_share: null
+  front: plain
+  door: portal
+
+lighthouse:
+  label: lighthouse
+  words: lighthouses?|light ?towers?|beacons?
+  styles: [victorian, mediterranean, modern]
+  width: [4, 10]
+  depth: [4, 10]
+  storeys: [1, 1]
+  storey: [16.0, 50.0]
+  ground: [16.0, 50.0]
+  must: [lantern]
+  window_share: null
+  front: plain
+  door: single
+
+windmill:
+  label: windmill
+  words: windmills?|wind ?mills?|tower mills?|smock mills?|post mills?
+  styles: [dutch_canal, mediterranean, timber_frame]
+  width: [5, 9]
+  depth: [5, 9]
+  storeys: [1, 1]
+  storey: [8.0, 16.0]
+  ground: [8.0, 16.0]
+  must: [sails]
+  window_share: null
+  front: plain
+  door: single
+
+pagoda:
+  label: pagoda
+  words: pagodas?|stupas?|temples?|shrines?|towers? temples?
+  styles: [japanese]
+  width: [6, 14]
+  depth: [6, 14]
+  storeys: [3, 7]
+  storey: [2.6, 3.6]
+  ground: [3.0, 4.0]
+  must: [tiers]
+  window_share: null
+  front: plain
+  door: double
