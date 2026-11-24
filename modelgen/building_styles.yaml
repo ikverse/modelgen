@@ -24,7 +24,8 @@ georgian:
   ground: [3.2, 3.6]
   wall_thickness: [0.45, 0.55]
   reveal: [0.12, 0.18]
-  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: true}
+  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: true,
+             surround: band_pediment, cornice_profile: true, dentils: true}
 
 victorian:
   label: Victorian terrace
@@ -40,7 +41,8 @@ victorian:
   ground: [3.0, 3.4]
   wall_thickness: [0.45, 0.55]
   reveal: [0.12, 0.16]
-  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: false}
+  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: false,
+             bay_windows: canted, surround: head_key, cornice_profile: true, brackets: true}
 
 dutch_canal:
   label: Dutch canal house
@@ -56,7 +58,8 @@ dutch_canal:
   ground: [3.2, 3.8]
   wall_thickness: [0.4, 0.5]
   reveal: [0.1, 0.14]
-  ornament: {cornice: false, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: false}
+  ornament: {cornice: false, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: false,
+             surround: head}
 
 mediterranean:
   label: Mediterranean
@@ -72,7 +75,8 @@ mediterranean:
   ground: [2.9, 3.3]
   wall_thickness: [0.45, 0.6]
   reveal: [0.15, 0.2]
-  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: true, parapet: false}
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: true, parapet: false,
+             surround: band}
   shutter_colors: ["#2f5d4a", "#3b6a8a", "#6a4a2a", "#4d7a5a"]
 
 islamic:
@@ -89,7 +93,8 @@ islamic:
   ground: [4.0, 5.0]
   wall_thickness: [0.5, 0.6]
   reveal: [0.16, 0.2]
-  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: true, cresting: true}
+  ornament: {cornice: true, string_courses: true, quoins: false, pilasters: false, shutters: false, parapet: true, cresting: true,
+             surround: band}
 
 japanese:
   label: Japanese
@@ -185,7 +190,8 @@ timber_frame:
   ground: [2.8, 3.1]
   wall_thickness: [0.3, 0.4]
   reveal: [0.1, 0.12]
-  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: false, parapet: false, timbers: true}
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: false, parapet: false, timbers: true,
+             bay_windows: oriel}
 
 castle:
   label: Stone castle
@@ -217,7 +223,8 @@ american_suburban:
   ground: [2.8, 3.0]
   wall_thickness: [0.3, 0.3]
   reveal: [0.1, 0.12]
-  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: true, parapet: false}
+  ornament: {cornice: false, string_courses: false, quoins: false, pilasters: false, shutters: true, parapet: false,
+             surround: band}
   shutter_colors: ["#2a2a2c", "#1e2e4a", "#3a4a3a"]
 
 industrial:
@@ -234,4 +241,5 @@ industrial:
   ground: [5.0, 6.0]
   wall_thickness: [0.45, 0.6]
   reveal: [0.15, 0.22]
-  ornament: {cornice: true, string_courses: false, quoins: false, pilasters: true, shutters: false, parapet: false}
+  ornament: {cornice: true, string_courses: false, quoins: false, pilasters: true, shutters: false, parapet: false,
+             surround: head}

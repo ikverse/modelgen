@@ -73,6 +73,32 @@ def brick(color=(0.52, 0.25, 0.18), name="brick"):
                    mortar_width=BRICK_JOINT, variation=0.28, name=name)
 
 
+def grid_glass(color, bars, cell_w, cell_h, bar, name="grid_glass"):
+    """Dark window glass seen through glazing bars or a lattice that are not in the mesh: a square
+    grid of bars (no offset rows) in the frame colour over the glass. A game file keeps only the
+    glass colour."""
+    lin, bar_lin = m._linear(color), m._linear(bars)
+    mat, nt, bsdf = m._new(name, lin, 0.0, 0.08)
+    m._set(bsdf, "coat", 1.0)
+    m._set(bsdf, "coat_roughness", 0.02)
+    tex = nt.nodes.new("ShaderNodeTexBrick")
+    tex.offset = 0.0
+    tex.offset_frequency = 1
+    tex.squash = 1.0
+    tex.inputs["Scale"].default_value = 1.0
+    tex.inputs["Color1"].default_value = m._rgba(lin)
+    tex.inputs["Color2"].default_value = m._rgba(lin)
+    tex.inputs["Mortar"].default_value = m._rgba(bar_lin)
+    tex.inputs["Mortar Size"].default_value = bar / 2
+    tex.inputs["Mortar Smooth"].default_value = 0.0
+    tex.inputs["Brick Width"].default_value = cell_w + bar
+    tex.inputs["Row Height"].default_value = cell_h + bar
+    m._link(nt, m._wall_coords(nt), tex.inputs["Vector"])
+    m._link(nt, tex.outputs["Color"], m._socket(bsdf, "base_color"))
+    m._link(nt, m._map_range(nt, tex.outputs["Fac"], 0.08, 0.55), m._socket(bsdf, "roughness"))
+    return mat
+
+
 def of(kind, hexcol, surface):
     """The material for one surface: kind is the sheet's material word, hexcol its colour."""
     c = _rgb(hexcol)
@@ -113,7 +139,7 @@ def of(kind, hexcol, surface):
 
 # which sheet surface fills each slot the building's pieces carry
 SLOT_SURFACE = {"wall": "wall", "plinth": "plinth", "trim": "trim", "frame": "frame", "glass": "glass",
-                "glass_lit": "glass_lit", "door": "door", "roof": "roof", "metal": "metal", "timber": "timber",
+                "glass_lit": "glass_lit", "glass_lattice": "glass", "glass_bars": "glass", "door": "door", "roof": "roof", "metal": "metal", "timber": "timber",
                 "dome": "dome", "sign": "sign", "awning": "awning", "shutter": "shutter", "spandrel": "spandrel",
                 "stone": "trim", "deck": "roof"}
 TRIM_REVEALS = ("georgian", "victorian", "dutch_canal", "art_deco", "islamic")
@@ -131,6 +157,10 @@ def apply(parts, surfaces):
                 surf = "trim" if style in TRIM_REVEALS and surfaces["wall"]["material"] == "brick" else "wall"
             if slot == "glass_lit":
                 made[slot] = of("glass", "#000000", "glass_lit")
+            elif slot in ("glass_lattice", "glass_bars"):
+                lattice = slot == "glass_lattice"
+                made[slot] = grid_glass(_rgb(surfaces["glass"]["color"]), _rgb(surfaces["frame"]["color"]),
+                                        0.16 if lattice else 0.3, 0.16 if lattice else 0.4, 0.028, slot)
             else:
                 spec = surfaces.get(surf) or surfaces["wall"]
                 made[slot] = of(spec["material"], spec["color"], surf)

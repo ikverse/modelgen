@@ -183,3 +183,60 @@ def test_arched_outlines_keep_their_point_count():
         inner = tb.outline(shape, 0.07, 1.13, 0.07, 1.93, 8)
         assert len(outer) == len(inner) == 11
         assert max(z for _, z in outer) == pytest.approx(2.0, abs=1e-6)
+
+
+# --- second pass: bay windows, cut corners, surrounds and cornices, the triangle budget by side ---
+
+def test_a_cut_corner_gets_its_own_wall_and_the_corner_shop_its_door_there():
+    sheet, assumed, parts, facts = built(json.loads((SHEETS / "building_corner_shop.json").read_text(encoding="utf-8")))
+    main = next(m for m in sheet["masses"] if m["name"] == "main")
+    assert main["cut_corners"] == {"front_right": 2.0}
+    assert main["roof"]["kind"] != "gable"          # a gable cannot turn over a cut corner
+    assert any(d["side"] == "cut_front_right" for d in facts["doors"])
+    assert welded_open_edges(parts) == {n: 0 for n in parts}
+    lay = tb.Layout(sheet).run()
+    m = lay.by["main"]
+    # the cut corner is outside the mass, its wall's middle inside
+    assert not m.contains(m.cx + m.w / 2 - 0.3, m.cy - m.d / 2 + 0.3)
+    assert m.contains(m.cx + m.w / 2 - 1.5, m.cy - m.d / 2 + 1.5)
+
+
+def test_cut_corners_on_any_corner_stay_closed():
+    for corners in (["front_left"], ["back_right", "back_left"], ["front_left", "front_right", "back_left", "back_right"]):
+        for roof in ("flat", "hip", "mansard"):
+            sheet, _, parts, facts = built({"type": "house", "style": "georgian", "seed": 3, "masses": [
+                {"name": "main", "size": [12, 10], "storeys": 2, "roof": {"kind": roof}, "cut_corners": corners}]})
+            assert welded_open_edges(parts) == {n: 0 for n in parts}, (corners, roof)
+            assert {f"cut_{c}" for c in corners} <= {w["side"] for w in facts["walls"]}
+
+
+def test_a_victorian_front_gets_a_bay_window_and_a_shop_an_oriel_above_its_front():
+    terrace, _, parts, facts = built(json.loads((SHEETS / "building_victorian_terrace.json").read_text(encoding="utf-8")))
+    spec = terrace["facades"]["main"]["front"]["bay_windows"]
+    assert spec and spec[0]["floors"][0] == 0 and facts["bay_windows"] == 1
+    assert terrace["masses"][0]["roof"]["ridge"] == "x"        # a terrace's ridge runs along the street
+    shop, _ = tb.clean(json.loads((SHEETS / "building_corner_shop.json").read_text(encoding="utf-8")))
+    assert shop["facades"]["main"]["front"]["bay_windows"][0]["floors"][0] >= 1
+    assert welded_open_edges(parts) == {n: 0 for n in parts}
+    with pytest.raises(SheetError, match="bay window"):
+        tb.clean({"type": "house", "facades": {"main": {"front": {"bay_windows": [{"shape": "round"}]}}}})
+
+
+def test_surrounds_and_moulded_cornices_by_style():
+    georgian, _, gparts, _ = built({"type": "house", "style": "georgian", "seed": 4, "masses": [
+        {"name": "main", "size": [12, 9], "storeys": 3, "roof": {"kind": "flat", "parapet": 0.6}}]})
+    trims = gparts["trim"]
+    assert any(it["k"] == "prism" and it.get("m0") == 1.0 for it in trims)       # the cornice, mitred round the corner
+    assert sum(1 for it in gparts["windows"] if it["k"] == "ring" and it["slot"] == "trim") > 5   # architraves
+    modern, _, mparts, _ = built({"type": "house", "style": "modern", "seed": 4})
+    assert not any(it["k"] == "ring" and it["slot"] == "trim" for it in mparts["windows"])
+    assert welded_open_edges(gparts) == {n: 0 for n in gparts}
+
+
+def test_the_budget_cuts_the_back_before_the_street_front():
+    sheet, _, parts, facts = built(json.loads((SHEETS / "building_mosque.json").read_text(encoding="utf-8")))
+    assert sum(facts["triangles"].values()) <= tb.TRIANGLES
+    cut = " ".join(facts["simplified"])
+    assert "hall back" in cut and "hall front" not in cut
+    front_lattice = [w for w in parts["windows"] if w["k"] == "box"]
+    assert front_lattice                                  # the front keeps its glazing bars in the mesh

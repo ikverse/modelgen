@@ -241,6 +241,8 @@ def _massing(kind, S, raw, rng, assumed):
                               else "gable"}
         if kind == "townhouse" and S.get("roof", {}).get("gable"):
             out[0]["roof"] = {"ridge": "y", "kind": "gable"}
+        elif kind == "townhouse":
+            out[0]["roof"] = {"ridge": "x"}
         return out
     if kind == "church":
         nave = {"name": "nave", "role": "main", "at": [0, 0], "size": [W, D], "storeys": 1}
@@ -441,7 +443,40 @@ def _clean_mass(raw, i, kind, S, details, rng, assumed, names, inherit=None):
          "storeys": storeys, "ground_height": gh, "storey_height": sh, "wall_thickness": t, "treatment": treat,
          "taper": taper}
     m["roof"] = _clean_roof(raw.get("roof"), m, kind, S, rng, assumed, inherit)
+    m["cut_corners"] = _clean_cuts(raw.get("cut_corners"), m, assumed)
+    if m["cut_corners"] and m["roof"]["kind"] in ("gable", "shed", "gambrel"):
+        m["roof"]["kind"] = "hip"
+        m["roof"]["dormers"] = 0
+        assumed.append(f"mass {name}: a hipped roof, so it can turn over the cut corner")
     return m
+
+
+CUT_NAMES = ("front_left", "front_right", "back_left", "back_right")
+
+
+def _clean_cuts(raw, m, assumed):
+    """{corner: size} for a mass's corners cut at 45 degrees (1 to 3 m across the plan)."""
+    if not raw:
+        return {}
+    what = f"mass {m['name']}: cut_corners"
+    if isinstance(raw, str):
+        raw = [raw]
+    if isinstance(raw, list):
+        raw = {k: 2.0 for k in raw}
+    if not isinstance(raw, dict):
+        raise SheetError(f"{what} is a list of corners ({', '.join(CUT_NAMES)}) or {{corner: size in m}}")
+    if m["shape"] != "rect" or m["treatment"] != "walls":
+        assumed.append(f"{what} left out: only a walled rectangular mass can have its corners cut")
+        return {}
+    out = {}
+    for k, v in raw.items():
+        key = _key(k)
+        if key not in CUT_NAMES:
+            raise SheetError(f"{what}: corners are {', '.join(CUT_NAMES)}")
+        size = _held(_f(v if v is not True else 2.0, what), 1.0, 3.0, what, assumed)
+        size = min(size, min(m["size"]) / 3)
+        out[key] = round(size, 3)
+    return out
 
 
 def _height(m):
@@ -745,8 +780,60 @@ def _clean_facades(raw, masses, kind, S, rng, details, features, assumed):
                 "door": door if not party else "none", "door_bay": door_bay, "bays": bays, "balconies": balconies,
                 "strips": bool(src.get("strips", S.get("label") == "Art Deco tower" and n > 2)),
                 "shutters": bool(src.get("shutters", features.get("shutters", False))),
+                "bay_windows": [] if party else _clean_bay_windows(src.get("bay_windows"), m, kind, S, front, ground,
+                                                                   what, assumed),
             }
     return out
+
+
+def _clean_bay_windows(raw, m, kind, S, front, ground, what, assumed):
+    """The bay windows of a facade: [{bays: "auto" or [first, last], floors: [first, last], shape:
+    canted or square, depth m}]. A Victorian front gets a canted bay on its ground and first floors
+    (above the shopfront for a shop), a timber-framed one an oriel on its first floor."""
+    n = m["storeys"]
+    style_bay = S["ornament"].get("bay_windows")
+    ground_ok = ground in ("plain",)
+
+    def default():
+        if kind == "shop" or not ground_ok or style_bay == "oriel":
+            return [1, n - 1] if style_bay != "oriel" else [1, 1]
+        return [0, min(1, n - 1)]
+    if raw is None:
+        if not (front and style_bay and kind in ("house", "townhouse", "shop") and n > 1):
+            return []
+        raw = [{}]
+    elif raw is True:
+        raw = [{}]
+    elif not raw:
+        return []
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list):
+        raise SheetError(f"{what} bay_windows is a list of {{bays, floors, shape, depth}}")
+    out = []
+    for i, b in enumerate(raw):
+        if not isinstance(b, dict):
+            raise SheetError(f"{what} bay window {i + 1} must be an object")
+        bays = b.get("bays", "auto")
+        if bays != "auto":
+            bays = [bays, bays] if isinstance(bays, (int, float)) else list(bays)
+            if len(bays) != 2:
+                raise SheetError(f"{what} bay window {i + 1}: bays is a bay number or [first, last]")
+            bays = [int(bays[0]), int(bays[1])]
+        floors = b.get("floors")
+        floors = default() if floors is None else ([floors, floors] if isinstance(floors, (int, float)) else list(floors))
+        if len(floors) != 2:
+            raise SheetError(f"{what} bay window {i + 1}: floors is a floor number or [first, last]")
+        f0, f1 = (int(min(max(v, 0), n - 1)) for v in floors)
+        if f0 == 0 and not ground_ok:
+            f0 = min(1, n - 1)
+            assumed.append(f"{what}: the bay window starts above the {ground.replace('_', ' ')}")
+        if f1 < f0:
+            continue
+        shape = _choice(b, "shape", ("canted", "square"), "canted", f"{what} bay window shape")
+        depth = _num(b, "depth", 0.7, 0.6, 0.9, f"{what} bay window depth", assumed)
+        out.append({"bays": bays, "floors": [f0, f1], "shape": shape, "depth": depth})
+    return out[:4]
 
 
 def _entrance(kind, masses):
@@ -889,6 +976,12 @@ def clean(raw):
     if any(not isinstance(m, dict) for m in raw_masses):
         raise SheetError("each mass must be an object {name, shape, at, size, storeys, ...}")
     raw_masses = [dict(m) for m in raw_masses]
+    if raw.get("cut_corners") and not raw_masses[0].get("cut_corners"):
+        raw_masses[0]["cut_corners"] = raw["cut_corners"]
+    elif (kind == "shop" and len(raw_masses) > 1 and raw.get("cut_corners") is None and not raw.get("masses")
+          and _key(raw.get("plan") or "") == "l"):
+        raw_masses[0]["cut_corners"] = {"front_right": 2.0}
+        assumed.append("the street corner cut at 45 degrees, with the shop door in it")
     for i, m in enumerate(raw_masses):
         m["_base_given"] = m.get("base") is not None
         m.setdefault("role", "main" if i == 0 else "wing")
@@ -947,20 +1040,70 @@ class _Mass:
         self.treatment = m["treatment"]
         self.taper = m.get("taper", 1.0)
         self.cover_top = self.top + (self.roof.get("parapet") or 0.0) + (0.15 if self.roof["kind"] == "flat" else 0.0)
+        self.cuts = dict(m.get("cut_corners") or {}) if self.shape == "rect" else {}
 
     def contains(self, x, y, tol=1e-4):
         if self.shape == "rect":
-            return abs(x - self.cx) < self.w / 2 - tol and abs(y - self.cy) < self.d / 2 - tol
+            if not (abs(x - self.cx) < self.w / 2 - tol and abs(y - self.cy) < self.d / 2 - tol):
+                return False
+            for corner, c in self.cuts.items():
+                sx, sy = CORNERS[corner]
+                xc, yc = self.cx + sx * self.w / 2, self.cy + sy * self.d / 2
+                if (xc - x) * sx + (yc - y) * sy < c - tol:
+                    return False
+            return True
         r = self.w / 2
         return (x - self.cx) ** 2 + (y - self.cy) ** 2 < (r - tol) ** 2
+
+    def edges(self):
+        """The footprint's edges counter-clockwise from the front: (name, point, direction, outward
+        normal); a cut corner adds its own edge between the two sides."""
+        x0, x1 = self.cx - self.w / 2, self.cx + self.w / 2
+        y0, y1 = self.cy - self.d / 2, self.cy + self.d / 2
+        r = 1 / math.sqrt(2)
+        out = []
+        for name, p, d, n, corner, nxt in (("front", (x0, y0), (1, 0), (0, -1), "front_right", (0, 1)),
+                                           ("right", (x1, y0), (0, 1), (1, 0), "back_right", (-1, 0)),
+                                           ("back", (x1, y1), (-1, 0), (0, 1), "back_left", (0, -1)),
+                                           ("left", (x0, y1), (0, -1), (-1, 0), "front_left", (1, 0))):
+            out.append((name, p, d, n))
+            c = self.cuts.get(corner)
+            if c:
+                sx, sy = CORNERS[corner]
+                cx, cy = self.cx + sx * self.w / 2, self.cy + sy * self.d / 2
+                a = (cx - d[0] * c, cy - d[1] * c)
+                dd = ((d[0] + nxt[0]) * r, (d[1] + nxt[1]) * r)
+                out.append(("cut_" + corner, a, dd, (dd[1], -dd[0])))
+        return out
+
+    def polygon(self, off=None, z=None):
+        """The footprint's corners, counter-clockwise, each edge moved out by off[edge name] (a
+        number for all of them, or a dict; 0 by default). With z, (x, y, z) points."""
+        lines = []
+        for name, p, d, n in self.edges():
+            k = off if isinstance(off, (int, float)) else ((off or {}).get(name, 0.0))
+            lines.append(((p[0] + n[0] * k, p[1] + n[1] * k), d))
+        pts = []
+        for i in range(len(lines)):
+            (p1, d1), (p2, d2) = lines[i - 1], lines[i]
+            den = d1[0] * d2[1] - d1[1] * d2[0]
+            t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den
+            pts.append((round(p1[0] + d1[0] * t, 6), round(p1[1] + d1[1] * t, 6)))
+        return [(x, y, z) for x, y in pts] if z is not None else pts
 
     def floor_bottom(self, f):
         return self.base + sum(self.floors[:f])
 
 
+CORNERS = {"front_left": (-1, -1), "front_right": (1, -1), "back_left": (-1, 1), "back_right": (1, 1)}
+CUT_MITRE = math.tan(math.radians(22.5))   # a 45 degree cut: each wall meets the cut along the bisector
+
+
 class _Side:
     TABLE = {"front": ("x", ("left", "right")), "back": ("x", ("right", "left")),
              "left": ("y", ("back", "front")), "right": ("y", ("front", "back"))}
+    END_CORNERS = {"front": ("front_left", "front_right"), "back": ("back_right", "back_left"),
+                   "left": ("back_left", "front_left"), "right": ("front_right", "back_right")}
 
     def __init__(self, mass, name):
         self.mass, self.name = mass, name
@@ -970,6 +1113,11 @@ class _Side:
             "front": ((x0, y0), (1.0, 0.0), (0.0, -1.0), m.w), "back": ((x1, y1), (-1.0, 0.0), (0.0, 1.0), m.w),
             "left": ((x0, y1), (0.0, -1.0), (-1.0, 0.0), m.d), "right": ((x1, y0), (0.0, 1.0), (1.0, 0.0), m.d)}[name]
         self.axis, self.adjacent = self.TABLE[name]
+        c0, c1 = (m.cuts.get(k, 0.0) for k in self.END_CORNERS[name])
+        self.lo, self.hi = c0, self.L - c1
+        self.fixed = (c0 > 0, c1 > 0)               # a cut end meets the cut's wall along the bisector
+        self.mitre = (CUT_MITRE if c0 > 0 else 0.0, CUT_MITRE if c1 > 0 else 0.0)
+        self.face = False
 
     def at(self, u, d=0.0):
         return (self.o[0] + u * self.u[0] + d * self.n[0], self.o[1] + u * self.u[1] + d * self.n[1])
@@ -980,6 +1128,23 @@ class _Side:
 
     def proj(self, x, y):
         return (x - self.o[0]) * self.u[0] + (y - self.o[1]) * self.u[1]
+
+
+class _Face(_Side):
+    """A wall at an angle: a cut corner's wall, from point a to point b (left to right seen from
+    outside), meeting its neighbours along the bisectors."""
+
+    def __init__(self, mass, name, a, b, neighbours=(None, None)):
+        self.mass, self.name = mass, name
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        self.o = (a[0], a[1])
+        self.u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        self.n = (self.u[1], -self.u[0])
+        self.L, self.lo, self.hi = L, 0.0, L
+        self.axis, self.adjacent = "c", neighbours
+        self.fixed = (True, True)
+        self.mitre = (CUT_MITRE, CUT_MITRE)
+        self.face = True
 
 
 def _uniq(values, tol=1e-5):
@@ -1074,10 +1239,13 @@ def _like_rect(pts, u0, u1, z0, z1):
 class Layout:
     """A clean sheet laid out as pieces, part by part, with the facts the checks judge."""
 
-    def __init__(self, sheet, detail="full", lod=0):
+    def __init__(self, sheet, detail="full", step=0):
+        """step: how far detail is cut to keep within the triangle limit, 0 (none) to 7. The back is
+        cut first, then the sides, then the street front; domes, minarets and spires last."""
         self.sheet = sheet
         self.full = detail != "background"
-        self.lod = lod if self.full else max(lod, 3)
+        self.step = step
+        self.lod = self._lod(0)
         self.kind, self.style = sheet["type"], sheet["style"]
         self.S = style_of(self.style, self.kind)
         self.masses = [_Mass(m) for m in sheet["masses"]]
@@ -1085,13 +1253,35 @@ class Layout:
         self.feat, self.det, self.fac = sheet["features"], sheet["details"], sheet["facades"]
         self.rng = random.Random(sheet["seed"] + 101)
         self.parts = {}
-        self.arc = 8 if self.lod < 3 else 4
         self.facts = {"type": self.kind, "style": self.style, "walls": [], "windows": [], "doors": [], "roofs": [],
                       "bays": [], "plinth": {"height": self.feat["plinth"], "runs": 0}, "landmarks": [], "features": [],
-                      "tower_tops": {}, "lod": self.lod}
+                      "tower_tops": {}, "lod": step, "simplified": []}
         self.side_info = {}
 
     # -- small tools --
+
+    @property
+    def arc(self):
+        return 8 if self.lod < 3 else 4
+
+    def _lod(self, offset):
+        """The detail level for a step and how late a part of the building is cut (offset: 2 for the
+        street front, 1 for the sides, 0 for the back, 3 for roofs and landmarks)."""
+        lod = min(4, max(0, self.step - offset))
+        return lod if self.full else max(lod, 3)
+
+    def side_lod(self, m, S, fac):
+        if S.name == "back" or S.name.startswith("cut_back"):
+            offset = 0
+        elif (S.name == "front" or S.name.startswith("cut_front") or fac.get("ground", "plain") != "plain"
+              or fac.get("door", "none") != "none"):
+            offset = 2
+        else:
+            offset = 1
+        lod = self._lod(offset)
+        if lod and self.full:
+            self.facts["simplified"].append(f"{m.name} {S.name} (level {lod})")
+        return lod
 
     def add(self, part, item):
         self.parts.setdefault(part, []).append(item)
@@ -1115,7 +1305,9 @@ class Layout:
         convex (the building turns away there), concave (another mass stands out from the wall there),
         continue (another mass's wall carries on in line) or party (the next side is a party wall).
         Returns (kind, the other mass or None)."""
-        u = at if at is not None else (0.0 if which == 0 else S.L)
+        if at is None and S.fixed[which]:
+            return "cut", None
+        u = at if at is not None else (S.lo if which == 0 else S.hi)
         if sgn is None:
             sgn = -1.0 if which == 0 else 1.0
         px, py = S.at(u)
@@ -1136,6 +1328,8 @@ class Layout:
         """How far a piece reaches past its end (negative: stops short of it). At a corner one of the
         two pieces runs on into the other and the other stops a hair short, so no two pieces ever have
         a vertex at the same point (welding them would give an edge four faces)."""
+        if kind == "cut":
+            return E / 2
         if kind == "continue":
             return E if other is None or S.mass.name < other.name else -E / 2
         if kind == "party":
@@ -1148,7 +1342,7 @@ class Layout:
 
     def runs(self, S, z):
         """The stretches of a side that are outside every other mass at height z."""
-        us = {0.0, S.L} | {u for u in self._cuts(S) if 0 < u < S.L}
+        us = {S.lo, S.hi} | {u for u in self._cuts(S) if S.lo < u < S.hi}
         us = _uniq(us)
         out = []
         for a, b in zip(us, us[1:]):
@@ -1203,7 +1397,8 @@ class Layout:
                 if z0 < zt < z1:
                     zs.add(zt)
         zs = _uniq(zs)
-        cuts = _uniq({0.0, S.L} | {u for u in self._cuts(S) if 0 < u < S.L})
+        lo_e, hi_e = S.lo, S.hi
+        cuts = _uniq({lo_e, hi_e} | {u for u in self._cuts(S) if lo_e < u < hi_e})
         exts, covered = [], []
         for za, zb in zip(zs, zs[1:]):
             zm = (za + zb) / 2
@@ -1219,14 +1414,18 @@ class Layout:
                             row.append([a, b])
                 for iv in row:  # where another mass meets the wall, the wall's edge follows the corner rule
                     a, b = iv
-                    if a > 1e-6:
+                    if a > lo_e + 1e-6:
                         iv[0] = a + self.ext(S, *self.end_kind(S, 1, zm, at=a, sgn=1.0), din, dout, band)
-                    if b < S.L - 1e-6:
+                    if b < hi_e - 1e-6:
                         iv[1] = b - self.ext(S, *self.end_kind(S, 0, zm, at=b, sgn=-1.0), din, dout, band)
             covered.append(row)
-        us = {0.0, S.L}
+        us = set()
+        if not S.fixed[0]:
+            us.add(lo_e)
+        if not S.fixed[1]:
+            us.add(hi_e)
         for e0, e1 in exts:
-            us |= {-e0, S.L + e1}
+            us |= {lo_e - e0, hi_e + e1}
         for row in covered:
             for a, b in row:
                 us |= {a, b}
@@ -1238,8 +1437,8 @@ class Layout:
         if tops:
             for a, b, _ in tops:
                 us |= {a, b}
-        lo = min(-e0 for e0, _ in exts)
-        hi = max(S.L + e1 for _, e1 in exts)
+        lo = min(lo_e - e0 for e0, _ in exts)
+        hi = max(hi_e + e1 for _, e1 in exts)
         us = [u for u in _uniq(us) if lo - 1e-6 <= u <= hi + 1e-6]
         rows, any_solid = [], False
         for j, (za, zb) in enumerate(zip(zs, zs[1:])):
@@ -1249,13 +1448,13 @@ class Layout:
             for ua, ub in zip(us, us[1:]):
                 um = (ua + ub) / 2
                 c = code
-                if um < 0:
-                    end_free = not any(a < 1e-4 < b for a, b in covered[j])
-                    c = code if e0 > 0 and um > -e0 and end_free else "."
-                elif um > S.L:
-                    end_free = not any(a < S.L - 1e-4 < b for a, b in covered[j])
-                    c = code if e1 > 0 and um < S.L + e1 and end_free else "."
-                elif (e0 < 0 and um < -e0) or (e1 < 0 and um > S.L + e1):
+                if um < lo_e:
+                    end_free = not any(a < lo_e + 1e-4 < b for a, b in covered[j])
+                    c = code if e0 > 0 and um > lo_e - e0 and end_free else "."
+                elif um > hi_e:
+                    end_free = not any(a < hi_e - 1e-4 < b for a, b in covered[j])
+                    c = code if e1 > 0 and um < hi_e + e1 and end_free else "."
+                elif (e0 < 0 and um < lo_e - e0) or (e1 < 0 and um > hi_e + e1):
                     c = "."
                 elif any(a < um < b for a, b in covered[j]):
                     c = "."
@@ -1271,7 +1470,7 @@ class Layout:
                             if a <= uu <= b and zm > zt:
                                 c = "."
                                 break
-                    if crenel and zm > crenel["z"] and 0 < um < S.L:
+                    if crenel and zm > crenel["z"] and lo_e < um < hi_e:
                         if any(a < um < b for a, b in crenel["gaps"]):
                             c = "."
                 row.append(c)
@@ -1283,6 +1482,9 @@ class Layout:
                 "cells": rows, "din": round(din, 5), "dout": round(dout, 5), "reveal": reveal}
         if back:
             item["back"] = back
+        for k, key in ((0, "m0"), (1, "m1")):
+            if S.fixed[k] and S.mitre[k]:
+                item[key] = round(S.mitre[k], 6)
         self.add(part, item)
         return item
 
@@ -1315,6 +1517,7 @@ class Layout:
 
     def run(self):
         for m in self.masses:
+            self.lod = self._lod(3)
             if m.shape != "rect":
                 self.round_mass(m)
             elif m.treatment in ("curtain", "louvre"):
@@ -1322,7 +1525,11 @@ class Layout:
             else:
                 for side in SIDES:
                     self.side(m, _Side(m, side))
+                for face in self.cut_faces(m):
+                    self.side(m, face)
+                self.lod = self._lod(3)
                 self.roof(m)
+        self.lod = self._lod(3)
         for lm in self.sheet["landmarks"]:
             getattr(self, "lm_" + lm["kind"])(lm)
         self.facts["landmarks"] += [lm["kind"] for lm in self.sheet["landmarks"]]
@@ -1332,8 +1539,33 @@ class Layout:
 
     # -- walls, openings and their fittings --
 
+    @staticmethod
+    def cut_faces(m):
+        """The walls across a mass's cut corners."""
+        out = []
+        names = [e[0] for e in m.edges()]
+        pts = m.polygon()
+        for i, name in enumerate(names):
+            if name.startswith("cut_"):
+                a, b = pts[i], pts[(i + 1) % len(pts)]
+                out.append(_Face(m, name, a, b, (names[i - 1], names[(i + 1) % len(names)])))
+        return out
+
+    def _face_facade(self, m, F):
+        """A cut corner's facade, from its two neighbours: a shop's corner gets the shop door."""
+        a, b = (self.fac.get(m.name, {}).get(k) or {} for k in F.adjacent)
+        base = dict(a or b)
+        if not base:
+            return {}
+        shop = a.get("ground") == "shopfront" and b.get("ground") == "shopfront"
+        base.update({"ground": "shopfront" if shop else "plain", "door": "single" if shop else "none",
+                     "door_bay": 0, "bays": 1, "balconies": [], "party_wall": False, "shutters": False,
+                     "strips": False, "bay_windows": []})
+        return base
+
     def side(self, m, S):
-        fac = self.fac.get(m.name, {}).get(S.name, {})
+        fac = (self.fac.get(m.name, {}).get(S.name) if not S.face else self._face_facade(m, S)) or {}
+        self.lod = self.side_lod(m, S, fac)
         party = bool(fac.get("party_wall"))
         z0 = m.base - (0.1 if m.base > 0.01 else 0.0)
         openings = [] if party else self.openings(m, S, fac)
@@ -1342,7 +1574,8 @@ class Layout:
         z1 = max(m.top, gable["top"]) if gable else m.top
         if gable:
             openings += self._attic(m, S, fac, gable)
-        holes = [{"u0": o["u0"], "u1": o["u1"], "z0": o["z0"], "z1": o["z1"]} for o in openings]
+        holes = [{"u0": o["u0"], "u1": o["u1"], "z0": o["z0"], "z1": o["z1"]} for o in openings
+                 if o["kind"] not in ("baywin", "balcony_only")]
         self.slab("walls", S, z0, z1, m.t, 0.0, "w", holes=holes, tops=tops)
         for op in openings:
             self.fit(m, S, op)
@@ -1354,7 +1587,9 @@ class Layout:
         for r in runs:
             length = r[1] - r[0]
             area = sum(max(0.0, min(o["u1"], r[1]) - max(o["u0"], r[0])) * (min(o["z1"], m.top) - o["z0"])
-                       for o in openings if o["z0"] < m.top and o["kind"] != "attic")
+                       * (0.5 if o["kind"] == "baywin" else
+                          (min(1.0, o["wh"] / m.floors[o["floors"][0]]) if o["kind"] == "strip" else 1.0))
+                       for o in openings if o["z0"] < m.top and o["kind"] not in ("attic", "balcony_only"))
             self.facts["walls"].append({"mass": m.name, "side": S.name, "length": round(length, 3), "height": round(H, 3),
                                         "area": round(length * H, 3), "opening_area": round(area, 3),
                                         "openings": sum(1 for o in openings if o["u0"] >= r[0] - 1e-6 and o["u1"] <= r[1] + 1e-6),
@@ -1370,6 +1605,10 @@ class Layout:
         runs = [r for r in self.runs(S, ztop) if r[1] - r[0] >= 1.8]
         ww, wh = fac["window_size"]
         bay_target = _mid(self.S["bay"])
+        if self.step > 7 and not (S.name == "front" or fac.get("door", "none") != "none"):
+            widen = 1 + 0.5 * (self.step - 7)   # past the last detail cut: fewer, wider bays (and windows) off the front
+            bay_target *= widen
+            ww *= widen
         if self.kind == "church" and m.role != "tower":
             bay_target = max(bay_target, 3.6)
         for ri, (a, b) in enumerate(runs):
@@ -1379,11 +1618,16 @@ class Layout:
             while n > 1 and (Lr - 2 * c) / n - 0.4 < min(ww, 0.6):
                 n -= 1
             share = types()[self.kind].get("window_share")
-            if share and not fac["bays"] and Lr >= 5.0 and not fac.get("party_wall"):
+            if share and not fac["bays"] and Lr >= 5.0 and not fac.get("party_wall") and not fac.get("bay_windows"):
                 H = m.top - m.base
                 per_bay = sum(min(wh, fh - 0.7) * ww for fh in m.floors)
-                while (n * per_bay) / (Lr * H) < share[0] + 0.01 and (Lr - 2 * c) / (n + 1) - ww >= 0.45:
+                while (n * per_bay) / (Lr * H) < share[0] + 0.05 and (Lr - 2 * c) / (n + 1) - ww >= 0.45:
                     n += 1
+            if share and not fac["bays"] and Lr >= 5.0:
+                H = m.top - m.base
+                est = n * sum(min(wh, fh - 0.7) * ww for fh in m.floors) / (Lr * H)
+                if est > share[1] - 0.03:
+                    ww = max(0.6, ww * (share[1] - 0.04) / est)
             bw = (Lr - 2 * c) / n
             w = min(ww, bw - 0.4)
             if w < 0.25:
@@ -1408,7 +1652,9 @@ class Layout:
             self.facts["bays"].append({"mass": m.name, "side": S.name, "run": ri, "count": n, "break": breaks,
                                        "pier": round(bw - w, 3), "corner": round(c, 3)})
             strip_floors = set()
-            if fac.get("strips") and len(m.floors) > 2:
+            coarse = (self.lod >= 3 and len(m.floors) > 3 and fac.get("ground") != "arcade"
+                      and all(k not in ("pointed", "round", "slit", "louvre") for k in fac.get("window", [])))
+            if (fac.get("strips") or coarse) and len(m.floors) > 2:
                 strip_floors = set(range(1, len(m.floors)))
                 for k, uc in enumerate(centres):
                     f0, f1 = 1, len(m.floors) - 1
@@ -1417,6 +1663,18 @@ class Layout:
                     out.append({"kind": "strip", "shape": "rect", "u0": uc - w / 2, "u1": uc + w / 2, "z0": z0, "z1": z1,
                                 "floor": f0, "bay": k, "run": ri, "uc": uc, "w": w, "floors": [f0, f1], "wh": wh,
                                 "span": [a + c * 0.5, b - c * 0.5]})
+                    for f in sorted(balconies):
+                        if k in balcony_bays and f0 <= f <= f1:
+                            out.append({"kind": "balcony_only", "u0": uc - w / 2, "u1": uc + w / 2,
+                                        "z0": self.level(m, f), "z1": self.level(m, f) + 1.0, "floor": f, "bay": k,
+                                        "run": ri, "uc": uc})
+            bay_cells = set()
+            for spec in (fac.get("bay_windows") or []) if ri == 0 else []:
+                op = self._bay_opening(m, spec, centres, bw, n, door_bay, fac, ri)
+                if op:
+                    out.append(op)
+                    bay_cells |= {(k, f) for k in range(op["bays"][0], op["bays"][1] + 1)
+                                  for f in range(op["floors"][0], op["floors"][1] + 1)}
             for f, fh in enumerate(m.floors):
                 if f in strip_floors:
                     continue
@@ -1427,6 +1685,8 @@ class Layout:
                 if ground == "shopfront":
                     head = m.floor_bottom(f) + fh - 0.95
                     for k, uc in enumerate(centres):
+                        if (k, f) in bay_cells:
+                            continue
                         half = bw / 2 - 0.22
                         if k == door_bay and fac["door"] != "none":
                             dw = min(1.1, 2 * half)
@@ -1480,7 +1740,7 @@ class Layout:
                                                out, bw)
                     continue
                 for k, uc in enumerate(centres):
-                    if k in garage_bays:
+                    if k in garage_bays or (k, f) in bay_cells:
                         continue
                     if f == 0 and k == door_bay and fac["door"] != "none":
                         self._door_opening(m, f, uc, ri, k, fac, out, bw)
@@ -1516,6 +1776,88 @@ class Layout:
                                 "u1": uc + wwk / 2, "z0": lv + sill, "z1": lv + sill + hk, "floor": f, "bay": k,
                                 "run": ri, "uc": uc, "gap": bw - wwk})
         return out
+
+    def _bay_opening(self, m, spec, centres, bw, n, door_bay, fac, ri):
+        """Where a bay window stands: its bays (auto: beside the door, or a shop's middle bays) and floors."""
+        f0, f1 = spec["floors"]
+        if f1 >= len(m.floors):
+            return None
+        has_door = fac.get("door", "none") != "none"
+        if spec["bays"] == "auto":
+            if self.kind == "shop" or n >= 4:
+                k0, k1 = (n // 2, n // 2) if n % 2 else (n // 2 - 1, n // 2)
+            elif n == 1:
+                return None
+            else:
+                k0 = k1 = 0 if (door_bay != 0 or not has_door) else n - 1
+        else:
+            k0, k1 = (min(max(v % n if v < 0 else v, 0), n - 1) for v in spec["bays"])
+            k0, k1 = min(k0, k1), max(k0, k1)
+        if f0 == 0 and has_door and k0 <= door_bay <= k1:
+            return None
+        u0 = centres[k0] - bw / 2 + 0.2
+        u1 = centres[k1] + bw / 2 - 0.2
+        if u1 - u0 < 1.3:
+            return None
+        z0 = m.base if f0 == 0 else self.level(m, f0) - 0.3
+        z1 = m.floor_bottom(f1) + m.floors[f1] - 0.2
+        return {"kind": "baywin", "u0": u0, "u1": u1, "z0": z0, "z1": z1, "floors": [f0, f1], "floor": f0,
+                "bays": [k0, k1], "bay": k0, "run": ri, "uc": (u0 + u1) / 2, "shape": spec["shape"],
+                "depth": spec["depth"]}
+
+    def bay_window(self, m, S, op):
+        """A bay window standing out from the wall: a canted (or square) body over its floors, set into
+        the wall, with a window in every face, a plinth on the ground or a corbel under an oriel, and a
+        moulded cap and a flat lead roof."""
+        u0, u1 = op["u0"], op["u1"]
+        p = op["depth"]
+        shape = op["shape"]
+        W = u1 - u0
+        if shape == "canted" and W - 2 * p < 0.8:
+            p = max(0.35, (W - 0.8) / 2)
+            if W - 2 * p < 0.6:
+                shape = "square"
+        if shape == "canted":
+            outer = [(u0, 0.0), (u0 + p, p), (u1 - p, p), (u1, 0.0)]
+        else:
+            outer = [(u0, 0.0), (u0, p), (u1, p), (u1, 0.0)]
+        plan = [(u0, -0.1)] + outer + [(u1, -0.1)]
+        z0, z1 = op["z0"], op["z1"]
+        f0, f1 = op["floors"]
+
+        def ring(pts, z):
+            return [[round(v, 6) for v in (*S.at(u, d), z)] for u, d in pts]
+        self.add("walls", {"k": "rings", "rings": [ring(plan, z0), ring(plan, z1)], "slot": "wall"})
+        ph = self.feat["plinth"]
+        oriel = f0 > 0
+        if not oriel and ph > 0:
+            pl = _offset_convex(plan, [0.05] * (len(plan) - 1) + [-0.03])
+            self.add("trim", {"k": "rings", "rings": [ring(pl, m.base), ring(pl, m.base + ph)], "slot": "plinth"})
+        if oriel:
+            squeezed = [(u, -0.1 + (d + 0.1) * 0.3) for u, d in plan]
+            self.add("trim", {"k": "rings", "rings": [ring(squeezed, z0 - 0.55), ring(plan, z0 + E)], "slot": "trim"})
+        cap = _offset_convex(plan, [0.07] * (len(plan) - 1) + [-0.04])
+        self.add("trim", {"k": "rings", "rings": [ring(cap, z1 - E), ring(cap, z1 + 0.16)], "slot": "trim"})
+        lead = _offset_convex(plan, [0.03] * (len(plan) - 1) + [-0.05])
+        self.add("roof", {"k": "rings", "rings": [ring(lead, z1 + 0.16 - E), ring(lead, z1 + 0.25)], "slot": "roof"})
+        wh = self.fac.get(m.name, {}).get(S.name, {}).get("window_size", [1.0, 1.6])[1]
+        for (ua, da), (ub, db) in zip(outer, outer[1:]):
+            ax, ay = S.at(ua, da)
+            bx, by = S.at(ub, db)
+            L = math.hypot(bx - ax, by - ay)
+            if L < 0.62:
+                continue
+            ux, uy = (bx - ax) / L, (by - ay) / L
+            F = {"o": [round(ax, 6), round(ay, 6), 0.0], "u": [round(ux, 7), round(uy, 7)],
+                 "n": [round(uy, 7), round(-ux, 7)]}
+            for f in range(f0, f1 + 1):
+                lv = self.level(m, f)
+                w0 = max(z0 + 0.35, lv + 0.6)
+                w1 = min(m.floor_bottom(f) + m.floors[f] - 0.4, w0 + wh)
+                if w1 - w0 > 0.6:
+                    self.applied(F, 0.16, L - 0.16, w0, w1, "rect")
+        self.facts.setdefault("bay_windows", 0)
+        self.facts["bay_windows"] += 1
 
     def _high_windows(self, m, f, centres, w, wh, ri, out, door_bay=-99):
         fh = m.floors[f]
@@ -1572,6 +1914,10 @@ class Layout:
             self.door(m, S, dict(op, door="garage"))
         elif k == "dock":
             self.door(m, S, dict(op, door="dock"))
+        elif k == "baywin":
+            self.bay_window(m, S, op)
+        elif k == "balcony_only":
+            self.balcony(m, S, op)
 
     def window(self, m, S, op, kind):
         det = self.det
@@ -1587,11 +1933,14 @@ class Layout:
                              "slot": "frame"})
         dc = -(r + fd / 2)
         glass_pts = outline(shape, u0 + fw - E, u1 - fw + E, z0 + fw - E, z1 - fw + E, self.arc)
+        bars = self._bars(kind, u1 - u0, z1 - z0)
+        glass = self._glass_slot()
+        if glass == "glass" and self.lod >= 1 and bars and (bars[0] or bars[1]) and kind not in ("shop", "louvre"):
+            glass = "glass_lattice" if kind == "lattice" else "glass_bars"
         self.add("windows", {"k": "prism", "f": F, "pts": _r(glass_pts), "d0": round(dc - 0.006, 5),
-                             "d1": round(dc + 0.006, 5), "slot": self._glass_slot()})
+                             "d1": round(dc + 0.006, 5), "slot": glass})
         if shape != "rect":
             self.spandrel(S, m, outer, u0, u1, z0, z1)
-        bars = self._bars(kind, u1 - u0, z1 - z0)
         if bars and self.lod < 1:
             nv, nh = bars
             ui0, ui1, zi0 = u0 + fw, u1 - fw, z0 + fw
@@ -1610,6 +1959,8 @@ class Layout:
                 if kind == "shop":
                     zz = z1 - fw - 0.45
                 self.fbox("windows", S, ui0 - E, ui1 + E, dc - 0.02, dc + 0.02, zz - thick / 2, zz + thick / 2, "frame")
+        if kind in ("sash", "casement", "rect", "round", "pointed", "segmental", "horseshoe", "lattice", "door_glass"):
+            self.surround(m, S, op, shape)
         sill = kind not in ("slit", "arcade", "door_glass") and op["z0"] - self.level(m, op["floor"]) > 0.25
         if sill and self.lod < 2:
             self.fbox("windows", S, u0 - 0.05, u1 + 0.05, -(r - 0.003), 0.05, z0 - 0.06, z0 + 0.012, "trim")
@@ -1617,13 +1968,52 @@ class Layout:
                 and shape == "rect" and self.lod < 2):
             half = (u1 - u0) / 2
             gap = self._gap(S, op)
-            if gap >= half + 0.1:
+            if gap >= 2 * half + 0.16:   # both neighbours' shutters fit in the pier between them
                 for a, b in ((u0 - half - 0.03, u0 - 0.03), (u1 + 0.03, u1 + half + 0.03)):
                     self.fbox("windows", S, a, b, -E, 0.04, z0, z1, "shutter")
         self.facts["windows"].append({"mass": m.name, "side": S.name, "run": op["run"], "floor": op["floor"],
                                       "bay": op["bay"], "uc": round(op["uc"], 4), "w": round(u1 - u0, 3),
                                       "h": round(z1 - z0, 3), "reveal": round(r, 3), "frame": fw, "sill": bool(sill),
                                       "setback": round(-dc, 3), "kind": kind})
+
+    def surround(self, m, S, op, shape, door=False):
+        """The style's dressing round an opening: a stone band (an architrave), a flat head or a
+        cornice head over it, a keystone, and over the first floor's windows a small pediment."""
+        style = self.S["ornament"].get("surround")
+        if not style or self.lod >= 2:
+            return
+        u0, u1, z0, z1 = op["u0"], op["u1"], op["z0"], op["z1"]
+        uc = (u0 + u1) / 2
+        F = S.frame()
+        sw = 0.22 if self.style == "islamic" else 0.14
+        band = style in ("band", "band_pediment") or shape != "rect"
+        low = z0 if door else z0 - 0.06
+        top = z1
+        if band:
+            outer = outline(shape, u0 - sw, u1 + sw, low, z1 + sw, self.arc)
+            inner = outline(shape, u0, u1, low, z1, self.arc)
+            self.add("windows", {"k": "ring", "f": F, "outer": _r(outer), "inner": _r(inner), "d0": -E, "d1": 0.04,
+                                 "slot": "trim"})
+            top = z1 + sw
+        if style in ("head", "head_key", "band_pediment") and shape == "rect":
+            wide = (sw if band else 0.0) + 0.1
+            self.fbox("windows", S, u0 - wide, u1 + wide, -E, 0.05, top - (0.0 if band else -E), top + 0.2, "trim")
+            top += 0.2
+        if style == "head_key":
+            self.add("windows", {"k": "prism", "f": F, "pts": _r([(uc - 0.09, top - 0.26), (uc + 0.09, top - 0.26),
+                                                                   (uc + 0.12, top + 0.04), (uc - 0.12, top + 0.04)]),
+                                 "d0": -E, "d1": 0.08, "slot": "trim"})
+        if style == "band_pediment" and shape == "rect":
+            wide = sw + 0.16
+            self.fbox("windows", S, u0 - wide, u1 + wide, -E, 0.12, top - E, top + 0.1, "trim")
+            top += 0.1
+            room = m.floor_bottom(op["floor"]) + m.floors[op["floor"]] - 0.12 - top if op["floor"] < len(m.floors) \
+                else 0.0
+            if (op["floor"] == 1 or door) and room > 0.25:
+                rise = min(0.45, room)
+                self.add("windows", {"k": "prism", "f": F, "pts": _r([(u0 - wide, top - E), (u1 + wide, top - E),
+                                                                       (uc, top + rise)]),
+                                     "d0": -E, "d1": 0.11, "slot": "trim"})
 
     @staticmethod
     def _gap(S, op):
@@ -1679,10 +2069,14 @@ class Layout:
             return
         F = S.frame()
         z0, z1 = op["z0"], op["z1"]
-        outer = outline("rect", u0, u1, z0, z1)
-        inner = outline("rect", u0 + fw, u1 - fw, z0 + fw, z1 - fw)
-        self.add("windows", {"k": "ring", "f": F, "outer": _r(outer), "inner": _r(inner), "d0": -(r + 0.07), "d1": -r,
-                             "slot": "frame"})
+        if self.lod >= 4:  # far: two jambs stand for the frame
+            for a, b in ((u0, u0 + fw), (u1 - fw, u1)):
+                self.fbox("windows", S, a, b, -(r + 0.07), -r, z0, z1, "frame")
+        else:
+            outer = outline("rect", u0, u1, z0, z1)
+            inner = outline("rect", u0 + fw, u1 - fw, z0 + fw, z1 - fw)
+            self.add("windows", {"k": "ring", "f": F, "outer": _r(outer), "inner": _r(inner), "d0": -(r + 0.07),
+                                 "d1": -r, "slot": "frame"})
         dc = -(r + 0.035)
         self.add("windows", {"k": "prism", "f": F, "pts": _r(outline("rect", u0 + fw - E, u1 - fw + E, z0 + fw - E,
                                                                        z1 - fw + E)),
@@ -1710,6 +2104,8 @@ class Layout:
                            "slot": "frame"})
         if shape != "rect":
             self.spandrel(S, m, outer, u0, u1, z0, z1)
+        if kind in ("single", "double") and op["kind"] == "door":
+            self.surround(m, S, op, shape, door=True)
         if kind == "portal" and self.lod < 3:
             side = 0.7 if self.style == "islamic" else 0.35
             top = z1 + (1.2 if self.style == "islamic" else 0.35)
@@ -1794,6 +2190,10 @@ class Layout:
         depth = 1.2 if self.kind == "apartment_block" else 0.9
         self.fbox("features", S, u0, u1, -E, depth, zf - 0.16, zf - 0.005, "trim")
         rail_slot = "metal"
+        if self.lod >= 3:  # far: the slab and one front panel
+            slot = "wall" if self.style == "brutalist" else "metal"
+            self.fbox("features", S, u0 + 0.02, u1 - 0.02, depth - 0.07, depth - 0.02, zf - 0.01, zf + 1.0, slot)
+            return
         if self.lod >= 2 or self.style in ("modern", "brutalist", "glass_tower"):
             slot = "wall" if self.style == "brutalist" else "metal"
             self.fbox("features", S, u0 + 0.02, u1 - 0.02, depth - 0.07, depth - 0.02, zf - 0.01, zf + 1.0, slot)
@@ -1801,8 +2201,8 @@ class Layout:
                 self.fbox("features", S, a, b, -E, depth - 0.05, zf - 0.01, zf + 1.0, slot)
             return
         self.fbox("features", S, u0, u1, depth - 0.06, depth, zf + 0.95, zf + 1.0, rail_slot)
-        for a, b in ((u0, u0 + 0.05), (u1 - 0.05, u1)):
-            self.fbox("features", S, a, b, -E, depth, zf + 0.95, zf + 1.0, rail_slot)
+        for a, b in ((u0, u0 + 0.05), (u1 - 0.05, u1)):  # side rails sit a hair under the front rail
+            self.fbox("features", S, a, b, -E, depth - 0.003, zf + 0.945, zf + 0.995, rail_slot)
         u = u0 + 0.02
         while u <= u1 - 0.02:
             self.fbox("features", S, u - 0.012, u + 0.012, depth - 0.045, depth - 0.02, zf - 0.01, zf + 0.96, rail_slot)
@@ -1822,7 +2222,7 @@ class Layout:
         ground = m.base < 0.01
         if ground and ph > 0:
             holes = [{"u0": o["u0"], "u1": o["u1"], "z0": o["z0"], "z1": o["z1"], "open": False} for o in openings
-                     if o["z0"] < ph + 0.01]
+                     if o["z0"] < ph + 0.01 and o["kind"] not in ("baywin", "balcony_only")]
             if self.slab("trim", S, 0.0, ph, E, 0.05, "p", holes=holes, band=True):
                 self.facts["plinth"]["runs"] += 1
         fac = self.fac.get(m.name, {}).get(S.name, {})
@@ -1853,12 +2253,20 @@ class Layout:
                 if tops:
                     zc = max(tops) + 0.35
                     self.fbox("features", S, r[0] + 0.3, r[1] - 0.3, -E, 2.6, zc, zc + 0.15, "metal")
+        moulded = self.S["ornament"].get("cornice_profile") and self.lod < 3
+        eave_side = S.name in self._eave_sides(m) or (S.face and m.roof["kind"] in ("hip", "half_hip", "mansard",
+                                                                                     "pyramid"))
         if m.roof["kind"] == "flat" and m.roof["parapet"] > 0:
-            if feat.get("cornice"):
+            if feat.get("cornice") and moulded:
+                self.profile_band(m, S, m.top - 0.42, CORNICE)
+            elif feat.get("cornice"):
                 self.slab("trim", S, m.top - 0.36, m.top - 0.2, E, 0.12, "t", band=True)
                 self.slab("trim", S, m.top - 0.2 - E, m.top + 0.02, E, 0.3, "t", band=True)
-        elif feat.get("cornice") and m.roof["kind"] in PITCHED and S.name in self._eave_sides(m):
-            self.slab("trim", S, m.top - 0.32, m.top - 0.06, E, 0.14, "t", band=True)
+        elif feat.get("cornice") and m.roof["kind"] in PITCHED and eave_side:
+            if moulded:
+                self.profile_band(m, S, m.top - 0.34, EAVE_CORNICE)
+            else:
+                self.slab("trim", S, m.top - 0.32, m.top - 0.06, E, 0.14, "t", band=True)
         if m.roof["kind"] == "flat":
             self.parapet(m, S)
         if feat.get("quoins") and self.lod < 2:
@@ -1869,6 +2277,53 @@ class Layout:
             self.timbers(m, S, openings)
         if feat.get("buttresses") and self.kind == "church" and m.role != "tower":
             self.buttresses(m, S, openings)
+
+    def profile_band(self, m, S, z0, prof):
+        """A moulded band (a cornice) along each stretch of a side: its profile swept along the wall,
+        mitred where it turns a corner, with brackets (Victorian) or dentils (Georgian) under it at the
+        fullest detail."""
+        height = max(z for _, z in prof)
+        for a, b in self.runs(S, z0 + height / 2):
+            ends = []
+            for which, u in ((0, a), (1, b)):
+                at_end = abs(u - (S.lo if which == 0 else S.hi)) < 1e-6
+                kind, other = self.end_kind(S, which, z0 + height / 2) if at_end else ("junction", None)
+                if kind == "cut":
+                    ends.append((E / 2, CUT_MITRE))
+                elif kind == "convex":
+                    ends.append((E / 2, 1.0))
+                elif kind == "concave" and other is not None and abs(other.top - m.top) < 0.05:
+                    ends.append((E / 2, -1.0))
+                elif kind == "continue":
+                    ends.append((E if other is None or m.name < other.name else -E / 2, 0.0))
+                elif kind == "party":
+                    ends.append((0.0, 0.0))
+                else:
+                    ends.append((E, 0.0))
+            ox, oy = S.at(0.0, 0.0)
+            item = {"k": "prism", "f": {"o": [round(ox, 6), round(oy, 6), 0.0], "u": list(S.n), "n": list(S.u)},
+                    "pts": _r([(q, z0 + z) for q, z in prof]), "d0": round(a - ends[0][0], 6),
+                    "d1": round(b + ends[1][0], 6), "slot": "trim"}
+            if ends[0][1]:
+                item["m0"] = round(ends[0][1], 6)
+            if ends[1][1]:
+                item["m1"] = round(ends[1][1], 6)
+            self.add("trim", item)
+            if self.lod >= 1:
+                continue
+            orn = self.S["ornament"]
+            proud = max(q for q, _ in prof)
+            if orn.get("brackets"):
+                u = a + 0.45
+                while u < b - 0.4:
+                    self.fbox("trim", S, u - 0.06, u + 0.06, -E, proud * 0.8, z0 - 0.28, z0 + height * 0.55, "trim")
+                    u += 0.75
+            if orn.get("dentils"):
+                u = a + 0.25
+                while u < b - 0.2:
+                    self.fbox("trim", S, u - 0.04, u + 0.04, -E, proud * 0.62, z0 + height * 0.36, z0 + height * 0.52,
+                              "trim")
+                    u += 0.17
 
     def _eave_sides(self, m):
         k = m.roof["kind"]
@@ -2090,11 +2545,17 @@ class Layout:
         uc = span / 2
         if self.lod < 3:
             self.fbox("features", S, uc - 0.09, uc + 0.09, -E, 0.85, gable["top"] - 1.05, gable["top"] - 0.87, "timber")
-        if gable["neck"] and self.lod < 3:  # the neck's crowning pediment
+        cap = 0.0
+        if self.lod < 3:  # stone coping on every step and the neck, overhanging a little
+            cap = 0.1
+            for ua, ub, zt in gable["tops"]:
+                self.fbox("trim", S, ua - 0.05, ub + 0.05, -m.t - 0.03, 0.05, zt - E, zt + cap, "trim")
+        if gable["neck"] and self.lod < 3:  # the neck's crowning pediment, on its coping
             nw = gable["neck"]
-            self.add("trim", {"k": "prism", "f": S.frame(), "pts": _r([(uc - nw - 0.12, gable["top"] - E),
-                                                                     (uc + nw + 0.12, gable["top"] - E),
-                                                                     (uc, gable["top"] + 0.6)]),
+            top = gable["top"] + cap
+            self.add("trim", {"k": "prism", "f": S.frame(), "pts": _r([(uc - nw - 0.12, top - E),
+                                                                     (uc + nw + 0.12, top - E),
+                                                                     (uc, top + 0.6)]),
                               "d0": round(-m.t + 0.01, 5), "d1": 0.04, "slot": "trim"})
         if gable["kind"] in ("neck", "bell") and self.lod < 3:
             tops = sorted(gable["tops"], key=lambda t: t[0])
@@ -2232,27 +2693,21 @@ class Layout:
         par = m.roof["parapet"]
         e = m.roof["eaves"] if par <= 0 and not inset_only else 0.0
         z = m.top + 0.05 + 0.004 * self.masses.index(m)
-        x0, x1 = m.cx - m.w / 2, m.cx + m.w / 2
-        y0, y1 = m.cy - m.d / 2, m.cy + m.d / 2
         ext = {}
-        for name in SIDES:
-            S = _Side(m, name)
-            px, py = S.at(S.L / 2, DELTA)
+        for S in [_Side(m, name) for name in SIDES] + self.cut_faces(m):
+            px, py = S.at((S.lo + S.hi) / 2, DELTA)
             if self.cover(px, py, m.top - 0.1, m):
-                ext[name] = 0.01
+                ext[S.name] = 0.01
             elif e > 0:
-                ext[name] = e
+                ext[S.name] = e
             else:
-                ext[name] = -m.t / 2
-        x0 -= ext["left"]
-        x1 += ext["right"]
-        y0 -= ext["front"]
-        y1 += ext["back"]
+                ext[S.name] = -m.t / 2
         thick = 0.3 if e <= 0 else 0.25
         zb = z - thick if e <= 0 else m.top - 0.02
         zt = z if e <= 0 else zb + thick
-        self.add("roof", {"k": "box", "c": [(x0 + x1) / 2, (y0 + y1) / 2, (zb + zt) / 2], "s": [x1 - x0, y1 - y0, zt - zb],
-                          "slot": "roof"})
+        poly = m.polygon(ext)
+        self.add("roof", {"k": "rings", "rings": [[[x, y, round(zb, 5)] for x, y in poly],
+                                                  [[x, y, round(zt, 5)] for x, y in poly]], "slot": "roof"})
 
     def _end_covered(self, m, along, end, z):
         """Whether a roof's end (end -1 or +1 along its ridge axis) runs into another mass there."""
@@ -2321,6 +2776,18 @@ class Layout:
         d0 = -length / 2 - ends[-1][1]
         d1 = length / 2 + ends[1][1]
         self.add("roof", {"k": "prism", "f": fr, "pts": _r(pts), "d0": round(d0, 5), "d1": round(d1, 5), "slot": "roof"})
+        if self.lod < 2 and k in ("gable", "gambrel"):
+            ridge_z = max(z for _, z in line) + thv
+            tile = [(0.1 * math.cos(math.pi * i / 6), ridge_z - 0.05 + 0.1 * math.sin(math.pi * i / 6)) for i in range(7)]
+            self.add("roof", {"k": "prism", "f": fr, "pts": _r(tile), "d0": round(d0 - 0.02, 5),
+                              "d1": round(d1 + 0.02, 5), "slot": "roof"})
+            for end in (-1, 1):
+                if ends[end][0] != "verge":
+                    continue
+                board = [(u, z + E) for u, z in line] + [(u, z - 0.22) for u, z in reversed(line)]
+                a, b = (d0 + 0.01, d0 + 0.05) if end == -1 else (d1 - 0.05, d1 - 0.01)
+                self.add("roof", {"k": "prism", "f": fr, "pts": _r(board), "d0": round(a, 5), "d1": round(b, 5),
+                                  "slot": "trim"})
         for end in (-1, 1):
             if ends[end][0] != "verge":
                 continue
@@ -2351,24 +2818,40 @@ class Layout:
         z0 = ze - 0.05
         z1 = z0 + 0.2
         short, long_ = min(W, D), max(W, D)
+        base = m.polygon(e)
+        rings = [[(x, y, z0) for x, y in base], [(x, y, z1) for x, y in base]]
         if k == "mansard":
             a = min(1.2, max(0.6, short * 0.12))
             z2 = z1 + a * math.tan(math.radians(70))
             b = (short - 2 * a) / 2 * 0.7
             z3 = z2 + b * math.tan(math.radians(15))
-            rings = [(W, D, z0), (W, D, z1), (W - 2 * a, D - 2 * a, z2), (W - 2 * a - 2 * b, D - 2 * a - 2 * b, z3)]
+            rings += [m.polygon(e - a, z2), m.polygon(e - a - b, z3)]
+            ridge = None
         else:
             rise = short / 2 * math.tan(p)
-            if k == "pyramid":
-                top = (0.0, 0.0)
+            ridge_len = 0.0 if k == "pyramid" else max(0.0, long_ - short if k == "hip" else long_ - short * 0.45)
+            zr = z1 + rise
+            if W >= D:
+                ridge = ((m.cx - ridge_len / 2, m.cy, zr), (m.cx + ridge_len / 2, m.cy, zr))
+                top = [(min(max(x, m.cx - ridge_len / 2), m.cx + ridge_len / 2), m.cy, zr) for x, y in base]
             else:
-                ridge_len = long_ - short if k == "hip" else long_ - short * 0.45
-                ridge_len = max(0.0, ridge_len)
-                top = (ridge_len, 0.0) if W >= D else (0.0, ridge_len)
-            rings = [(W, D, z0), (W, D, z1), (top[0], top[1], z1 + rise)]
-        self.add("roof", {"k": "stack", "c": [m.cx, m.cy], "rings": [[round(a, 5) for a in rg] for rg in rings],
+                ridge = ((m.cx, m.cy - ridge_len / 2, zr), (m.cx, m.cy + ridge_len / 2, zr))
+                top = [(m.cx, min(max(y, m.cy - ridge_len / 2), m.cy + ridge_len / 2), zr) for x, y in base]
+            rings.append(top)
+        self.add("roof", {"k": "rings", "rings": [[[round(v, 5) for v in pt] for pt in ring] for ring in rings],
                           "slot": "roof"})
+        if ridge and self.lod < 2:
+            self.ridge_tiles(ridge, [((x, y, z1), t) for (x, y), t in zip(base, top)])
         return 0.2
+
+    def ridge_tiles(self, ridge, hips):
+        """Ridge tiles along the ridge and down every hip: a strip standing a little proud."""
+        a, b = ridge
+        if math.dist(a, b) > 0.05:
+            self.add("roof", _line_box(a, b, 0.2, 0.16, 0.05, "roof"))
+        for k, (p0, t) in enumerate(hips):
+            if math.dist(p0, t) > 0.1:
+                self.add("roof", _line_box(p0, t, 0.18, 0.14, 0.04 + 0.003 * k, "roof"))
 
     def _next_tier(self, m):
         above = [o for o in self.masses if o.role == "tier" and o.base > m.base + 0.1]
@@ -2411,6 +2894,9 @@ class Layout:
             zb = m.top - 0.6
             self.add("features", {"k": "box", "c": [cx, cy, (zb + top) / 2], "s": [sx, sy, top - zb], "slot": "wall"})
             self.add("features", {"k": "box", "c": [cx, cy, top + 0.07 - E], "s": [sx + 0.12, sy + 0.12, 0.14], "slot": "trim"})
+            if self.lod < 2:
+                self.add("features", {"k": "box", "c": [cx, cy, top - 0.3], "s": [sx + 0.08, sy + 0.08, 0.14],
+                                      "slot": "wall"})
             if self.lod < 2:
                 for k in (-1, 1):
                     px = cx + (k * 0.22 if not along_x else 0.0)
@@ -2470,9 +2956,10 @@ class Layout:
         r = m.roof
         e = r["eaves"]
         p = math.radians(r["pitch"] or 30)
-        for name in self._eave_sides(m):
-            S = _Side(m, name)
-            px, py = S.at(S.L / 2, DELTA)
+        faces = self.cut_faces(m) if r["kind"] in ("hip", "half_hip", "mansard", "pyramid") else []
+        for S in [_Side(m, name) for name in self._eave_sides(m)] + faces:
+            name = S.name
+            px, py = S.at((S.lo + S.hi) / 2, DELTA)
             if self.cover(px, py, m.top - 0.1, m):
                 continue
             if r["kind"] in ("gable", "shed", "gambrel"):
@@ -2483,9 +2970,12 @@ class Layout:
                 a, b = -min(e, 0.35), S.L + min(e, 0.35)
             else:
                 zu = m.top - 0.05
-                a, b = -e + 0.05, S.L + e - 0.05
+                a = (-e + 0.05) if not S.fixed[0] else S.lo + 0.15
+                b = (S.L + e - 0.05) if not S.fixed[1] else S.hi - 0.15
             self.fbox("features", S, a, b, e - 0.03, e + 0.11, zu - 0.12, zu + 0.02, "metal")
-            for u in (0.35, S.L - 0.35):
+            if S.face:
+                continue
+            for u in (S.lo + 0.35, S.hi - 0.35):
                 gx, gy = S.at(u, DELTA)
                 if self.cover(gx, gy, m.base + 1.0, m):
                     continue
@@ -2877,6 +3367,38 @@ def dome_shape(r, shape, steps=12):
     return out
 
 
+# a classical cornice and a smaller eaves cornice: (outward, up) in metres, from the wall
+CORNICE = [(-E, 0.0), (0.06, 0.0), (0.06, 0.06), (0.1, 0.08), (0.13, 0.12), (0.15, 0.17), (0.19, 0.21), (0.24, 0.24),
+           (0.3, 0.25), (0.3, 0.36), (0.36, 0.38), (0.36, 0.44), (-E, 0.44)]
+EAVE_CORNICE = [(-E, 0.0), (0.04, 0.0), (0.04, 0.05), (0.08, 0.08), (0.12, 0.14), (0.17, 0.17), (0.2, 0.18),
+                (0.2, 0.26), (-E, 0.26)]
+
+
+def _offset_convex(pts, dists):
+    """A convex polygon of (u, d) points with each edge (point i to i + 1) moved outward by dists[i]."""
+    n = len(pts)
+    area = sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+    sign = 1.0 if area > 0 else -1.0
+    lines = []
+    for i in range(n):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % n]
+        L = math.hypot(bx - ax, by - ay) or 1.0
+        dx, dy = (bx - ax) / L, (by - ay) / L
+        nx, ny = (dy * sign, -dx * sign)
+        k = dists[i]
+        lines.append(((ax + nx * k, ay + ny * k), (dx, dy)))
+    out = []
+    for i in range(n):
+        (p1, d1), (p2, d2) = lines[i - 1], lines[i]
+        den = d1[0] * d2[1] - d1[1] * d2[0]
+        if abs(den) < 1e-9:
+            out.append(p2)
+            continue
+        t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den
+        out.append((p1[0] + d1[0] * t, p1[1] + d1[1] * t))
+    return out
+
+
 def _r(pts):
     return [[round(float(a), 5), round(float(b), 5)] for a, b in pts]
 
@@ -2888,6 +3410,19 @@ def _cross(a, b):
 def _norm(a):
     n = math.sqrt(sum(v * v for v in a)) or 1.0
     return tuple(v / n for v in a)
+
+
+def _line_box(p, q, w, h, over, slot):
+    """A strip of w x h along the line p to q (run on by `over` past q), centred on the line: half of
+    it sinks into the roof, half stands proud (a ridge or hip tile)."""
+    d = _norm(tuple(q[i] - p[i] for i in range(3)))
+    side = _norm(_cross(d, (0.0, 0.0, 1.0)))
+    if side == (0.0, 0.0, 0.0) or abs(sum(v * v for v in side) - 1) > 1e-6:
+        side = (1.0, 0.0, 0.0)
+    up = _cross(side, d)
+    length = math.dist(p, q) + over + 0.02
+    c = tuple(p[i] + d[i] * (length / 2 - 0.02) for i in range(3))
+    return _mbox(c, d, side, up, 0.0, length, w, h, slot, centred=True)
 
 
 def _mbox(origin, ax, ay, az, start, length, sy, sz, slot, centred=False):
@@ -2911,12 +3446,12 @@ def _meshes(parts):
 @lru_cache(maxsize=32)
 def _built(sheet_json, detail):
     sheet = json.loads(sheet_json)
-    limit = TRIANGLES * (0.97 if detail != "background" else 0.3)
-    for lod in range(0, 5):
-        lay = Layout(sheet, detail, lod).run()
+    limit = TRIANGLES * (0.99 if detail != "background" else 0.3)
+    for step in range(0, 10):
+        lay = Layout(sheet, detail, step).run()
         meshes = _meshes(lay.parts)
         tris = {n: m.triangles() for n, m in meshes.items()}
-        if sum(tris.values()) <= limit or lod == 4:
+        if sum(tris.values()) <= limit or step == 9:
             break
     lo = [math.inf] * 3
     hi = [-math.inf] * 3
@@ -3063,19 +3598,24 @@ def schema():
         "seed": "a whole number; a different seed gives a different design of the same sheet",
         "width / depth / storeys / plan": "shortcuts when you give no masses: metres, a count, and the plan shape "
                                           "(rect, L, T, U, courtyard)",
+        "cut_corners": "shortcut for the main mass's cut_corners (a corner shop's street corner: front_right)",
         "masses": "list of the building's wings, the main one first: {name, role (main, wing, tower, podium, shaft, "
                   "crown, tier, keep), shape (rect, octagon, circle), at [x, y] m (footprint centre; front faces -Y), "
                   "size [width, depth] m, base m (0 on the ground; masses on a roof start where the one under them "
                   "stops), storeys, ground_height m, storey_height m, wall_thickness m, treatment (walls, curtain, "
                   "louvre), taper (round masses: top radius over base), roof {kind: " + ", ".join(ROOFS) +
                   "; pitch degrees, eaves m, ridge x|y, parapet m (flat roofs, 0.3 to 1.1), gable (plain, stepped, "
-                  "neck, bell: a street gable), dormers, chimneys, height (a spire's)}}. Wings that touch share no wall; "
+                  "neck, bell: a street gable), dormers, chimneys, height (a spire's)}, cut_corners (list of front_left, "
+                  "front_right, back_left, back_right, or {corner: metres across, 1 to 3}: the corner cut at 45 degrees "
+                  "with its own wall; a gable roof over a cut corner becomes a hip)}. Wings that touch share no wall; "
                   "their roofs meet in valleys. L, T, U and courtyard plans are two to four rectangles.",
         "facades": "{mass: {side (front, back, left, right): {ground (" + ", ".join(GROUNDS) + "), bays, window (one "
                    "kind, or a list bottom floor up: " + ", ".join(WINDOWS) + "), window_size [w, h] m, door (" +
                    ", ".join(DOORS) + "), door_bay (0 is the left bay seen from outside, -1 the right), party_wall "
                    "(true for a wall against a neighbour: no openings), balconies (list of floors, 1 is the first "
-                   "floor above the ground), shutters, strips (Art Deco: one tall opening per bay)}}}",
+                   "floor above the ground), shutters, strips (Art Deco: one tall opening per bay), bay_windows (list of "
+                   "{bays: a bay or [first, last] (auto by default), floors: [first, last], shape: canted|square, "
+                   "depth 0.6 to 0.9 m}; true for the style's own; a Victorian front has one by default)}}}",
         "features": "{" + ", ".join(FEATURES) + "}: true or false; plinth is its height in metres (0.15 to 1.5)",
         "landmarks": "list of {kind: dome (on a mass; width m, shape round|pointed|onion, drum m), minaret (at [x, y] "
                      "m; width m, height m, galleries, shape octagon|circle, ottoman true for the tall pencil kind), "
@@ -3234,8 +3774,10 @@ def checks(sheet, measure, report):
     leaky = [n for n, b in built.items() if b.get("open_edges")]
     if leaky:
         warnings.append("parts whose pieces share edges after welding: " + ", ".join(leaky))
-    if report.get("lod"):
-        warnings.append(f"detail cut to level {report['lod']} to stay within {TRIANGLES} triangles")
+    if report.get("simplified"):
+        warnings.append(f"detail cut to stay within {TRIANGLES} triangles on: " + ", ".join(report["simplified"]))
+    elif report.get("lod"):
+        warnings.append(f"detail cut (step {report['lod']}) to stay within {TRIANGLES} triangles")
     out["warnings"] = warnings
     return out
 

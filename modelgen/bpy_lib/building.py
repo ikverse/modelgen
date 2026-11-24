@@ -10,6 +10,8 @@ sharing a face, so welding the part's vertices never makes an edge with more tha
 
 The pieces ("k" is the kind; every piece has a "slot", the surface kind its material fills):
 
+    rings   polygons of (x, y, z) stacked and skinned: a roof over any plan, a bay window's body
+            (a slab's and a prism's ends may be mitred: "m0"/"m1", how far they run on per metre out)
     slab    a wall face split into cells: "f" its frame (origin, u along the wall, n outward),
             "us"/"zs" the cell edges, "cells" one string per row (bottom up) with a slot code per
             cell ("." empty, "o" an opening: its sides take the reveal slot), "din"/"dout" how far
@@ -38,6 +40,7 @@ SLOT_COLOURS = {
     "metal": (0.20, 0.20, 0.22), "timber": (0.30, 0.22, 0.16), "dome": (0.45, 0.55, 0.50),
     "sign": (0.12, 0.20, 0.30), "awning": (0.55, 0.12, 0.10), "shutter": (0.20, 0.35, 0.28),
     "spandrel": (0.20, 0.25, 0.28), "stone": (0.60, 0.58, 0.54), "deck": (0.40, 0.40, 0.40),
+    "glass_lattice": (0.10, 0.09, 0.08), "glass_bars": (0.09, 0.11, 0.13),
 }
 SLOT_CODES = {"w": "wall", "p": "plinth", "t": "trim", "s": "stone", "g": "glass", "m": "metal",
               "r": "roof", "b": "timber", "d": "dome", "x": "spandrel", "n": "sign"}
@@ -162,31 +165,41 @@ def add_slab(mesh, it):
     def slot_of(c):
         return SLOT_CODES.get(c, it.get("slot", "wall"))
 
+    m0, m1 = float(it.get("m0", 0.0)), float(it.get("m1", 0.0))
+
+    def P(i, d, j):
+        """The point at u break i, depth d, z break j; the end breaks are mitred (m0, m1: how far the
+        end runs on per metre outward), so a slab meets another at an angle along their bisector."""
+        u = us[i]
+        if i == 0:
+            u -= m0 * d
+        elif i == nu:
+            u += m1 * d
+        return _at(fr, u, d, zs[j])
+
     for j in range(nz):
         for i in range(nu):
             c = rows[j][i]
             if not solid(c):
                 continue
             s = slot_of(c)
-            u0, u1, z0, z1 = us[i], us[i + 1], zs[j], zs[j + 1]
-            pc.face([_at(fr, u0, dout, z0), _at(fr, u1, dout, z0), _at(fr, u1, dout, z1), _at(fr, u0, dout, z1)], s)
-            pc.face([_at(fr, u0, -din, z0), _at(fr, u0, -din, z1), _at(fr, u1, -din, z1), _at(fr, u1, -din, z0)],
-                    it.get("back", s))
+            pc.face([P(i, dout, j), P(i + 1, dout, j), P(i + 1, dout, j + 1), P(i, dout, j + 1)], s)
+            pc.face([P(i, -din, j), P(i, -din, j + 1), P(i + 1, -din, j + 1), P(i + 1, -din, j)], it.get("back", s))
             for di, dj, edge in ((-1, 0, "l"), (1, 0, "r"), (0, -1, "b"), (0, 1, "t")):
                 other = code(i + di, j + dj)
                 if solid(other):
                     continue
                 side = reveal if other == "o" else s
                 if edge == "l":
-                    q = [(u0, z0), (u0, z1)]
+                    q = [(i, j), (i, j + 1)]
                 elif edge == "r":
-                    q = [(u1, z1), (u1, z0)]
+                    q = [(i + 1, j + 1), (i + 1, j)]
                 elif edge == "b":
-                    q = [(u1, z0), (u0, z0)]
+                    q = [(i + 1, j), (i, j)]
                 else:
-                    q = [(u0, z1), (u1, z1)]
-                pc.face([_at(fr, q[0][0], dout, q[0][1]), _at(fr, q[0][0], -din, q[0][1]),
-                         _at(fr, q[1][0], -din, q[1][1]), _at(fr, q[1][0], dout, q[1][1])], side)
+                    q = [(i, j + 1), (i + 1, j + 1)]
+                pc.face([P(q[0][0], dout, q[0][1]), P(q[0][0], -din, q[0][1]),
+                         P(q[1][0], -din, q[1][1]), P(q[1][0], dout, q[1][1])], side)
 
 
 def _fix_pinches(rows):
@@ -247,15 +260,22 @@ def add_prism(mesh, it):
     if len(pts) < 3:
         return
     d0, d1 = float(it["d0"]), float(it["d1"])
+    m0, m1 = float(it.get("m0", 0.0)), float(it.get("m1", 0.0))   # mitred ends: run on m per metre of u
     slot = it.get("slot", "wall")
     side = it.get("side_slot", slot)
     pc = mesh.piece()
-    pc.face([_at(fr, u, d1, z) for u, z in pts], slot)
-    pc.face([_at(fr, u, d0, z) for u, z in reversed(pts)], it.get("back_slot", slot))
+
+    def A(u, z):
+        return _at(fr, u, d0 - m0 * u, z)
+
+    def B(u, z):
+        return _at(fr, u, d1 + m1 * u, z)
+    pc.face([B(u, z) for u, z in pts], slot)
+    pc.face([A(u, z) for u, z in reversed(pts)], it.get("back_slot", slot))
     n = len(pts)
     for k in range(n):
         (ua, za), (ub, zb) = pts[k], pts[(k + 1) % n]
-        pc.face([_at(fr, ua, d0, za), _at(fr, ub, d0, zb), _at(fr, ub, d1, zb), _at(fr, ua, d1, za)], side)
+        pc.face([A(ua, za), A(ub, zb), B(ub, zb), B(ua, za)], side)
 
 
 def add_ring(mesh, it):
@@ -337,8 +357,28 @@ def add_stack(mesh, it):
     pc.face(rings[-1], it.get("top_slot", slot))
 
 
+def add_rings(mesh, it):
+    """Polygons (each a list of (x, y, z), all with the same count) stacked and skinned, the bottom
+    capped, the top too unless it has shrunk to a line or a point (a ridge). Points may repeat
+    within a ring, so a hip roof's corners can all run to the ends of its ridge."""
+    rings = [[tuple(float(v) for v in p) for p in ring] for ring in it["rings"]]
+    n = len(rings[0])
+    if any(len(r) != n for r in rings) or n < 3:
+        raise ValueError("every ring needs the same number of points, three or more")
+    slot = it.get("slot", "roof")
+    slots = it.get("slots")
+    pc = mesh.piece()
+    pc.face(list(reversed(rings[0])), it.get("bottom_slot", slot))
+    for k in range(len(rings) - 1):
+        a, b = rings[k], rings[k + 1]
+        sl = slots[k] if slots and k < len(slots) else slot
+        for q in range(n):
+            pc.face([a[q], a[(q + 1) % n], b[(q + 1) % n], b[q]], sl)
+    pc.face(rings[-1], it.get("top_slot", slot))
+
+
 ADDERS = {"slab": add_slab, "box": add_box, "prism": add_prism, "ring": add_ring, "lathe": add_lathe,
-          "stack": add_stack}
+          "stack": add_stack, "rings": add_rings}
 
 
 def geometry(items):

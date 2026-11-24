@@ -323,6 +323,58 @@ roof is a hip with steeper ends; no canted shop corner; dense facades (the mosqu
 tall apartment and office blocks) drop glazing bars first to stay within the limit; lit windows are
 untested in a render.
 
+### Stage 1, second pass (session 2A, approved and built 2026-11-24)
+
+Three improvements to the building path. Edits only 2A's files (`tools/building.py`,
+`bpy_lib/building.py`, `bpy_lib/building_materials.py`, `building_styles.yaml`,
+`tests/test_building.py` and the building fixture sheets).
+
+1. **Bay windows and angled corners**
+   - New facade field `bay_windows`: chosen bays project from the wall, canted (front plus two 45°
+     sides) or square, 0.6 to 0.9 m deep, over one or more floors, with a window in every face.
+     They start at the ground, or on an upper floor as an oriel, and are capped by a small slate or
+     lead roof or by a balcony. Victorian defaults to canted bays on the ground and first floor of
+     the front; timber-frame to an oriel.
+   - New per-mass field `cut_corners`: a corner cut at 45°, 1.5 to 3 m across, made a short angled
+     wall with its own window or door (a corner shop gets its door there by default). A flat roof
+     follows the cut, a hip roof gets a small extra slope over it, a gable keeps its hip end over it.
+   - Both reuse the cell-grid walls set at any angle, so they stay watertight with no cutting. Bay
+     windows count as openings and keep the floor-over-floor alignment check.
+2. **Window surrounds, moulded cornices, roof details**
+   - Surrounds by style: a stone band 3 to 5 cm proud round each window; a keystone on each arch; a
+     flat stone head, cornice head or small pediment over first-floor windows (Georgian,
+     Victorian); a deeper surround on Islamic windows.
+   - Cornices from a real moulding profile (curved and stepped) instead of two plain boxes;
+     brackets under Victorian and Italianate cornices; dentils on Georgian ones at full detail.
+   - Roofs: ridge and hip tiles, bargeboards on gable verges, chimneys with a corbelled top band.
+3. **Smarter triangle budget**
+   - Sides ranked by how much they are seen: street front, then sides with doors or shopfronts,
+     then plain sides, then the back.
+   - Detail is cut back on the back first, then the sides, in steps (glazing bars, sills,
+     surrounds, shutters). The front keeps full detail longest; domes, minarets and spires keep
+     their smooth curves longest.
+   - Lattice and fine glazing cut from the mesh become a pattern on the glass material, so renders
+     still show them; a game file carries plain colour, so there they are plain dark glass.
+   - A check warning says which sides were simplified.
+
+What it produces: a Victorian corner shop with a cut-corner door, canted bays above the shopfronts,
+stone heads and a bracketed cornice; a mosque whose front keeps its lattice windows, with the back
+simplified instead; a canal house with stone window heads and a moulded neck gable.
+
+Tests: the three fixtures plus a new sheet, a Victorian terrace house with bay windows, checked
+against photos of real buildings, one Blender run at a time at preview size.
+
+As built: all four fixtures pass every check (`samples_building.jpg`); every type in each of its own
+styles, and house, townhouse, shop and apartment block with cut corners and bay windows forced on,
+lays out watertight within 20,000 triangles. Where it differs from the list:
+- A gable roof over a cut corner becomes a hip roof as a whole (the cleaner says so), not a gable with
+  one hipped end.
+- A bay window is capped by a moulded cap and a flat lead roof; there is no balcony top.
+- The canal house's neck gable gets stone coping on every step and under its pediment, not a profiled
+  moulding.
+- Past the last detail cut, very large blocks also get fewer, wider bays off the street front, and a
+  coarse facade's upper floors become window strips (as tall towers already did).
+
 ---
 
 # Stage 2: environment
