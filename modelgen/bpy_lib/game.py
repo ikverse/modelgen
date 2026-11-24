@@ -5,6 +5,7 @@ that is never saved again: everything here changes the scene only for the files 
                            real-world scale (metres), parts named after the plan, motion included
     <name>_LOD1.glb, ...   lower-detail versions (half and a fifth of the triangles by default)
     <name>_collision.glb   one box the size of the model, for a simple collider
+    <name>_collision_parts.glb   one box per large part (UCX_<name>_NN), when two or more are large
 
 The other exports (GLB, FBX, OBJ, STL) stay as the agents built the model, at full detail.
 """
@@ -176,6 +177,35 @@ def _collision_box(name, lo, hi):
     return obj
 
 
+PART_BOX_SHARE = 0.1  # a part gets its own collision box when its longest side is this share of the model's
+
+
+def _part_boxes(objs, basename, lo, hi):
+    """One box per large part, for a collider that follows the model's shape (a house's wings, a
+    truck's cab and box): [(name, low corner, high corner)], named UCX_<basename>_NN so Unreal takes
+    them as convex colliders. Small parts are left out; [] when fewer than two parts are large."""
+    longest = max(hi - lo)
+    by_part = {}
+    for obj in objs:
+        by_part.setdefault(str(obj.get(helpers.PART_KEY) or obj.name).split(".")[0], []).append(obj)
+    out = []
+    for part in sorted(by_part):
+        a, b = helpers.bounds(by_part[part])
+        if max(b - a) >= PART_BOX_SHARE * longest:
+            out.append((a, b))
+    if len(out) < 2:
+        return []
+    return [(f"UCX_{basename}_{i:02d}", a, b) for i, (a, b) in enumerate(out, 1)]
+
+
+def _export_boxes(boxes, path):
+    for o in bpy.context.scene.objects:
+        o.select_set(o in boxes)
+    bpy.context.view_layer.objects.active = boxes[0]
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_animations=False)
+    return path
+
+
 def export_game(out_dir, basename="model", budget=12000, lods=(0.5, 0.2)):
     """Write the game files of the model in the scene into out_dir and return what was made:
     {"files": {...}, "triangles": {"built", "game", "LOD1", ...}, "budget", "reduced", "size",
@@ -202,12 +232,11 @@ def export_game(out_dir, basename="model", budget=12000, lods=(0.5, 0.2)):
     for i, share in enumerate(lods, 1):
         triangles[f"LOD{i}"] = _reduce(objs, max(12, int(triangles["game"] * float(share))), keys)
         files[f"LOD{i}"] = _export(os.path.join(out_dir, f"{basename}_LOD{i}.glb"), objs)
+    boxes = _part_boxes(objs, basename, lo, hi)  # measured before the box below joins the scene
     box = _collision_box(f"{basename}_collision", lo, hi)
-    for o in bpy.context.scene.objects:
-        o.select_set(o is box)
-    bpy.context.view_layer.objects.active = box
-    path = os.path.join(out_dir, f"{basename}_collision.glb")
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_animations=False)
-    files["collision"] = path
+    files["collision"] = _export_boxes([box], os.path.join(out_dir, f"{basename}_collision.glb"))
+    if boxes:
+        files["collision_parts"] = _export_boxes(
+            [_collision_box(name, a, b) for name, a, b in boxes], os.path.join(out_dir, f"{basename}_collision_parts.glb"))
     return {"files": files, "triangles": triangles, "budget": int(budget), "reduced": triangles["game"] < built,
             "size": [round(v, 4) for v in (hi - lo)], "pivot_shift": shift}

@@ -309,12 +309,68 @@ FAMILIES = {
     "general": {"what": "anything else", "words": "", "budget": 12000, "kit": []},
 }
 
-NAMES = list(FAMILIES)
-_GUESS = [(name, re.compile(rf"\b({f['words']})\b", re.IGNORECASE)) for name, f in FAMILIES.items() if f["words"]]
+_OWN = {name: dict(f) for name, f in FAMILIES.items()}  # the entries before any path added to them
+
+
+def _merge(path):
+    """A sheet path's family entry (modelgen/paths) on top of the family's own: its words are added
+    to the family's, everything else it gives replaces the family's value."""
+    entry = dict(path.family_entry or {})
+    old = FAMILIES.get(path.family) or {"what": path.noun, "words": "", "budget": 12000, "kit": []}
+    words = "|".join(w for w in (old.get("words"), entry.pop("words", "")) if w)
+    FAMILIES[path.family] = {**old, **entry, "words": words, "path": path.name}
+
+
+def _paths():
+    """The sheet paths' families, read once while this module is imported."""
+    try:
+        from . import paths
+        found = paths.all_paths()
+    except Exception as exc:  # a broken path module must not stop ModelGen: it is left out, and said so
+        import sys
+        print(f"modelgen.families: the sheet paths could not be read ({type(exc).__name__}: {exc})", file=sys.stderr)
+        return
+    for path in found:
+        _merge(path)
+
+
+_paths()
+
 # A scene names other families' things ("a park with benches"), so it is asked first; a vehicle
 # before a building ("a bus station" is a building, but "a school bus" is a bus: the last word wins below).
-_ORDER = ["scene", "vehicle", "building", "device", "furniture", "container", "character", "mechanical"]
+_BASE_ORDER = ["scene", "vehicle", "building", "device", "furniture", "container", "character", "mechanical"]
+
+
+def _compile():
+    """The names, the words each family is guessed by, and the order they are asked in; again after
+    a path is added or taken away at run time (paths.register)."""
+    global NAMES, _GUESS, _ORDER
+    NAMES = list(FAMILIES)
+    _GUESS = [(name, re.compile(rf"\b({f['words']})\b", re.IGNORECASE)) for name, f in FAMILIES.items() if f["words"]]
+    _ORDER = _BASE_ORDER + [n for n, _ in _GUESS if n not in _BASE_ORDER and n != "person"]
+
+
+_compile()
 _GUESS_SCENE = dict(_GUESS)["scene"]  # "a park with people" is a scene, not a person
+
+
+def add_path(path):
+    """Give a path registered at run time its family (paths.register)."""
+    _merge(path)
+    _compile()
+
+
+def remove_path(path):
+    """Put a family back as it was before a path registered at run time added to it."""
+    if path.family in _OWN:
+        FAMILIES[path.family] = dict(_OWN[path.family])
+    else:
+        FAMILIES.pop(path.family, None)
+    from . import paths
+    for other in paths.all_paths():  # paths still registered keep what they gave
+        if other.family == path.family:
+            _merge(other)
+    _compile()
 # A part named by its own word is the part, not the machine it comes from: "a truck gearbox", "car engine
 # piston" and "bicycle sprocket" are mechanical parts, whichever word comes last.
 _MECHANICAL_FIRST = re.compile(r"\b(gears?|gearbox(es)?|cogs?|cogwheels?|sprockets?|pistons?|crank ?shafts?|"

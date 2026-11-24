@@ -88,7 +88,27 @@ def triangle_report(measure, spec):
     return out
 
 
-MESH_DEPTH = 0.03       # meshing teeth may cut into each other this share of a module (polygon facets)
+def path_checks(path, sheet, measure, report, spec):
+    """A sheet path's model judged: the four gates (the size one against the size the path gives the
+    sheet, when it gives one) and the path's own checks, from the measurements and what its assembly
+    measured (report). A path's check that crashes is a warning, never a failed build."""
+    found = evaluate(measure, spec)
+    own = {}
+    if path.checks:
+        try:
+            own = dict(path.checks(sheet, measure or {}, report or {}) or {})
+        except Exception as exc:
+            found["warnings"].append(f"the {path.noun} path's checks could not run ({type(exc).__name__}: {exc})")
+    found["warnings"] += [str(w) for w in own.pop("warnings", []) or []]
+    for name, g in own.items():
+        if isinstance(g, dict):
+            found["gates"][name] = {"pass": bool(g.get("pass")), "detail": str(g.get("detail") or "")}
+    found["passed"] = all(g["pass"] for g in found["gates"].values())
+    found["path"] = path.name
+    return found
+
+
+MESH_DEPTH = 0.03      # meshing teeth may cut into each other this share of a module (polygon facets)
 MESH_GAP = 0.15         # and come no further apart than this share of a module at their closest
 CENTRE_TOL = 0.002      # the centre distance may be off by this share
 RATIO_TOL = 0.01        # the speed ratio by this share

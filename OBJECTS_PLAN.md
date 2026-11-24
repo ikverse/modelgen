@@ -1,0 +1,469 @@
+# ModelGen: the missing object paths
+
+Research and design, written 2026-11-24. Nothing here is built yet. Each stage below is a change
+list that needs its own "approve" before any source file is edited.
+
+Covers: buildings, environment (scenes with terrain), non-car vehicles, creatures and stylised
+characters, furniture, general props, devices. Cars, people, real animals, containers and
+mechanical parts are not touched.
+
+## Phases for parallel sessions
+
+The work is three phases. Phase 1 and Phase 3 are one session each. Phase 2 is five sessions that
+can run side by side, because Phase 1 sets things up so that no two of them edit the same file.
+
+| Phase | Session | Does | Starts when |
+|---|---|---|---|
+| 1 | Frame | Stage 0 | now |
+| 2 | A Buildings | Stage 1 | Phase 1 is merged into main |
+| 2 | B Environment | Stage 2, without real buildings in scenes | Phase 1 is merged |
+| 2 | C Vehicles | Stage 3 | Phase 1 is merged |
+| 2 | D Creatures | Stage 4 | Phase 1 is merged |
+| 2 | E Furniture, props, devices | Stage 5 | Phase 1 is merged |
+| 3 | Joining | scenes get real buildings, vehicles and furniture; docs; real jobs; version | all of Phase 2 is merged |
+
+**How many at once.** This PC has 15 GB of RAM and an 8 GB graphics card, and every session
+renders in Blender. Run at most three Phase 2 sessions at a time: A, B and C first, then D and E.
+
+### Who owns which files
+
+A session edits only its own files. Everything else is read-only for it.
+
+| Session | Files it owns |
+|---|---|
+| 1 Frame | `pipeline.py`, `jobs.py`, `api_v1.py`, `modelgen_client.py`, `families.py` (the registry hook only), `tools/agent_tools.py`, `tools/render.py`, `tools/checks.py`, `bpy_lib/game.py`, `tools/sheet_paths.py`, `paths/__init__.py`, `bpy_lib/forms.py`, `tools/kit_samples.py`, `agents/sheet_designer.md`, `tests/test_sheet_paths.py`, `tests/fixtures/paths/stub_box.py`, `tests/fixtures/sheets/stub_box_plain.json`, `tests/test_runner.py` (agent list), `tests/bench/canal_house.json`, `PLAN.md` |
+| 2A Buildings | `paths/building.py`, `tools/building.py`, `bpy_lib/building.py`, `bpy_lib/building_materials.py`, `agents/building_designer.md`, `rubric_building.yaml`, `building_types.yaml`, `building_styles.yaml`, `tests/test_building.py`, `tests/fixtures/sheets/building_*.json` |
+| 2B Environment | `paths/environment.py`, `tools/environment.py`, `bpy_lib/terrain.py`, `bpy_lib/nature.py`, `bpy_lib/street.py`, `agents/scene_designer.md`, `rubric_scene.yaml`, `species.yaml`, `tests/test_environment.py`, `tests/fixtures/sheets/scene_*.json` |
+| 2C Vehicles | `paths/vehicle.py`, `tools/vehicle.py`, `bpy_lib/vehicle_kit.py`, `agents/vehicle_designer.md`, `vehicle_types.yaml`, `tests/test_vehicle.py`, `tests/fixtures/sheets/vehicle_*.json` |
+| 2D Creatures | `paths/creature.py`, `tools/creature.py`, `bpy_lib/creature.py`, `agents/creature_designer.md`, `tests/test_creature.py`, `tests/fixtures/sheets/creature_*.json`; and, for the new human-shaped species only, the people path: `tools/character.py`, `character_styles.yaml`, the person and creature word lists in `families.py` |
+| 2E Furniture, props, devices | `paths/furniture.py`, `paths/prop.py`, `paths/device.py`, `tools/furniture.py`, `tools/prop.py`, `bpy_lib/furniture.py`, `bpy_lib/prop.py`, `agents/furniture_designer.md`, `agents/prop_designer.md`, their tests and fixture sheets; and the device part of `bpy_lib/kits.py` and the `device` and `general` entries in `families.py` |
+| 3 Joining | `README.md`, `API.md`, `VILLAGE_GUIDE.md`, `CREDITS.md`, `config.yaml`, `tests/bench/*.json`, the version; and small joins in `paths/environment.py` |
+
+All paths are under `modelgen\` unless they start with `tests\` or are a root document.
+
+### Rules for every session
+
+1. Read this file first. Post your stage's change list and wait for the literal word "approve".
+2. Work on your own branch in your own worktree. Commit there. Do not merge and do not push.
+3. Touch only your own files. If you need a change in a file you do not own (the frame, the
+   shared helpers, the shared materials), stop and say so: it is made once on main, and the
+   others take it from there.
+4. Do not edit the old family entries or the old kits for your type (`building`, `scene`,
+   `vehicle`, `furniture`, `character` in `families.py`, and their functions in `kits.py`). Your
+   path module carries its own rules; the old ones stay for the team's `custom` parts. Phase 3
+   retires what is no longer used.
+5. Do not start the ModelGen server (the Village holds port 8765) and do not run real jobs. Judge
+   your work with `python -m modelgen.tools.kit_samples --path <yours>` and your tests. Real jobs
+   are Phase 3, one at a time.
+6. A worktree has no `.venv`, `data` or `projects` folder: use the main folder's
+   `.venv\Scripts\python.exe`.
+7. Keep Blender to one run at a time and sample renders at preview size.
+8. Finish with: tests passing, the sample sheet of your hardest cases saved in your worktree, and
+   a short "what Phase 3 must join" list at the end of your stage in this file's copy on your
+   branch.
+
+### Merging
+
+One at a time into main, in the order A, B, C, D, E, with the full tests after each. Only D and E
+edit `families.py`, in different parts, so the merges should be clean.
+
+### What to paste into each new session
+
+- **Phase 1**: "Read OBJECTS_PLAN.md. You are session 1 (Frame). Do Stage 0 under the rules for
+  every session."
+- **Phase 2**: "Read OBJECTS_PLAN.md. You are session 2A (Buildings). Do Stage 1 under the rules
+  for every session." The same for 2B with Stage 2, 2C with Stage 3, 2D with Stage 4, 2E with
+  Stage 5.
+- **Phase 3**: "Read OBJECTS_PLAN.md. You are session 3 (Joining). Do the Phase 3 list."
+
+### Phase 3: joining (one session, after every Phase 2 branch is merged)
+
+1. Scenes place real buildings from the building path at a lower detail level, and may place
+   vehicles, furniture and props from their paths, all in the scene's one style.
+2. Retire the old family rules and kit functions nothing uses any more.
+3. `config.yaml` switches for each path; bench specs for each path's hardest case.
+4. Docs: README, API.md, VILLAGE_GUIDE.md, CREDITS.md.
+5. Full tests, then one real job for each path's hardest case, one at a time, and the times and
+   scores written here.
+6. Version number and release notes.
+
+## How to run a stage (read first)
+
+1. Post that stage's change list, wait for "approve".
+2. Build the kit code first and look at it with the agent-free sample command (Stage 0, item 3).
+   It costs no Claude calls. Only when the samples look right is one real job run.
+3. Test the one or two hardest cases named in each stage, nothing else. No lineups.
+4. Judge against real things (photos, real sizes), never against the previous render.
+5. Downloads need a yes with name, source and size. No download is part of any stage unless it
+   says so.
+
+## Why the current results are weak (checked in code and old jobs)
+
+- Each part is written by its own builder agent, by hand, from a prose plan. Every extra agent is
+  another chance for a wrong number, and every `write_part` is a Blender run. A normal job is
+  about 12 agent runs and 20 to 60 minutes.
+- The kits for buildings and scenes are thin (one box, four props), so anything outside them is
+  hand-built by an agent and comes out blank or crude.
+- Nothing checks a building or a scene for the faults a person sees at once (blank walls,
+  ball-on-a-stick trees, washed-out colour, props sunk in the ground).
+- The two newest paths that work well, mechanical parts and people, do it differently: one
+  designer agent fills a sheet of numbers, code cleans the sheet against real ranges, and tested
+  code builds the model from it. That is the pattern every path below copies.
+
+## The approach for every path: sheet first, built by code
+
+1. **Research** (existing agent) only when the request names a real thing ("an Amsterdam canal
+   house", "a Mamluk mosque"). It hands on sizes and up to four photos.
+2. **One designer agent** fills the path's sheet: a small JSON of choices and numbers. It never
+   writes geometry.
+3. **Code cleans the sheet**: every number is clamped to the real range for that type and style,
+   missing ones are filled from the style preset, must-have features are added (a church gets its
+   tower, a mosque its dome and minaret). A bad sheet is repaired here, before Blender starts.
+4. **Code builds the whole model** from the sheet in one Blender run.
+5. **Automatic checks** run on the built model (the lists below). A failed check is fixed by
+   changing the sheet in code where possible, not by another agent round.
+6. **Unusual pieces only** go to the existing team: the designer lists them as `custom` parts (a
+   gable ornament, a ship's figurehead), exactly as the engineer does for mechanical parts today
+   (`pipeline._try_parts` returning `{"team": True, sheet}`, `with_tool_parts`).
+7. **One final render and one critic pass.**
+
+What this produces: for a request the sheet covers, a job is about 3 agent runs (designer, critic,
+report; plus research for a real named thing) and 2 Blender runs, instead of about 12 and one per
+part write. Expected time is 5 to 10 minutes a job; that figure is an estimate, not measured.
+Two requests for "a house" give two different houses: style, plan shape, bay count, roof and
+colours are chosen per request from the brief and a seed.
+
+---
+
+# Stage 0: the shared frame, and faults found on the way
+
+1. **A registry of sheet paths** (`modelgen/tools/sheet_paths.py`): each path gives `match(text)`,
+   its designer agent, `clean(sheet)`, `scripts(sheet)` (part, assembly, materials code),
+   `plan_entries`, `checks`, its rubric and its `source` name. `pipeline._run` gets one
+   `_try_sheet_path` step built on the mechanical code. Mechanical stays as it is.
+2. **Routing order** in `pipeline._run`: mechanical, person, animal, creature (new), car,
+   ready-made model, then the new sheet paths (building, environment, vehicle, furniture, prop,
+   device), then the general team. A sheet path that cannot place the request hands it on.
+3. **Agent-free sample command**: `python -m modelgen.tools.kit_samples --path building` builds
+   the fixed hardest-case sheets in `tests/fixtures/sheets/`, runs the checks and writes one
+   contact sheet. This is where kit code is judged and fixed, at no Claude cost. (No such command
+   exists today; `objects_after.jpg` was made by hand.)
+4. **API**: `jobs.clean_request` accepts a carried sheet per path (`building`, `scene`, `vehicle`,
+   `creature`, `furniture`, `prop`), like `mechanism` and `character` today. New `source` values.
+   `GET /v1/kinds` lists the types and styles each path knows. Additive only, so the Village's
+   calls keep working. An animal job reports `source: animal` (today it says `built`).
+5. **Faults to fix**: `render.py:186` reassigns `views`, so the flat-views sheet has empty labels;
+   no family sets `studio`, so every non-car render uses the same washed-out light;
+   `tests/bench/canal_house.json` has no `family`; PLAN.md still says Blender is not installed.
+6. **Game export**: collision as one box per mass or per large prop, not one box round the whole
+   model; names `Family_Object_Part_LOD0`; one material per surface kind.
+
+7. **Paths plug in without touching shared files.** A path is one module in `modelgen/paths/`
+   that the registry finds by itself. The module declares everything about the path: its words,
+   its family entry (budget, views, studio light, rules), its designer agent, its sheet key for
+   the API, its rubric, its checks and its `source` name. `families.py`, the pipeline, the job
+   code and the sample command all read the registry. This is what lets the five Phase 2 sessions
+   work at the same time.
+8. **Shared shape helpers** (`bpy_lib/forms.py`), used by several paths and so written once here:
+   a loft through sections with the same point count, a lathe, a tube swept along a line with
+   clean joints, a grid of tiles on a wall face, drop-onto-ground, copies that share one mesh.
+9. **One agreed call between paths**, so Phase 3 can join them without rework:
+   `paths.build(name, sheet, detail)` (also `sheet_paths.build`) returns another path's model as
+   part files, where `detail` is `full` or `background`; it calls that path's own
+   `scripts(sheet, detail)`. While the named path is not installed it returns a box of the
+   sheet's size as a stand-in.
+
+### How a Phase 2 path plugs in (as built in Phase 1)
+
+- One module `modelgen/paths/<name>.py` defining `PATH = SheetPath(...)` (see the class's
+  docstring in `modelgen/paths/__init__.py`): `clean(raw) -> (sheet, assumed)` raising
+  `SheetError` with the field named, `scripts(sheet, detail) -> {"parts/<x>.py", "assembly.py",
+  "materials.py"}`, `describe`, `schema`, and optionally `checks`, `size`, `plan_entries`,
+  `rubric`, `review`, `guide`, `research`, `kinds`, `family_entry`.
+- The assembly may write `path_report.json` beside itself with anything `checks` needs measured
+  inside Blender; `checks(sheet, measure, report)` returns `{gate: {"pass", "detail"}}` and may
+  add `"warnings": [...]`.
+- A designer agent file `agents/<designer>.md` is optional: without one the base
+  `sheet_designer` is used with the path's `guide`.
+- `before_library=True` only for paths tried before the ready-made catalogue (creatures).
+- `paths: {<name>: false}` in config.yaml turns a path off; `paths: {review, max_rounds}` set the
+  critic rounds (on, 2 by default).
+- A path module must not use `modelgen.families` while it is being imported.
+- Samples: put `tests/fixtures/sheets/<name>_<case>.json` and run
+  `.venv\Scripts\python.exe -m modelgen.tools.kit_samples --path <name>`.
+- Custom parts: the designer lists at most 4 pieces the sheet cannot make (`custom_parts`); the
+  team's builders make them and they are placed after the path's own assembly.
+
+Done when: the mechanical tests still pass, a stub path dropped into `modelgen/paths/` runs end
+to end in a test with fakes without any other file being edited, and the sample command renders
+the existing building and scene fixtures.
+
+---
+
+# Stage 1: buildings
+
+**Files**: see "Who owns which files", session 2A.
+
+## The sheet
+
+- `type`: house, townhouse, shop, apartment block, office tower, warehouse, barn, church, mosque,
+  castle, lighthouse, windmill, pagoda.
+- `style`: one of 14 presets (below).
+- `masses`: one or more wings, each a rectangle, an octagon or a circle, with position, size,
+  storeys and storey heights. L, T, U and courtyard plans are two to four rectangular wings; a
+  tower with setbacks is stacked masses; a podium and tower is two.
+- `facades`: per wall, the ground-floor treatment (plain, shopfront, arcade, garage, loading
+  dock), the bay rhythm (count, centre emphasis, corner piers), the window kind per floor, the
+  door, or `party_wall` for a wall against a neighbour.
+- `roof` per wing: flat with parapet, gable, hip, half-hip, shed, mansard, gambrel, pyramid, cone,
+  dome, onion; pitch, eaves, dormers, chimneys.
+- `features`: plinth, string courses, cornice, quoins, pilasters, balconies, porch, stoop, awning,
+  sign board, shutters, buttresses, battlements, gutters and downpipes.
+- `landmarks`: bell tower, spire, dome on a drum, minaret, lantern room and gallery, windmill cap
+  and sails, pagoda tiers.
+- `materials`: per surface (wall, trim, roof, frame, door, plinth).
+- `custom`: pieces for the team.
+
+## How it is built
+
+- **Walls from the footprint, no cutting.** The wings' outlines are joined as a 2D outline (plain
+  rectangle maths). Each wall is split into plinth, ground floor, typical floors, attic and
+  parapet, and across into corner pier, bays, corner pier. Each tile makes its own geometry: a
+  window tile is the wall round the hole, the reveal, then frame, glazing bars, sill and dark
+  glass. Openings are built, never cut with a boolean (today's `k.walls` cuts them).
+- **Roofs per wing.** Each rectangular wing gets its own roof solid, and where wings meet the
+  roofs overlap, which gives the valleys. Round and octagonal masses get cone, pyramid, dome or
+  onion roofs turned on a lathe. This avoids the straight-skeleton library (bpypolyskel is
+  GPL-3, which matters because ModelGen is given to others).
+- **Round forms** (towers, domes, minarets, spires, lighthouse shafts, columns) are profiles
+  turned on a lathe.
+- **Glass towers**: podium, shaft and crown are three masses with different treatment; mullions
+  at 1.5 m, spandrel bands 0.9 to 1.2 m, a plant screen or setback on top.
+
+## Numbers the cleaner enforces
+
+| What | Range |
+|---|---|
+| Storey height | house 2.7 to 3.2 m; office 3.6 to 4.2 m; shop ground floor 4 to 5 m; warehouse eaves 6 to 12 m |
+| Wall thickness | modern 0.3 m; masonry 0.45 to 0.6 m; castle 1.5 to 3 m |
+| Window | 0.9 to 1.2 wide by 1.2 to 1.6 high; sill at 0.9 m; reveal 0.1 to 0.2 m; frame 5 to 8 cm |
+| Bay width | house 2.4 to 3.6 m; curtain wall 1.2 to 1.5 m |
+| Pier between windows | at least 0.4 m; corner pier at least 0.6 m |
+| Door | 0.9 by 2.1 m; double 1.5 to 1.8 by 2.1 to 2.4 m; church portal 2 to 3 by 3 to 5 m |
+| Roof pitch | Mediterranean 15 to 25°; suburban 18 to 34°; North Europe 35 to 45°; medieval 50 to 60° |
+| Eaves | 0.3 to 0.6 m; pagoda 1 to 2 m; parapet styles 0 |
+| Battlements | merlon 1.2 to 1.5 m wide, 0.9 to 2 m high; gap 0.6 to 0.9 m |
+| Church | nave height 1.5 to 2.5 times its width; tower 2 to 3 times nave height; spire 1 to 1.5 times tower |
+| Mosque | drum 0.2 to 0.4 of dome width; minaret 5 to 8 times its width (Ottoman 12 to 15) |
+| Lighthouse | height 4 to 6 times base width; top 0.5 to 0.65 of base |
+| Windmill | 10 to 18 m tall, sails about 1.3 to 1.5 times tower height |
+| Pagoda | 3, 5 or 7 tiers, each 0.8 to 0.9 of the one below |
+
+Style presets (window shape, bay rhythm, roof, materials, ornament): Georgian, Victorian terrace,
+Dutch canal house, Mediterranean, Islamic/Egyptian, Japanese, modern minimalist, brutalist, Art
+Deco tower, glass tower, medieval timber-frame, stone castle, American suburban, industrial
+warehouse. The full table is in the research notes and goes into `building_styles.yaml`.
+
+## Automatic checks
+
+1. Every wall over 3 m has openings, unless it is a party wall, a castle or a warehouse side.
+2. Window share of each wall: 15 to 40 % for a house, 40 to 90 % for a glass tower.
+3. Every window has a reveal of at least 8 cm, a frame and a sill; glass never level with the wall.
+4. Windows line up floor over floor; piers and corner piers are wide enough.
+5. A door on the ground floor of the front, 2.0 to 2.4 m high, with a step when the plinth is high.
+6. A plinth is there and reads as one.
+7. Pitched roof: eaves at least 0.2 m, the roof's thickness shows at the edge, pitch in the style's range.
+8. Flat roof: parapet 0.3 to 1.1 m; a tower has a crown, plant screen or setback.
+9. More than 8 identical bays in a row need a break (centre bays, balconies, a different ground floor).
+10. Brick courses 75 mm; material scale within 20 % on every face.
+11. The type's must-haves are present (tower, dome and minaret, lantern, sails, battlements).
+12. Size within 2 % of the sheet; triangles within 20,000.
+
+## New materials
+
+`m.plaster`, `m.slate`, `m.clay_tiles`, `m.metal_roof`, `m.timber`, `m.thatch`; a lit subset of
+windows (about a quarter) as an option for night scenes.
+
+## What it produces, and its limits
+
+- Exteriors only, with dark glass. No rooms.
+- A building is one model with parts (walls, windows, doors, roof, features). Selling it as snap-
+  together wall and roof modules on a grid is a later option, not in this stage.
+
+**Hardest cases to test**: a mosque with a dome and one minaret; a Victorian corner shop on an
+L plan with a flat above. Then the Amsterdam canal house again, to compare with 3 Nov.
+
+---
+
+# Stage 2: environment
+
+**Files**: see "Who owns which files", session 2B.
+
+**In Phase 2** a building in a scene is the frame's stub box on a flattened pad, so this session
+does not wait for the building session. Phase 3 swaps in the real buildings.
+
+## The sheet
+
+- `size` in metres and `style`: flat-colour low-poly, or realistic. One style per scene.
+- `terrain`: flat, rolling, hills, valley, island, terraces; height range; seed; flat pads.
+- `water`: sea level, lakes, a river along a line.
+- `routes`: roads, streets, footpaths, each a line with a kind.
+- `zones`: areas with a kind (lawn, woodland, plaza, playground, field, car park, beach).
+- `buildings`: each a building sheet from Stage 1, at a lower detail level.
+- `items`: single placed things (a fountain, a statue, a bridge, a well, a market stall).
+- `scatter`: per zone, the species and how dense.
+- `furniture`: rules along routes (lamps, benches, bins, bollards, signs).
+- `boundary`: fence, hedge, wall, or the terrain falls away.
+- `landmark`: the one thing seen first.
+
+## How it is built
+
+- **Ground**: a height grid made with layered noise (5 to 7 layers), then a quick wearing-down
+  pass so slopes look natural, all in numpy in seconds. Then shaped to the sheet: pads flattened
+  with a 3 to 6 m blend, island edges dropped into the sea, river beds cut so they always run
+  downhill, lakes cut below water level. A 100 to 200 m scene is a 129 to 257 grid.
+- **Ground colours**: grass, rock, sand and soil mixed by slope and height (rock above about 35°,
+  sand within 1 to 2 m of water), stored as vertex colours so they survive export.
+- **Roads and paths**: a cross-section swept along the line (lane 3.0 to 3.3 m, kerb 0.15 m,
+  pavement 1.5 to 2 m, footpath 1.2 to 2 m). The ground is flattened under the road first, and
+  junctions are filled patches, not overlapping strips.
+- **Water**: one plane at water level, ground at least 0.3 m below it.
+- **Trees by species**, not by "round or conifer": oak, pine, fir, birch, palm, cypress, olive,
+  willow, acacia, each with its real height, crown shape, trunk width and branching angle.
+  Branches are grown toward points inside the crown's shape, then the crown is clusters of leaf
+  masses on the branch tips, never one ball. 3 to 5 different meshes per species, 1,000 to 3,000
+  triangles each.
+- **Other nature**: bushes, grass clumps, flowers, rocks (chipped hulls, 100 to 600 triangles,
+  sunk 15 to 30 % into the ground), logs and stumps.
+- **Street and park pieces**: bench, picnic table, lamp (park 3 to 5 m, street 8 to 10 m), bin,
+  bollard, sign, hydrant, bus shelter, fences and walls of several kinds, swing, slide, seesaw,
+  climbing frame, fountain, well, market stall, footbridge.
+- **Placing**: largest things first, each kind keeping its own distance (big trees 5 to 8 m, bushes
+  1.5 to 2.5 m, rocks 1 to 4 m). Nothing on roads, in water, on slopes over 30° or within 3 to 5 m
+  of a building. Density varies so there are clearings. Random turn, size 0.8 to 1.25. Every piece
+  is dropped onto the ground under it. Lamps every 10 to 15 m in a park, 20 to 30 m on a street.
+- **Copies share one mesh**, so a wood of 200 trees is 5 meshes.
+- **Ready-made models** follow the scene's style: realistic scenes may use the Poly Haven
+  catalogue already on disk; a low-poly scene never does.
+- **Light for the render**: a sun at 35 to 50°, a blue-to-horizon sky, stronger contrast. This is
+  the fix for the washed-out playground.
+
+## Automatic checks
+
+1. No prop more than 2 cm above the ground, none sunk more than 5 cm (rocks 35 %).
+2. Ground under a building or bench varies by less than 0.3 m.
+3. Spacing is uneven and turns and sizes differ (no grid).
+4. Nothing overlaps another piece or sits on a road or in water.
+5. No tree is a single ball on a bare stick; crown and height fit the species.
+6. Every piece is inside its real size range.
+7. No two ground layers closer than 1 cm.
+8. Rivers run downhill; no ground above the water inside a lake.
+9. The render is not washed out (brightness, clipped pixels, colour strength measured).
+10. Props cover 5 to 60 % of the ground; the landmark is in the opening view.
+11. The camera never sees a bare edge of the ground.
+12. One style only; triangles within 60,000; copies share a mesh.
+
+**Also exported on request**: a 16-bit height image at 513 pixels and a colour-mix image, for
+engines that want their own terrain.
+
+**Hardest cases to test**: a hillside village with a river and a bridge (stub houses in Phase 2, real ones in Phase 3); the
+kids' playground again, to compare with 7 Nov.
+
+**Optional download, to be asked separately**: Kenney's flat-colour kits (Nature, City, Roads,
+Fantasy Town, Castle, Furniture, Train, Food; about 1,265 models, CC0) for the instant path.
+Their site has no direct links, so the zips would be downloaded by hand and dropped into
+`assets_cc0\objects\`; the catalogue command already indexes such folders. Not needed for this
+stage.
+
+---
+
+# Stage 3: vehicles that are not cars
+
+**Files**: see "Who owns which files", session 2C. The existing `k.vehicle_body`, `k.hood` and
+`k.wheel` stay as they are and are called, not edited.
+
+Four body plans, each with its own sheet and real-size table:
+
+| Plan | Types | Built from |
+|---|---|---|
+| Box body | bus, coach, school bus, van, minibus, rigid truck, tractor unit and trailer, pickup, tipper, fire engine | today's body, hood and wheels, with real tables (city bus 12.1 by 2.55 by 3.1 m, wheelbase 5.9 m) |
+| Two wheels | bicycle, mountain bike, sport bike, cruiser, dirt bike, scooter | swept tube frame from the real angles (head 72 to 74°, cruiser rake 30 to 34°), spoked wheels, lofted tank and seat, engine block, forks |
+| Tracks and arms | excavator, bulldozer, wheel loader, forklift, farm tractor, tank | hull, track loop round its wheels, boom, stick and bucket each on its pin, turret on its ring |
+| Rail | steam locomotive, diesel, electric, coach, tram | boiler on a lathe, frames, wheelsets from the wheel arrangement (4-6-2 and so on), cab, tender; gauge 1435 mm |
+
+- Every moving piece is its own part with its pivot in the right place: wheels, steering, doors,
+  turret, gun, each arm joint, the tipping bed, bogies.
+- Bodies that are not boxes (tank, seat, boiler front, hull) are lofted through cross-sections
+  with the same point count, which cannot tear.
+- Checks: wheelbase, overhangs and wheel size against the type's table; wheels touch the ground
+  and sit in their arches; both sides match; no floating part; glass dark and sunk.
+
+**Hardest cases to test**: a 4-6-2 steam locomotive with tender; a 20-tonne excavator.
+
+**Gap that stays**: boats and aircraft get only a simple lofted hull or fuselage in this stage.
+
+---
+
+# Stage 4: creatures and stylised characters
+
+Three routes, chosen by the words:
+
+1. **Human-shaped creatures** (goblin, dwarf, troll, ogre, vampire, mummy, skeleton warrior) go to
+   the **people path** as new species, with their proportions: goblin 3.5 to 4.5 heads tall with
+   long arms, dwarf 4 to 5 heads with wide shoulders, troll 5 to 6 heads with a small head. That
+   path already has faces, clothes, armour, a skeleton and clips, so this is the cheapest good
+   result. Elf, orc and zombie are already there.
+2. **Other creatures** (dragon, monster, dinosaur-like, alien beast, mascot) get a
+   `creature_designer` sheet: a body plan (two legs, four legs, winged, serpent, blob), a bone
+   graph with a thickness at every joint, then head, jaw, eyes, horns, wings, tail, spines. The
+   mesh is built round the bone graph the way the four-legged animals are now (smooth tubes, a
+   blended trunk), so the skeleton and the skin weights come from the same graph.
+3. **Robots and toys** are hard parts with bevels and panel lines, each part tied to one bone, so
+   nothing can bend wrongly.
+
+- **Statues and figurines**: route 1 or 2, one stone or bronze material, on a plinth, no skeleton.
+- **Movement**: human-shaped ones use the clip library already installed; four-legged ones use
+  the animal clips; the rest get a built-in idle and walk made from their bone graph.
+- **Instant path**: Quaternius Ultimate Monsters (50 animated monsters, CC0) could be picked like
+  pack animals are today. That is a download to ask about, not part of this stage.
+- Checks: readable outline, both sides match, no gap at a joint, every part has a bone, limbs
+  bend at joints, size right, within 15,000 triangles.
+
+**Hardest cases to test**: a dragon; a goblin.
+
+---
+
+# Stage 5: furniture, props, devices
+
+**Furniture** (`tools/furniture.py`, kit pieces: board, tapered or turned leg, apron, slat,
+cushion, drawer and door fronts, pulls). Types: chair, armchair, stool, table, desk, bed, sofa,
+shelf, cabinet, wardrobe, kitchen unit. Six styles (Scandinavian, industrial, Victorian, rustic,
+modern, Japanese). Real sizes enforced (seat 0.43 to 0.48 m, dining table 0.72 to 0.78 m, boards
+18 mm, kitchen units in 0.6 m steps). Every edge rounded 2 to 3 mm, legs tapered on the inner
+faces, aprons set in 10 to 20 mm, cushions swollen and piped. An ordinary chair or table still
+comes from the ready-made catalogue first.
+
+**Props** (`tools/prop.py`): sheets for the things games ask for most: sword, axe, bow, shield,
+staff, crate, barrel, chest, drum, pallet, sign, cone, hydrant, with real sizes (arming sword
+0.91 m, blade 0.74 m, guard 0.2 m; oil drum 0.585 by 0.88 m). Anything else stays with the team,
+with new rules for the `general` family that name the reliable moves: turn a profile, extrude an
+outline, sweep along a path, loft sections, repeat in a row or a ring, inset a panel.
+
+**Devices**: the kit stays. Added: camera island, ports at real size (USB-C 8.34 by 2.56 mm), a
+key grid, a hinge, speaker holes as a texture, screen shapes, size presets for phone, laptop, TV,
+console, camera, speaker. Then the phone is run once, since the kit has never been tried on a job.
+
+**Hardest cases to test**: a buttoned Victorian sofa; a current phone.
+
+---
+
+## Sources
+
+Research notes with links are in the session of 2026-11-24. Main ones: Müller and Wonka,
+"Procedural Modeling of Buildings" (2006); Building Tools by ranjian0 (MIT); OpenStreetMap roof
+shapes; Epic's Fortnite modular guidelines; Unreal and Godot collision naming; Bridson's
+Poisson-disk sampling; Runions' space colonisation trees; Red Blob Games terrain from noise; Unity
+and Unreal heightmap sizes; maker fact sheets for the bus, excavator, locomotives and coaches;
+Blender manual (Skin modifier, Rigify, Normal Edit); Poly Haven and ambientCG API pages; Kenney,
+Quaternius and KayKit pack pages (all CC0). Numbers without a checked source are standard rules of
+thumb and are starting defaults, to be corrected against photos when a sample looks wrong.

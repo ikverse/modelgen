@@ -21,8 +21,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import config, db, pipeline, runner, uploads
+from . import paths as path_registry
 from .tools import agent_tools as at
-from .tools import asset_catalog, blender, character, mechanism
+from .tools import asset_catalog, blender, character, mechanism, sheet_paths
 from .tools import clips as clip_lib
 from .tools import design as design_tools
 
@@ -132,11 +133,26 @@ def clean_request(payload):
             person, person_assumed = character.clean(payload["character"])
         except character.CharacterError as exc:
             raise JobError(str(exc))
+    carried, carried_assumed, custom = None, [], []  # a sheet for one of the sheet paths (modelgen/paths)
+    given = [p for p in path_registry.all_paths() if payload.get(p.sheet_key) not in (None, "", {})]
+    if given:
+        if sheet or person or len(given) > 1:
+            raise JobError("give one sheet: " + ", ".join(["mechanism", "character", *path_registry.sheet_keys()]))
+        carried = given[0]
+        try:
+            carried_sheet, carried_assumed = carried.clean(payload[carried.sheet_key])
+            custom = sheet_paths.clean_custom(payload.get("custom_parts"))
+        except path_registry.SheetError as exc:
+            raise JobError(f"{carried.sheet_key}: {exc}")
+    elif payload.get("custom_parts") not in (None, "", []):
+        raise JobError("custom_parts go with a sheet: " + ", ".join(path_registry.sheet_keys() or ["(none installed)"]))
     obj = " ".join(str(payload.get("object") or "").split())
     if not obj and sheet:
         obj = mechanism.describe(sheet)
     if not obj and person:
         obj = character.who(person)
+    if not obj and carried:
+        obj = carried.describe(carried_sheet)[:200]
     if not obj:
         raise JobError("object is required: what to make, in a few words (\"fire hydrant\")")
     if len(obj) > 200:
@@ -191,16 +207,23 @@ def clean_request(payload):
            "references": [str(r) for r in references], "angle": angle, "colours": colours, "cut": cut}
     if sheet:
         req["mechanism"], req["assumed"] = sheet, assumed
-    if person:
-        req["character"], req["assumed"] = person, person_assumed
-        # a character is not reviewed for a program unless it asks: a score and the critic's words only,
-        # never another version, so the same sheet still makes the same character
+    if carried:
+        req[carried.sheet_key], req["assumed"] = carried_sheet, carried_assumed
+        if custom:
+            req["custom_parts"] = custom
+    if person or carried:
+        if person:
+            req["character"], req["assumed"] = person, person_assumed
+        # a sheet's model is not reviewed for a program unless it asks: a score and the critic's words
+        # only, never another version, so the same sheet still makes the same model
         review = payload.get("review", DEFAULTS["review"])
         if not isinstance(review, bool):
             raise JobError("review must be true or false")
         req["review"] = review
     elif payload.get("review") not in (None, False):
-        raise JobError("review is for a character job (give character); every other model is reviewed anyway")
+        raise JobError("review is for a job that gives a sheet (character, or one of "
+                       + ", ".join(path_registry.sheet_keys() or ["the sheet paths"])
+                       + "); every other model is reviewed anyway")
     if matched:
         req["design_match"] = matched
     return client, key, req
@@ -257,7 +280,8 @@ def _reference(ref):
 
 def _same(a, b):
     keys = ("object", "notes", "size", "outputs", "style", "camera", "reuse", "max_versions", "min_score",
-            "budget_usd", "references", "angle", "colours", "mechanism", "cut", "character", "review")
+            "budget_usd", "references", "angle", "colours", "mechanism", "cut", "character", "review",
+            "custom_parts", *path_registry.sheet_keys())
     return all(a.get(k) == b.get(k) for k in keys)
 
 
@@ -332,7 +356,30 @@ def source_of(project, number):
         return "part_tools"
     if pipeline.character_sheet(project, number) is not None:
         return "character"
+    made = pipeline.sheet_made(project, number)
+    if made is not None:
+        path = path_registry.get(made.get("path"))
+        return path.source if path else str(made.get("path") or "sheet")
+    if (pipeline.animal_made(project, number) or {}).get("kind") in ("animal", "quadruped"):
+        return "animal"
     return "built"
+
+
+def _sheet_record(project, number):
+    """A version's sheet.json (the path, the sheet, what was filled in, its key), or {}."""
+    path = pipeline.version_dir(project, number) / "sheet.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except ValueError:
+        return {}
+
+
+def kinds_catalogue():
+    """GET /v1/kinds: every sheet path installed, with what its sheet takes (types, styles, fields)."""
+    return {"kinds": {p.name: p.catalogue() for p in path_registry.all_paths()},
+            "custom_parts": "with a sheet: up to 4 pieces the sheet cannot make, each {name, description, size "
+                            "[w, d, h] m, at [x, y, z] m, rotation_deg}; the build team makes them",
+            "review": "true: the critic scores the model (one review, no further versions)"}
 
 
 def _mechanism_record(project, number):
@@ -384,7 +431,8 @@ def public(job):
     out["assumed"] = list(job["request"].get("assumed") or [])
     if job.get("project") and job.get("version") and not out["assumed"]:
         out["assumed"] = list(_mechanism_record(job["project"], job["version"]).get("assumed") or []
-                              or _character_record(job["project"], job["version"]).get("assumed") or [])
+                              or _character_record(job["project"], job["version"]).get("assumed") or []
+                              or _sheet_record(job["project"], job["version"]).get("assumed") or [])
     out["step"] = job.get("step") or ""
     project = job.get("project")
     if job["status"] == "building" and project:
@@ -409,6 +457,12 @@ def public(job):
             out["character"] = {"key": person.get("key"), "sheet": person.get("sheet")}
             if job["request"].get("review"):
                 out["character"]["review"] = _character_review(project, job["version"])
+        made = _sheet_record(project, job["version"])
+        if made:
+            out["sheet"] = {"path": made.get("path"), "key": made.get("key"), "sheet": made.get("sheet"),
+                            "custom_parts": made.get("custom") or []}
+            if job["request"].get("review"):
+                out["sheet"]["review"] = _character_review(project, job["version"])
     if job["request"].get("design_match"):
         out["design"] = job["request"]["design_match"]
     return out
@@ -673,8 +727,13 @@ def _new_project(job):
         options["mechanism"], options["assumed"] = req["mechanism"], req.get("assumed") or []
     if req.get("character"):
         options["character"], options["assumed"] = req["character"], req.get("assumed") or []
-        if req.get("review"):
-            options["review"] = True
+    for key in path_registry.sheet_keys():
+        if req.get(key):
+            options[key], options["assumed"] = req[key], req.get("assumed") or []
+            if req.get("custom_parts"):
+                options["custom_parts"] = req["custom_parts"]
+    if req.get("review"):
+        options["review"] = True
     proj = db.create_project(req["object"][:80], text, options=options)
     db.add_event("project_created", project=proj["name"], data={"title": proj["title"], "client": job["client"]})
     db.update_job(job["id"], project=proj["name"])
