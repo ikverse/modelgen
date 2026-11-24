@@ -293,6 +293,36 @@ windows (about a quarter) as an option for night scenes.
 **Hardest cases to test**: a mosque with a dome and one minaret; a Victorian corner shop on an
 L plan with a flat above. Then the Amsterdam canal house again, to compare with 3 Nov.
 
+### Stage 1 as built (session 2A), and what Phase 3 must join
+
+Built: `paths/building.py`, `tools/building.py` (cleaner, layout, checks 1 to 12), `bpy_lib/building.py`
+(pieces, plain Python, watertight once welded), `bpy_lib/building_materials.py`, `building_types.yaml`
+(13), `building_styles.yaml` (14), `rubric_building.yaml`, `tests/test_building.py`, fixtures
+`building_mosque`, `building_corner_shop`, `building_canal_house` (all three pass every check;
+`samples_building.jpg`). Every type in each of its own styles cleans, lays out watertight and within
+20,000 triangles in plain Python.
+
+What Phase 3 must join:
+
+1. **Scenes**: `paths.build("building", sheet, "background")` gives a building at detail level 3 (no
+   bars, sills, quoins, timbers, chimneys or dormers; about a third of the full triangles). It stands
+   on z = 0, footprint centred on the origin, front facing -Y; the scene moves and turns it.
+2. **Designer agent**: the path uses the base `sheet_designer` with the path's `guide`. A dedicated
+   `agents/building_designer.md` needs its name added to the agent list in `tests/test_runner.py`
+   (a frame file), so it was not added here.
+3. **Studio**: `bpy_lib/rig.py` knows only the car studio, so buildings render in the plain light. When
+   a daylight studio exists, set `studio` in the path's `family_entry`.
+4. **Retire**: the old building kit (`kits.openings`, `walls`, `windows`, `door`, `roof`,
+   `curtain_tower`) and the building family's old `plan` / `materials` / `review` texts, once custom
+   parts no longer read them.
+5. **config.yaml and bench**: `paths: {building: true}`; a bench spec from `building_mosque.json`.
+6. **One real job**: the mosque, to see the designer fill the (long) schema; then the canal house.
+
+Known limits: wings are rectangles at right angles (the whole building does not turn yet); a half-hip
+roof is a hip with steeper ends; no canted shop corner; dense facades (the mosque's lattice windows,
+tall apartment and office blocks) drop glazing bars first to stay within the limit; lit windows are
+untested in a render.
+
 ---
 
 # Stage 2: environment

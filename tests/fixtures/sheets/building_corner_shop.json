@@ -1,0 +1,3 @@
+{"type": "shop", "style": "victorian", "seed": 5, "plan": "L", "width": 10, "depth": 9, "storeys": 3,
+ "facades": {"main": {"front": {"ground": "shopfront"}, "right": {"ground": "shopfront"}}},
+ "features": {"awning": true, "sign_board": true}}

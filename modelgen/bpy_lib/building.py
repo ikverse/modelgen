@@ -40,7 +40,7 @@ SLOT_COLOURS = {
     "spandrel": (0.20, 0.25, 0.28), "stone": (0.60, 0.58, 0.54), "deck": (0.40, 0.40, 0.40),
 }
 SLOT_CODES = {"w": "wall", "p": "plinth", "t": "trim", "s": "stone", "g": "glass", "m": "metal",
-              "r": "roof", "b": "timber", "d": "dome", "x": "spandrel"}
+              "r": "roof", "b": "timber", "d": "dome", "x": "spandrel", "n": "sign"}
 
 REPORT = {"parts": {}}   # what each part's build made, for the assembly's path_report.json
 

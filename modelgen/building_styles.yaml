@@ -51,7 +51,7 @@ dutch_canal:
   roof: {kinds: [gable], pitch: [50, 60], eaves: [0.2, 0.3], material: clay_tiles, colors: ["#2e2f33", "#5a2d22"], gable: [stepped, neck, bell]}
   window: {kind: sash, width: [1.0, 1.2], height: [1.6, 2.0], bars: [2, 3], frame: "#f4f2ec"}
   door: {kind: single, colors: ["#1e3326", "#141414", "#3a1e18"], fanlight: true}
-  bay: [2.0, 2.6]
+  bay: [1.8, 2.3]
   storey: [2.9, 3.3]
   ground: [3.2, 3.8]
   wall_thickness: [0.4, 0.5]
@@ -77,7 +77,7 @@ mediterranean:
 
 islamic:
   label: Islamic / Egyptian
-  words: islamic|egyptian|mamluk|ottoman|moorish|arab|arabic|cairo|persian|ottoman|mughal|andalus
+  words: islamic|egyptian|mamluk|ottoman|moorish|arab|arabic|cairo|persian|mughal|andalus
   wall: {material: stone, colors: ["#d8c39c", "#cdb48a", "#e2d2b4", "#c9a97a"]}
   trim: {material: stone, colors: ["#efe4cc", "#b99a6c"]}
   plinth: {material: stone, colors: ["#a89272"], height: [0.4, 0.8]}
