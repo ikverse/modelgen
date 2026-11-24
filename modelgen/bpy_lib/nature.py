@@ -150,12 +150,12 @@ def place(L):
                     "item": i})
         H.add(x, y, r, "item")
 
-    def ok_general(x, y, r, kind, slope, on_surface=False, clear_building=None):
+    def ok_general(x, y, r, kind, slope, on_surface=False, clear_building=None, route_gap=None):
         if abs(x) > L.W / 2 - margin - r * 0.5 or abs(y) > L.D / 2 - margin - r * 0.5:
             return False
         if F.at(F.water, x, y) < r + 0.6:
             return False
-        if F.at(F.route, x, y) < r + 0.4:
+        if F.at(F.route, x, y) < (r + 0.4 if route_gap is None else route_gap):
             return False
         if F.at(F.slope, x, y) > slope:
             return False
@@ -189,8 +189,9 @@ def place(L):
                 for sgn in use:
                     off = rec["total"] + size.get("offset", 0.6) + r
                     x, y = (p + left * off * sgn).tolist()
+                    # set beside its route by construction: it only must not stand on another route
                     if rec["on_bridge"][k] or not ok_general(x, y, r * 0.6, "prop", 18.0, on_surface=True,
-                                                            clear_building=1.0):
+                                                            clear_building=1.0, route_gap=0.0):
                         continue
                     if not H.clear(x, y, r, 0.0, "prop"):
                         continue
@@ -201,7 +202,7 @@ def place(L):
                     H.add(x, y, r, "prop")
                     if kind == "bench" and rule.get("bins", True) and n % 2 == 0:
                         bx, by = (np.array([x, y]) + d * 1.3).tolist()
-                        if ok_general(bx, by, 0.3, "prop", 18.0, True, 1.0) and H.clear(bx, by, 0.3, 0.0, "prop"):
+                        if ok_general(bx, by, 0.3, "prop", 18.0, True, 1.0, 0.0) and H.clear(bx, by, 0.3, 0.0, "prop"):
                             out.append({"mesh": "prop_bin", "kind": "prop", "what": "bin", "at": [bx, by],
                                         "rotation_deg": rot, "scale": 1.0, "radius": 0.3, "sink": 0.0})
                             H.add(bx, by, 0.3, "prop")
@@ -261,9 +262,12 @@ def place(L):
                 continue
             if not ok_general(x, y, r, kind, slope):
                 continue
-            if not H.clear(x, y, r, spacing, what):
+            tag = "tree" if is_tree else what  # trees of any species keep the trees' distance
+            if not H.clear(x, y, r, spacing, tag):
                 continue
-            v = int(rng.integers(variants["tree" if is_tree else kind]))
+            # many species share the triangle budget: two meshes each when there are three or more
+            n_tree = variants["tree"] if len(species) < 3 else min(2, variants["tree"])
+            v = int(rng.integers(n_tree if is_tree else variants[kind]))
             mesh = f"tree_{what}_{v}" if is_tree else (f"{kind}_{v}" if kind not in ("log", "stump") else kind)
             if what == "boulder":
                 mesh = f"rock_{variants['rock'] - 1}"
@@ -278,7 +282,7 @@ def place(L):
             out.append({"mesh": mesh, "kind": "tree" if is_tree else kind, "what": what, "at": [x, y],
                         "rotation_deg": float(rng.random() * 360.0), "scale": round(scale, 3), "radius": r,
                         "crown": crown, "sink": sink, "spacing": spacing})
-            H.add(x, y, r, what)
+            H.add(x, y, r, tag)
             made += 1
             if is_tree:
                 trees += 1
@@ -481,7 +485,7 @@ def clusters(tree, spec, keep, rng, max_count=40, min_count=12):
     if len(tips) == 0:
         tips = np.array([len(nodes) - 1])
     built = np.nonzero(keep)[0]
-    size = max(0.35, float(spec.get("cluster", 0.22)) * W)
+    size = max(0.35, float(spec.get("cluster", 0.22)) * W * 0.62)
     found = []
     for _ in range(12):
         cells = {}
@@ -500,7 +504,7 @@ def clusters(tree, spec, keep, rng, max_count=40, min_count=12):
     for c in found:
         dist = np.linalg.norm(nodes[built] - c, axis=1)
         host = int(built[int(np.argmin(dist))])
-        rad = size * (0.62 + 0.18 * rng.random())
+        rad = size * (0.58 + 0.34 * rng.random())
         gap = float(np.linalg.norm(nodes[host] - c))
         if gap > rad * 0.55:  # pulled onto its branch, so it never floats
             c = nodes[host] + (c - nodes[host]) * (rad * 0.55 / gap)
@@ -651,9 +655,11 @@ def build_tree(name, species, spec, variant, seed, style="realistic", detail="fu
     slots = [f"bark_{species}", f"leaves_{species}"]
     if spec["kind"] == "palm":
         info = _palm(bm, spec, H, rng, low, detail)
+    elif spec["kind"] == "conifer":
+        info = _conifer(bm, spec, H, rng, low, detail)
     else:
         tree = grow_tree(spec, H, int(rng.integers(1 << 30)), detail)
-        segs = 160 if detail == "full" else 70
+        segs = 60 if detail == "full" else 34
         ch, keep = chains(tree, max_segments=segs, min_radius=0.025 * H / 12)
         own_ring = {}
         r = tree["radius"]
@@ -681,7 +687,7 @@ def build_tree(name, species, spec, variant, seed, style="realistic", detail="fu
                     if shared is None or node != chain[0]:
                         own_ring[node] = ring
             branches += 1
-        cl = clusters(tree, spec, keep, rng, max_count=34 if detail == "full" else 18,
+        cl = clusters(tree, spec, keep, rng, max_count=34 if detail == "full" else 16,
                       min_count=12 if detail == "full" else 8)
         shape = spec["shape"]
         for c, rad, host in cl:
@@ -697,7 +703,7 @@ def build_tree(name, species, spec, variant, seed, style="realistic", detail="fu
             elif shape == "umbrella":
                 sc = (1.25, 1.25, 0.45)
             host_ring = own_ring.get(host) or own_ring.get(0)
-            _add_blob(bm, centre, rad, sc, rng, 1, 0 if low else 1, share_with=host_ring, lumpy=0.22,
+            _add_blob(bm, centre, rad, sc, rng, 1, 0 if low else 1, share_with=host_ring, lumpy=0.1,
                       turn=float(rng.random() * 6.28))
         info = {"clusters": len(cl), "branches": branches, "crown_base": round(tree["crown_base"], 3)}
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
@@ -708,6 +714,53 @@ def build_tree(name, species, spec, variant, seed, style="realistic", detail="fu
                  "triangles": sum(len(f.verts) - 2 for f in bm.faces), "kind": spec["kind"]})
     return terrain.to_object(bm, name, slots, {"mg_tree": json.dumps(info), "mg_scene_piece": "tree"},
                              smooth=not low)
+
+
+def _conifer(bm, spec, H, rng, low, detail):
+    """A fir, spruce or cypress: a straight tapering trunk to the top and overlapping skirts of
+    drooping branches, each a shallow cone with a jagged, drooping rim, wide at the bottom and
+    narrowing to the tip, so the outline is the real one: a dark, ragged cone (or column)."""
+    W = H * (spec["crown_width"][0] + (spec["crown_width"][1] - spec["crown_width"][0]) * rng.random())
+    cb = H * (spec["crown_base"][0] + (spec["crown_base"][1] - spec["crown_base"][0]) * rng.random())
+    column = spec["shape"] == "column"
+    base_r = spec["trunk"] / 2 * (H / mid(spec["height"])) ** 0.8
+    n = 10
+    pts = np.array([[0.0, 0.0, H * 0.97 * i / n] for i in range(n + 1)])
+    rad = np.array([base_r * (1.3 if i == 0 else 1.0) * (1 - 0.9 * i / n) + 0.01 for i in range(n + 1)])
+    rings = _add_tube(bm, pts, rad, 5 if low else 6, 0, None, tip=True)
+    tiers = (9 if column else 11) if detail == "full" else 8
+    teeth = 9 if low else 14
+    depth = H - cb
+    for k in range(tiers):
+        t0 = k / tiers
+        z_rim = cb + depth * t0 * 0.92
+        if column:
+            r = W / 2 * (1 - t0) ** 0.45 * min(1.0, 0.55 + t0 * 4)
+        else:
+            r = W / 2 * (1 - t0) ** 0.95
+        r = max(0.25, r * (0.92 + 0.16 * rng.random()))
+        rise = depth / tiers * (2.3 if not column else 2.8)   # skirts overlap the one below
+        apex = np.array([0.0, 0.0, z_rim + rise])
+        node = int(round(apex[2] / (H * 0.97) * n))
+        node = min(n - 1, max(0, node))
+        turn = rng.random() * 2 * math.pi
+        rim, under = [], []
+        for j in range(teeth):
+            a = turn + 2 * math.pi * j / teeth
+            rr = r * (1.0 if j % 2 == 0 else 0.72) * (0.9 + 0.2 * rng.random())
+            droop = rise * (0.18 if j % 2 == 0 else 0.0) + rng.normal(0, rise * 0.05)
+            rim.append(bm.verts.new((rr * math.cos(a), rr * math.sin(a), z_rim - droop)))
+            under.append(bm.verts.new((rr * 0.55 * math.cos(a), rr * 0.55 * math.sin(a), z_rim + rise * 0.28)))
+        k_near, shared = _nearest_pair(rings[node], np.array([apex]))
+        top = shared if np.linalg.norm(np.array(shared.co) - apex) < r else bm.verts.new(tuple(apex))
+        low_c = bm.verts.new((0.0, 0.0, z_rim + rise * 0.35))
+        for j in range(teeth):
+            a, b = rim[j], rim[(j + 1) % teeth]
+            ua, ub = under[j], under[(j + 1) % teeth]
+            bm.faces.new((a, b, top)).material_index = 1
+            bm.faces.new((b, a, ua, ub)).material_index = 1
+            bm.faces.new((ub, ua, low_c)).material_index = 1
+    return {"clusters": tiers, "branches": tiers, "crown_base": round(cb, 3)}
 
 
 def _palm(bm, spec, H, rng, low, detail):
@@ -801,7 +854,7 @@ def build_rock(name, variant, seed, style="realistic"):
     bm = bmesh.new()
     verts = [bm.verts.new(tuple(v)) for v in V]
     res = bmesh.ops.convex_hull(bm, input=verts)
-    gone = [g for g in res.get("geom_interior", []) + res.get("geom_unused", []) if isinstance(g, bmesh.types.BMVert)]
+    gone = list({g for g in res.get("geom_interior", []) + res.get("geom_unused", []) if isinstance(g, bmesh.types.BMVert)})
     if gone:
         bmesh.ops.delete(bm, geom=gone, context="VERTS")
     co = np.array([v.co[:] for v in bm.verts])

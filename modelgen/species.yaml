@@ -24,7 +24,7 @@ oak:
   shape: ellipsoid
   lobes: 4
   cluster: 0.2
-  leaf: [0.22, 0.34, 0.11]
+  leaf: [0.27, 0.4, 0.13]
   bark: [0.32, 0.28, 0.24]
 pine:
   what: Scots pine, a tall bare trunk and an irregular flat-topped crown high up
@@ -50,7 +50,7 @@ fir:
   shape: cone
   lobes: 1
   cluster: 0.32
-  leaf: [0.09, 0.2, 0.11]
+  leaf: [0.13, 0.27, 0.14]
   bark: [0.3, 0.24, 0.2]
 birch:
   what: silver birch, a narrow airy oval crown on a white trunk

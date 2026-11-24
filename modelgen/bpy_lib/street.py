@@ -27,7 +27,7 @@ SIZES = {
     "bus_shelter": {"size": (3.6, 1.6, 2.6), "h": (2.4, 2.9), "w": (3.0, 4.5), "radius": 2.0, "offset": 0.6},
     "swing": {"size": (3.4, 2.0, 2.4), "h": (2.2, 2.6), "w": (3.0, 3.8), "radius": 2.6},
     "slide": {"size": (1.2, 4.6, 2.4), "h": (2.0, 2.6), "radius": 2.6},
-    "seesaw": {"size": (0.5, 3.4, 0.9), "h": (0.75, 1.0), "w": (0.4, 0.7), "radius": 1.9},
+    "seesaw": {"size": (0.5, 3.4, 1.15), "h": (0.9, 1.4), "w": (3.0, 3.8), "radius": 1.9},
     "climbing_frame": {"size": (3.6, 3.6, 1.9), "h": (1.6, 2.4), "w": (3.0, 4.2), "radius": 2.3},
     "fountain": {"size": (5.0, 5.0, 2.2), "h": (1.5, 3.5), "w": (3.0, 8.0), "radius": 3.0},
     "well": {"size": (1.6, 1.6, 2.4), "h": (2.0, 2.8), "w": (1.2, 2.0), "radius": 1.2},
@@ -59,7 +59,14 @@ class Kit:
         return SLOTS.index(slot)
 
     def box(self, centre, size, slot, turn_deg=0.0, tilt=None):
-        """A closed box of size (w, d, h) at its centre, turned about Z."""
+        """A closed box of size (w, d, h) at its centre, turned about Z (one box per place: a second
+        box exactly where one already is would weld into it and leave open edges)."""
+        key = tuple(round(float(v), 3) for v in tuple(centre) + tuple(size))
+        seen = getattr(self, "seen", None)
+        if seen is not None:
+            if key in seen:
+                return None
+            seen.add(key)
         w, d, h = (v / 2 for v in size)
         a = math.radians(turn_deg)
         c, s = math.cos(a), math.sin(a)
@@ -78,6 +85,12 @@ class Kit:
 
     def bar(self, p0, p1, w, h, slot, up=(0.0, 0.0, 1.0)):
         """A closed bar of section w x h from p0 to p1 (h measured along `up` turned square to it)."""
+        seen = getattr(self, "seen", None)
+        if seen is not None:
+            key = tuple(sorted((tuple(round(float(v), 3) for v in p0), tuple(round(float(v), 3) for v in p1))))
+            if key in seen:
+                return None
+            seen.add(key)
         p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
         t = p1 - p0
         t /= max(1e-9, np.linalg.norm(t))
@@ -342,7 +355,7 @@ def seesaw(name):
     """A seesaw: a 3.4 m plank on a pivot 0.55 m up, seats with handles at each end."""
     k = Kit()
     k.box((0.0, 0.0, 0.25), (0.5, 0.3, 0.5), "play_frame")
-    k.rod((-0.28, 0.0, 0.55), (0.28, 0.0, 0.55), 0.05, "steel", 10)
+    k.rod((-0.28, 0.0, 0.54), (0.28, 0.0, 0.54), 0.05, "steel", 10)
     tilt = math.radians(9)
     L = 3.4
     p0 = (0.0, -L / 2 * math.cos(tilt), 0.6 - L / 2 * math.sin(tilt))
@@ -352,10 +365,12 @@ def seesaw(name):
         t = 0.42 * sgn
         y = L * t * math.cos(tilt)
         z = 0.6 + L * t * math.sin(tilt)
-        k.box((0.0, y, z + 0.06), (0.32, 0.3, 0.05), "rubber")
+        k.bar((0.0, y - 0.15, z + 0.06 + 0.15 * math.sin(tilt) * -1), (0.0, y + 0.15, z + 0.06 + 0.15 * math.sin(tilt)),
+              0.32, 0.07, "rubber")
         hy = y - 0.28 * sgn
-        k.rod((0.0, hy, z + 0.02), (0.0, hy, z + 0.32), 0.02, "steel", 6)
-        k.rod((-0.16, hy, z + 0.32), (0.16, hy, z + 0.32), 0.02, "steel", 6)
+        hz = 0.6 + (hy / math.cos(tilt)) * math.sin(tilt)
+        k.rod((0.0, hy, hz - 0.02), (0.0, hy, hz + 0.32), 0.02, "steel", 6)
+        k.rod((-0.16, hy, hz + 0.3), (0.16, hy, hz + 0.3), 0.02, "steel", 6)
     k.box((0.0, -1.55, 0.06), (0.3, 0.3, 0.12), "rubber")
     return k.done(name, "seesaw")
 
@@ -406,13 +421,13 @@ def well(name):
     R = 0.75
     k.lathe([(0.0, 0.0), (R, 0.0), (R, 0.8), (R - 0.25, 0.8), (R - 0.25, 0.6), (0.0, 0.6)], "stone", 20)
     for x in (-R + 0.12, R - 0.12):
-        k.box((x, 0.0, 1.3), (0.12, 0.12, 1.4), "wood")
+        k.box((x, 0.0, 1.5), (0.12, 0.12, 1.84), "wood")  # posts from inside the wall up to the ridge
     k.rod((-R + 0.05, 0.0, 1.55), (R - 0.05, 0.0, 1.55), 0.06, "wood", 8)
-    for sgn in (-1, 1):
-        k.bar((-R - 0.1, sgn * 0.02, 2.4), (R + 0.1, sgn * 0.02, 2.4), 0.04, 0.04, "wood")
-        k.bar((0.0, 0.0, 2.42), (0.0, sgn * 0.75, 1.92), 0.04, 0.04, "wood")
-        a = math.atan2(0.5, 0.75)
-        k.box((0.0, sgn * 0.42, 2.17), (2 * R + 0.4, 0.95, 0.04), "wood_grey", 0.0)
+    k.box((0.0, 0.0, 2.4), (2 * R + 0.2, 0.1, 0.1), "wood")  # the ridge beam on the posts
+    pitch = math.atan2(0.45, 0.75)
+    for sgn in (-1, 1):  # two roof boards resting on the ridge, pitched down to the eaves
+        k.bar((0.0, sgn * 0.03, 2.47), (0.0, sgn * 0.85, 2.47 - 0.82 * math.tan(pitch)), 2 * R + 0.4, 0.04, "wood_grey",
+              up=(0.0, sgn * math.sin(pitch), math.cos(pitch)))
     return k.done(name, "well")
 
 
@@ -505,6 +520,7 @@ def build_lines(sheet):
     if not lines:
         return None
     k = Kit()
+    k.seen = set()
     rng = np.random.default_rng(int(sheet.get("seed") or 1) + 77)
     for ln in lines:
         style = ln["style"]
@@ -548,6 +564,10 @@ def _sweep_lumpy(k, run, z, profile, slot, rng, lumpy):
 
 def _fence(k, run, z, style, spec):
     H = spec["height"]
+    keep = [0] + [i for i in range(1, len(run)) if np.hypot(*(run[i] - run[i - 1])) > 0.3]
+    run, z = run[keep], z[keep]
+    if len(run) < 2:
+        return
     post = {"rail": 0.12, "picket": 0.09, "railing": 0.06}[style]
     slot = {"rail": "wood_grey", "picket": "paint_white", "railing": "metal"}[style]
     tops = []
@@ -556,8 +576,12 @@ def _fence(k, run, z, style, spec):
         tops.append((x, y, gz))
     rails = {"rail": [0.45, 0.95], "picket": [0.25, 0.75], "railing": [0.1, H - 0.08]}[style]
     for (x0, y0, z0), (x1, y1, z1) in zip(tops, tops[1:]):
+        seg = math.hypot(x1 - x0, y1 - y0)
+        cut = min(0.3, post * 0.3) / max(1e-6, seg)  # rails end inside the posts, never on another rail's end
+        a = (x0 + (x1 - x0) * cut, y0 + (y1 - y0) * cut, z0 + (z1 - z0) * cut)
+        b = (x1 - (x1 - x0) * cut, y1 - (y1 - y0) * cut, z1 - (z1 - z0) * cut)
         for hgt in rails:
-            k.bar((x0, y0, z0 + hgt), (x1, y1, z1 + hgt), 0.04 if style != "railing" else 0.02,
+            k.bar((a[0], a[1], a[2] + hgt), (b[0], b[1], b[2] + hgt), 0.04 if style != "railing" else 0.02,
                   0.1 if style == "rail" else 0.05 if style == "picket" else 0.03, slot)
         if style in ("picket", "railing"):
             gap = 0.15 if style == "picket" else 0.12

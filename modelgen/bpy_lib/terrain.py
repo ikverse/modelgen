@@ -470,6 +470,7 @@ class Layout:
     def _pads(self):
         """Building pads (footprint plus a 1 m apron) and item pads, flattened with a blend."""
         self.pads = []
+        self.pad_core = np.zeros(self.X.shape, dtype=bool)  # a route's blend leaves these alone
         for i, b in enumerate(self.sheet.get("buildings") or []):
             w, d = b["size"][0] + 2.0, b["size"][1] + 2.0
             poly = np.asarray(rect_polygon(b["at"], (w, d), b.get("rotation_deg", 0.0)))
@@ -477,15 +478,21 @@ class Layout:
             fine = self.height_at(*np.asarray(rect_polygon(b["at"], b["size"][:2], b.get("rotation_deg", 0.0))).T)
             level = float(np.mean(np.append(fine, self.height_at(*b["at"]))))
             self._flatten(core, polygon_distance(self.X, self.Y, poly), level, 4.0)
+            self.pad_core |= core
             self.pads.append({"kind": "building", "index": i, "level": level, "poly": poly})
         for i, it in enumerate(self.sheet.get("items") or []):
             if it["kind"] == "bridge" or self._in_flat_zone(*it["at"]):
                 continue
-            r = float(it.get("radius") or 1.0) + 0.6
+            r = float(it.get("radius") or 1.0) + 0.6 + self.cell
             dist = np.hypot(self.X - it["at"][0], self.Y - it["at"][1])
             level = float(self.height_at(*it["at"]))
+            for p in self.pads:  # pieces close together stand on one level, not on two pads fighting
+                if p["kind"] == "item" and math.dist(p["at"], it["at"]) < p["r"] + r + 2.5:
+                    level = p["level"]
+                    break
             self._flatten(dist <= r, np.maximum(0.0, dist - r), level, 2.5)
-            self.pads.append({"kind": "item", "index": i, "level": level})
+            self.pad_core |= dist <= r
+            self.pads.append({"kind": "item", "index": i, "level": level, "at": list(it["at"]), "r": r})
 
     def _in_flat_zone(self, x, y):
         for z in self.zones:
@@ -564,6 +571,8 @@ class Layout:
         near_bridge = np.zeros(self.X.shape, dtype=bool)
         for sp in rec["spans"]:  # the river under a bridge keeps its banks
             near_bridge |= np.hypot(self.X - sp["item"]["at"][0], self.Y - sp["item"]["at"][1]) < sp["item"]["span"] / 2 - 0.5
+        for r in self.rivers:  # a route never fills a river's channel or its banks
+            near_bridge |= nearest_on_line(self.X, self.Y, r["points"], r["s"])[0] <= r["width"] / 2 + BANK
         level = np.interp(arc, s, z)
         mine = (d <= rec["core"]) & ~near_bridge
         for o in self.routes:  # a route before this one keeps its own ground
@@ -571,7 +580,7 @@ class Layout:
             mine &= od > o["core"]
         blend = 2.5
         t = smoothstep((d - rec["core"]) / blend)
-        out = (d > rec["core"]) & (d < rec["core"] + blend) & ~near_bridge
+        out = (d > rec["core"]) & (d < rec["core"] + blend) & ~near_bridge & ~self.pad_core
         self.H = np.where(mine, level, np.where(out, level + (self.H - level) * t, self.H))
 
     def _trim(self, rec):
@@ -626,7 +635,7 @@ class Layout:
             col = np.where(m[..., None], c * edge + col * (1 - edge), col)
         slope = self.slope_grid()
         self._slope = slope
-        col = _lerp(col, SOIL, smoothstep((slope - 26.0) / 8.0) * 0.8)
+        col = _lerp(col, SOIL, smoothstep((slope - 30.0) / 8.0) * 0.6)
         col = _lerp(col, ROCK, smoothstep((slope - 34.0) / 6.0))
         for rec in self.routes:
             d = nearest_on_line(X, Y, rec["points"], rec["s"])[0]
@@ -962,13 +971,14 @@ def assemble_scene(sheet, parts, here):
         obj = parts.get(name)
         if obj is None:
             continue
-        objs = [obj] + forms.copies(obj, rows[1:])
+        objs = [obj] + forms.copies(obj, [{"at": (r["at"][0], r["at"][1], 0.0)} for r in rows[1:]])
         for o, p in zip(objs, rows):
             o.location = (p["at"][0], p["at"][1], 0.0)
             o.rotation_euler = (0.0, 0.0, math.radians(p.get("rotation_deg", 0.0)))
             s = p.get("scale", 1.0)
             o.scale = (s, s, s)
-            h.attach(o, "ground")
+            for under in ("ground", "surfaces", "routes", "boundary"):  # standing on or set into these
+                h.attach(o, under)
             placed.append((o, p))
     report_rows = _drop(placed, standing)
     for i, b in enumerate(sheet.get("buildings") or []):
@@ -984,6 +994,7 @@ def assemble_scene(sheet, parts, here):
     outdoor_light(sheet)
     bpy.context.view_layer.update()
     report = scene_report(sheet, parts, report_rows, standing)
+    report["folder"] = os.path.dirname(os.path.abspath(here))
     with open(os.path.join(os.path.dirname(here), "path_report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, indent=1, default=float)
     return report
@@ -1066,7 +1077,7 @@ def outdoor_light(sheet):
         data = bpy.data.lights.new("_mg_key", "SUN")
         sun = bpy.data.objects.new("_mg_key", data)
         bpy.context.scene.collection.objects.link(sun)
-    sun.data.energy = 4.2
+    sun.data.energy = 8.5
     sun.data.angle = math.radians(1.2)
     sun.data.color = (1.0, 0.96, 0.9)
     el, az = math.radians(elevation), math.radians(azimuth)
@@ -1087,13 +1098,14 @@ def outdoor_light(sheet):
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     bg = nt.nodes.new("ShaderNodeBackground")
     out = nt.nodes.new("ShaderNodeOutputWorld")
-    nt.links.new(coord.outputs["Generated"], sep.inputs[0])
+    # in a world shader "Normal" points back toward the camera, so the sky's height is -Normal.z
+    nt.links.new(coord.outputs["Normal"], sep.inputs[0])
     mapr = nt.nodes.new("ShaderNodeMapRange")
-    mapr.inputs["From Min"].default_value = -1.0
-    mapr.inputs["From Max"].default_value = 1.0
+    mapr.inputs["From Min"].default_value = 1.0
+    mapr.inputs["From Max"].default_value = -1.0
     nt.links.new(sep.outputs["Z"], mapr.inputs["Value"])
     nt.links.new(mapr.outputs["Result"], ramp.inputs["Fac"])
-    stops = [(0.0, (0.42, 0.44, 0.42)), (0.49, (0.62, 0.68, 0.72)), (0.505, (0.78, 0.86, 0.95)),
+    stops = [(0.0, (0.62, 0.7, 0.8)), (0.49, (0.72, 0.8, 0.9)), (0.505, (0.78, 0.86, 0.95)),
              (0.62, (0.5, 0.68, 0.92)), (1.0, (0.24, 0.43, 0.82))]
     els = ramp.color_ramp.elements
     while len(els) < len(stops):
@@ -1102,7 +1114,7 @@ def outdoor_light(sheet):
         e.position = pos
         e.color = (*[float(v) for v in _srgb_to_linear(col)], 1.0)
     nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
-    bg.inputs["Strength"].default_value = 1.0
+    bg.inputs["Strength"].default_value = 2.2
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
     return sun
 
@@ -1367,3 +1379,12 @@ def apply_materials(sheet, parts):
             if style == "lowpoly":
                 for p in obj.data.polygons:
                     p.use_smooth = False
+            elif name.startswith(("tree_", "bush_")):  # leaf masses and bark shade soft, not chipped
+                obj.data.shade_smooth()
+                for key in ("sharp_edge", "sharp_face", "custom_normal"):
+                    if obj.data.attributes.get(key) is not None:
+                        obj.data.attributes.remove(obj.data.attributes[key])
+                if getattr(obj.data, "has_custom_normals", False):
+                    import bpy
+                    with bpy.context.temp_override(object=obj, active_object=obj):
+                        bpy.ops.mesh.customdata_custom_splitnormals_clear()
