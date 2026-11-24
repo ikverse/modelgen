@@ -127,6 +127,19 @@ class ModelGen:
         job = self.request(None, character=sheet, **options)
         return job if job["status"] in FINISHED else self.wait(job["id"], timeout, poll)
 
+    def kinds(self):
+        """The kinds of object ModelGen builds whole from a sheet (buildings, scenes, vehicles...),
+        each with its sheet's key, types, styles and fields."""
+        return self._call("GET", "/v1/kinds")
+
+    def sheet(self, kind, sheet, timeout=3600, poll=10, **options):
+        """A model built exactly from one kind's sheet (no designer agent), waited for. kind is the
+        sheet's key from kinds(). Example: mg.sheet("building", {"type": "house", "style":
+        "georgian", "storeys": 3}, outputs=["game"]). options as for request, plus custom_parts and
+        review (true: the critic scores it once)."""
+        job = self.request(None, **{kind: sheet}, **options)
+        return job if job["status"] in FINISHED else self.wait(job["id"], timeout, poll)
+
     def job(self, job_id):
         return self._call("GET", f"/v1/jobs/{job_id}")
 

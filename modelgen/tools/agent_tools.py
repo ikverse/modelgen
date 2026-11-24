@@ -619,6 +619,46 @@ def animal_designer_tools(sink):
                       "comes back with the field named; fix it and submit again.", schema, submit)]
 
 
+def sheet_path_of(spec):
+    """The sheet path a version was built by (its spec's sheet_path), or None."""
+    from .. import paths
+    return paths.get((spec or {}).get("sheet_path"))
+
+
+def sheet_designer_tools(sink, path, project=None):
+    """submit_sheet: the path's sheet is checked by the same code that builds it (the path's clean);
+    a sheet that cannot be built comes back with the field named, to fix and submit again. With a
+    project that has reference images, view_reference."""
+    from .. import paths
+    from . import sheet_paths
+
+    def submit(args):
+        try:
+            sheet, assumed = path.clean(args.get("sheet") or {})
+            custom = sheet_paths.clean_custom(args.get("custom_parts"))
+        except paths.SheetError as exc:
+            return {"ok": False, "error": str(exc)}
+        sink.update(sheet=sheet, assumed=assumed, custom=custom, notes=str(args.get("notes") or ""))
+        return {"ok": True, path.noun: path.describe(sheet), "filled_in": assumed,
+                "custom_parts": [c["name"] for c in custom]}
+
+    schema = {"type": OBJ, "properties": {
+        "sheet": {"type": OBJ, "description": f"the {path.noun} sheet: the fields the request shows, leaving out "
+                                              "what you have no reason to set"},
+        "custom_parts": {"type": "array", "items": {"type": OBJ, "properties": {
+            "name": {"type": "string"}, "description": {"type": "string"},
+            "size": {"type": "array", "items": {"type": "number"}, "description": "[width, depth, height] in metres"},
+            "at": {"type": "array", "items": {"type": "number"}, "description": "[x, y, z] of its base centre, metres"},
+            "rotation_deg": {"type": "number"}}, "required": ["name", "description", "size", "at"]},
+            "description": "pieces the sheet cannot make (at most 4); [] when none"},
+        "notes": {"type": "string", "description": "anything the person should know: something the sheet cannot "
+                                                   "make, a real product you did not copy"}},
+        "required": ["sheet"]}
+    return [AgentTool("submit_sheet", f"Submit the {path.noun} sheet. It is checked at once: a mistake comes back "
+                      "with the field named; fix it and submit again. Returns what was filled in by default.",
+                      schema, submit)] + reference_tools(project)
+
+
 def character_designer_tools(sink, project=None):
     """submit_character: the sheet is checked by the same code that builds it (tools.character); a
     sheet that cannot be built comes back with the field named, to fix and submit again. With a
@@ -1314,6 +1354,9 @@ def rubric_file(plan=None, spec=None):
         return MECHANICAL_RUBRIC_FILE
     if families.of(spec) == "person" and CHARACTER_RUBRIC_FILE.is_file():
         return CHARACTER_RUBRIC_FILE
+    path = sheet_path_of(spec)
+    if path and path.rubric and (config.PACKAGE / path.rubric).is_file():
+        return config.PACKAGE / path.rubric
     if str((spec or {}).get("use") or "").lower() == "game" and config.GAME_RUBRIC_FILE.is_file():
         return config.GAME_RUBRIC_FILE
     return config.RUBRIC_FILE
@@ -1391,6 +1434,8 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
     proportions = list(((rnd.spec or {}).get("research") or {}).get("proportions") or [])
     area_ids = [a["id"] for a in rubric.get("areas") or []]
     person = families.of(rnd.spec) == "person"
+    sheet_path = None if person else sheet_path_of(rnd.spec)
+    words = list(PERSON_TARGETS) if person else list(sheet_path.targets) if sheet_path else None
     previous_changes = list(previous_changes or [])
     blend = rnd.files.path("model.blend")
     measured = {}
@@ -1468,8 +1513,8 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
         missing = [i for i in ids if i not in scores]
         if missing:
             return {"ok": False, "error": f"score every criterion; missing {missing}"}
-        if person:
-            targets = set(PERSON_TARGETS)
+        if words:
+            targets = set(words)
         else:
             targets = set(plan_parts(rnd.plan)) | {"assembly", "materials"}
             if has_motion(rnd.spec):
@@ -1483,7 +1528,7 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
         if len(changes) > MAX_CHANGES:
             return {"ok": False, "error": f"list at most {MAX_CHANGES} changes, the ones that matter most first"}
         refused = rnd.sink.setdefault("review_refused", set())
-        parts = set() if person else set(plan_parts(rnd.plan))  # a person's changes are words, never routed to builders
+        parts = set() if words else set(plan_parts(rnd.plan))  # a person's changes are words, never routed to builders
         accuracy = [a for a in (args.get("accuracy") or []) if isinstance(a, dict)]
         if proportions and "accuracy" not in refused:
             answered = {int(a.get("item") or 0) for a in accuracy}
@@ -1602,7 +1647,7 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
             rnd.sink["review"]["areas"] = {a: areas[a] for a in area_ids}
         if stuck:
             rnd.sink["review"]["stuck"] = stuck
-        faults = [str(f).strip() for f in (args.get("tool_faults") or []) if str(f).strip()] if person else []
+        faults = [str(f).strip() for f in (args.get("tool_faults") or []) if str(f).strip()] if words else []
         if faults:
             rnd.sink["review"]["tool_faults"] = faults[:MAX_CHANGES]
         if previous_changes:
@@ -1634,11 +1679,12 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
                                                                    "met": {"type": "boolean"},
                                                                    "measured": {"type": "string"}},
                                        "required": ["item", "met"]}}
-    if person:
-        props["changes"]["items"]["properties"]["target"] = {"type": "string", "enum": list(PERSON_TARGETS)}
+    if words:
+        props["changes"]["items"]["properties"]["target"] = {"type": "string", "enum": words}
         props["tool_faults"] = {"type": "array", "maxItems": MAX_CHANGES, "items": {"type": "string"},
-                                "description": "what the tools themselves make wrong and no change to the character "
-                                               "sheet can fix (e.g. \"the boots garment makes low shoes\"), one "
+                                "description": "what the tools themselves make wrong and no change to the "
+                                               + ("character " if person else "")
+                                               + "sheet can fix (e.g. \"the boots garment makes low shoes\"), one "
                                                "plain sentence each; shown to the person as could not be made"}
     if area_ids:
         props["areas"] = {"type": OBJ, "description": "every area of the car scored 0-10, judged on its own",

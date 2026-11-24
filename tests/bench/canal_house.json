@@ -24,6 +24,7 @@
   ],
   "summary": "A narrow, tall four-storey-plus-attic Amsterdam canal house in dark brown-red brick with a white-trimmed classic bell gable topped with sandstone scrolls and a hoisting beam with hook. The raised front has a short stoep of stone steps flanked by black iron railings, a dark green door with transom, and three tall white sash windows per floor, shrinking slightly upward. Side walls are plain brick, as the house would stand between neighbours.",
   "category": "general",
+  "family": "building",
   "parts": [
    {
     "name": "facade_body",

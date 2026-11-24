@@ -183,10 +183,10 @@ async def render_version(blend_path, out_dir, car=False, reference_views=None, r
         sheets["closeups"] = contact_sheet(renders["closeups"], out_dir / "sheet_closeups.jpg",
                                            columns=min(3, len(renders["closeups"])), tile=512,
                                            labels=[Path(p).stem.replace("closeup_", "") for p in renders["closeups"]])
-    views = renders.get("car_views") or []
-    if views:
-        sheets["car_views"] = contact_sheet(views, out_dir / "sheet_car_views.jpg", columns=4, labels=CAR_VIEWS)
-        by_view = dict(zip(CAR_VIEWS, views))
+    car_shots = renders.get("car_views") or []  # not `views`: that is the family's flat views, labelled below
+    if car_shots:
+        sheets["car_views"] = contact_sheet(car_shots, out_dir / "sheet_car_views.jpg", columns=4, labels=CAR_VIEWS)
+        by_view = dict(zip(CAR_VIEWS, car_shots))
         pairs = reference_pairs(reference_views, list(references), by_view)
         if pairs:
             sheets["reference_pairs"] = pair_sheet(pairs, out_dir / "sheet_reference_pairs.jpg")

@@ -20,9 +20,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import budget, change_router, config, db, families, runner
+from . import paths as path_registry
 from .bpy_lib.shells import car_sheet
 from .tools import agent_tools as at
 from .tools import animals, asset_catalog, blender, car_library, car_request, character, checks, mechanism, render
+from .tools import sheet_paths
 from .tools import clips as clip_lib
 from .tools.files import ProjectFiles
 from .tools.library import Library
@@ -131,6 +133,8 @@ async def run(project, request=None, changes=None, on_done=None, next_version=Fa
             _report_character(project, outcome)
         elif outcome.get("animal"):
             _report_animal(project, outcome)
+        elif outcome.get("sheet_path"):
+            _report_sheet(project, outcome)
         elif on_done:
             try:
                 await on_done(project, outcome)
@@ -291,6 +295,10 @@ async def _run(project, request, changes, next_version=False):
         sheet, custom = made["sheet"], made.get("custom") or []
     elif made is not None:
         return made
+    if sheet is None and _carried_sheet(project):  # a program sent a path's sheet: straight to its path
+        made = await _try_sheet_path(project, request, changes, next_version, early=True)
+        if made is not None:
+            return made
     if sheet is None:
         made = await _try_character(project, request, changes, next_version)
         if made is not None:
@@ -298,11 +306,18 @@ async def _run(project, request, changes, next_version=False):
         made = await _try_animal(project, request, changes, next_version)
         if made is not None:
             return made
+        made = await _try_sheet_path(project, request, changes, next_version, early=True)
+        if made is not None:
+            return made
     if uses_remix(project, request, changes or next_version):
         return await _run_remix(project, request, changes, next_version)
     made = await _try_library(project, request, changes, next_version)
     if made is not None:
         return made
+    if sheet is None:
+        made = await _try_sheet_path(project, request, changes, next_version, early=False)
+        if made is not None:
+            return made
     # a ready-made model the person wants built by the team instead: a first build, with their words
     fresh = bool(existing) and library_asset(project, base_number(project)) is not None
     library = Library()
@@ -930,6 +945,278 @@ def _report_animal(project, outcome):
         tail = (f" It is a free pack animal ({outcome.get('pack')}, CC0), not one the team built. {another}tell me a "
                 "colour or a size to change it, or say \"build it from scratch\" for the team.")
     text = f"v{outcome['version']} is ready. {outcome['summary']}{tail}"
+    card = director.version_card(project, outcome["version"])
+    db.add_message("assistant", text, project, meta={"version": card} if card else None)
+
+
+# --- a model a sheet path builds from its sheet (modelgen/paths, tools.sheet_paths) ------------
+
+def sheet_made(project, number):
+    """The plan of a version a sheet path built ({"kind": "sheet", "path", "sheet", ...}), or None."""
+    plan_file = version_dir(project, number) / "plan.json" if number else None
+    plan = json.loads(plan_file.read_text(encoding="utf-8")) if plan_file and plan_file.is_file() else {}
+    return plan if plan.get("kind") == "sheet" else None
+
+
+def _sheet_caps(agent):
+    table = (config.settings().get("caps") or {}).get(agent) or {}
+    return {"max_turns": 6, "max_budget_usd": 0.30, **table}
+
+
+async def _sheet_designer(project, path, text, before=None, research=None):
+    """The path's designer turns a request (or changes to a model) into the path's sheet. Returns
+    {"sheet", "assumed", "custom", "notes"}."""
+    sink = {}
+    agent = path.designer if (config.AGENTS_DIR / f"{path.designer}.md").is_file() else "sheet_designer"
+    prompt = [f"Design the {path.noun} for this request.\n\n## Request\n{text}\n"]
+    if before:
+        prompt += ["## The sheet as it is now (change only what the request asks)", _json(before), ""]
+    prompt += [f"## What the {path.noun} sheet takes", _json(path.schema()), ""]
+    if path.guide:
+        prompt += [f"## Rules for a {path.noun}", path.guide, ""]
+    if research:
+        prompt += ["## Research: the real thing (looked up)\nUse its `dimensions`, `proportions` and `features` as "
+                   "they are, unless the request says otherwise; its `unverified` list holds guesses.", _json(research), ""]
+    prompt.append(_options_text(project))
+    res = None
+    for _ in range(2):
+        res = await runner.run_agent(agent, "\n".join(prompt), at.sheet_designer_tools(sink, path, project),
+                                     project=project, doing=f"designing the {path.noun}", step=True,
+                                     caps=_sheet_caps(agent))
+        if sink.get("sheet"):
+            return {"sheet": sink["sheet"], "assumed": sink.get("assumed") or [], "custom": sink.get("custom") or [],
+                    "notes": sink.get("notes") or ""}
+        if _out_of_usage(res):
+            break
+        prompt.append("\nYou must call submit_sheet." + (f" Last error: {res.error}" if res and res.error else ""))
+    raise PipelineError(f"the designer did not submit a {path.noun} sheet" + _reason(res))
+
+
+def _carried_sheet(project):
+    """Whether the project's job carries a sheet for one of the sheet paths."""
+    options = (db.get_project(project) or {}).get("options") or {}
+    return any(options.get(k) for k in path_registry.sheet_keys())
+
+
+def sheet_changes(project):
+    """The critic's open changes on a sheet version, as the words its designer acts on."""
+    number = base_number(project)
+    v = db.get_version(project, number) if number else None
+    plan = sheet_made(project, number) or {}
+    path = path_registry.get(plan.get("path"))
+    return sheet_paths.changes_text((v or {}).get("review"), path.noun if path else "model")
+
+
+async def _try_sheet_path(project, request, changes, next_version, early):
+    """A model a sheet path builds: from the sheet a program sent (the job's sheet under the path's
+    key), from the designer's sheet for a request in plain words that belongs to a path, or a change
+    to a model a path built. early: the paths tried before the ready-made catalogue (follow-ups are
+    handled here too); otherwise those tried after it. Returns the build's outcome, or None."""
+    proj = db.get_project(project) or {}
+    options = proj.get("options") or {}
+    if (changes or next_version) and db.versions(project):
+        if not early:
+            return None
+        before = sheet_made(project, base_number(project))
+        if before is None:
+            return None
+        path = path_registry.get(before.get("path"))
+        if path is None:
+            return {"ok": False, "error": f"the {before.get('path')} path that built this model is not installed, so "
+                                          "it cannot be changed"}
+        if not changes:  # "Build next version" with nothing typed: the critic's open changes, in its words
+            changes = sheet_changes(project)
+        if not changes:
+            return {"ok": False, "error": f"this {path.noun} was built exactly from its sheet and its review asks for "
+                                          "nothing, so another version would be the same: say what to change"}
+        _phase(project, f"The designer is changing the {path.noun}", step="spec")
+        found = await _sheet_designer(project, path, changes, before.get("sheet"))
+        return await _run_sheet(project, path, found["sheet"], found["assumed"], found["notes"], found["custom"])
+    for path in path_registry.all_paths():
+        if options.get(path.sheet_key):
+            sheet, assumed = path.clean(options[path.sheet_key])
+            custom = sheet_paths.clean_custom(options.get("custom_parts"))
+            return await _run_sheet(project, path, sheet, (options.get("assumed") or []) + assumed, "", custom)
+    if any(options.get(k) for k in ("mechanism", "character")):
+        return None  # a sheet for another path
+    text = request or proj.get("request") or ""
+    if changes:
+        text += f" {changes}"
+    path = path_registry.for_text(text, early)
+    if path is None and proj.get("title"):
+        path = path_registry.for_text(proj["title"], early)
+    if path is None:
+        return None
+    db.update_project(project, status="briefing")
+    _handoff(project, "director", path.designer, "your request")
+    research = await _research(project, text) if path.research and path.research(text) else None
+    _phase(project, f"The designer is working out the {path.noun}", step="spec")
+    found = await _sheet_designer(project, path, text, research=research)
+    return await _run_sheet(project, path, found["sheet"], found["assumed"], found["notes"], found["custom"])
+
+
+async def _build_custom(project, n, folder, path, spec, custom):
+    """The custom parts of a sheet (pieces the path's code does not make), each built by a builder
+    agent exactly as a model's parts are. Returns (those built, the names of those that were not)."""
+    if not custom:
+        return [], []
+    _phase(project, f"The build team is making {len(custom)} custom part{'s' if len(custom) != 1 else ''}: "
+           + ", ".join(c["name"].replace("_", " ") for c in custom), step="build", version=n)
+    plan = {"kind": "sheet_custom", "parts": sheet_paths.custom_entries(custom, families.budget(path.family))}
+    files = ProjectFiles(folder)
+    files.write("custom_plan.json", _json(plan))
+    rnd = Round(project=project, number=n, dir=folder, files=files, spec={**spec, "family": path.family}, plan=plan)
+    _handoff(project, path.designer, "builder", f"{len(custom)} custom parts to build")
+    await _build_parts(rnd, [c["name"] for c in custom], {}, Library(), None)
+    built, missing = [], []
+    for c in custom:
+        if rnd.part_ok.get(c["name"]) and files.exists(f"parts/{c['name']}.py"):
+            built.append(c)
+        else:
+            missing.append(c["name"])
+    if missing:
+        db.add_event("warning", project=project, agent="builder",
+                     data={"text": "left out of the model (not built): " + ", ".join(missing)})
+    return built, missing
+
+
+async def _run_sheet(project, path, sheet, assumed, notes="", custom=(), rounds=None):
+    """Build a model straight from its path's sheet: the path's scripts (and any custom parts the
+    team builds), one Blender run that builds, saves, measures and exports it, the path's checks,
+    then the renders and game files side by side. Then the critic scores it on the path's rubric
+    (paths.review in config.yaml; a program's job only when it asks), and until it passes or
+    paths.max_rounds versions are built, the designer makes the critic's changes and the next
+    version is built (_next_sheet_round). rounds: the versions this build made before this one."""
+    proj = db.get_project(project) or {}
+    spec = sheet_paths.spec_of(path, sheet, proj.get("request"))
+    what = spec["summary"]
+    custom = list(custom or [])
+    n = db.highest_version_number(project) + 1
+    folder = version_dir(project, n)
+    (folder / "exports").mkdir(parents=True, exist_ok=True)
+    files = ProjectFiles(folder)
+    key = path.sheet_key_of(sheet)
+    entries = path.entries(sheet)
+    custom_plan = sheet_paths.custom_entries(custom, families.budget(path.family))
+    files.write("spec.json", _json(spec))
+    files.write("plan.json", _json({"kind": "sheet", "path": path.name, "parts": entries + custom_plan,
+                                    "sheet": sheet, "custom": custom, "key": key}))
+    files.write("sheet.json", _json({"path": path.name, "sheet": sheet, "custom": custom,
+                                     "assumed": list(assumed or []), "notes": notes, "key": key}))
+    db.update_project(project, spec=spec, status="building")
+    db.add_version(project, n, note=f"built by the {path.noun} path")
+    db.add_event("version_started", project=project, data={"version": n, "round": len(rounds or []) + 1})
+    _phase(project, f"Building {what}", step="build", version=n)
+
+    def failed(error):
+        db.update_version(project, n, status="failed", note=error[:500])
+        db.add_event("version_failed", project=project, data={"version": n, "error": error[:2000]})
+        db.update_project(project, status="failed")
+        return {"ok": False, "error": error[:500]}
+
+    built, missing = await _build_custom(project, n, folder, path, spec, custom)
+    try:
+        code = sheet_paths.version_code(path, sheet, built)
+    except Exception as exc:  # the path's own code failed on a sheet it accepted: its fault, said plainly
+        return failed(f"the {path.noun} path could not write the model's scripts ({type(exc).__name__}: {exc})")
+    for rel, text in code.items():
+        files.write(rel, text)
+    names = sheet_paths.part_names(code) + [c["name"] for c in built]
+    with runner.acting("assembler", project, f"building {what} for v{n}", "full_build") as act:
+        result = await blender.run_job_async(sheet_paths.steps(folder, names, project))
+        act.ok = result.ok
+    if not result.ok:
+        info = result.summary()
+        return failed(info.get("traceback") or info.get("error") or "Blender failed")
+    measure = result.outputs.get("measure") or {}
+    report = sheet_paths.read_report(folder)
+    found = checks.path_checks(path, sheet, measure, report, spec)
+    files.write("measure.json", _json(measure))
+    _phase(project, f"Rendering the {path.noun}", step="render", version=n)
+    (rendered, _, sheets), game = await asyncio.gather(
+        _render(project, n, folder / "model.blend", folder / "renders", views=families.views(path.family),
+                studio=families.studio(path.family)),
+        _game_export(folder, project, spec))
+    if game:
+        found["game"] = game
+        found["triangles"] = (game.get("triangles") or {}).get("game") or found.get("triangles")
+    files.write("checks.json", _json(found))
+    if not rendered.ok or not sheets.get("turntable"):
+        info = rendered.summary()
+        return failed("rendering failed: " + (info.get("traceback") or info.get("error") or "no images"))
+    summary = sheet_paths.summary(path, sheet, found, missing, notes)
+    db.update_version(project, n, status="done", passed=int(found["passed"]), checks=found)
+    db.update_project(project, status="done" if found["passed"] else "needs_changes", base_version=n)
+    out = {"ok": True, "sheet_path": path.name, "noun": path.noun, "version": n, "score": None,
+           "passed": found["passed"], "summary": summary, "changes": [], "gates": found["gates"],
+           "assumed": list(assumed or []), "missing": missing}
+    reviewed = None
+    api = bool(db.project_client(project))
+    if config.get("paths", "review", True) and (not api or (proj.get("options") or {}).get("review")):
+        try:  # the checks measure; only eyes can judge the look. Never fails the build.
+            reviewed = await _review_again(project, n)
+        except Exception as exc:
+            db.add_event("warning", project=project, agent="critic",
+                         data={"text": f"the {path.noun} could not be reviewed: {exc}"})
+    if reviewed and reviewed.get("ok") and not reviewed.get("not_reviewed"):
+        out.update(score=reviewed["score"], passed=reviewed["passed"], changes=reviewed.get("changes") or [],
+                   review=reviewed.get("summary") or "", tool_faults=reviewed.get("tool_faults") or [])
+    elif not (reviewed and reviewed.get("ok")):
+        db.add_event("version_done", project=project,
+                     data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
+    rounds = list(rounds or []) + [{"version": n, "score": out["score"], "passed": bool(out["passed"])}]
+    out["rounds"] = rounds
+    if not api and out["score"] is not None:
+        after = await _next_sheet_round(project, path, sheet, custom, out, rounds)
+        if after is not None:
+            return after
+    return _keep_best_round(project, out, rounds)
+
+
+async def _next_sheet_round(project, path, sheet, custom, out, rounds):
+    """The next automatic round of a sheet path's model, or None: it passed, it has had
+    paths.max_rounds versions, the last round scored no higher than the one before, or the critic
+    asks for nothing the designer changes. Never fails the build."""
+    limit = max(1, int(config.get("paths", "max_rounds", 2) or 1))
+    if out.get("passed") or len(rounds) >= limit or not _better_than_last(rounds):
+        return None
+    changes = sheet_changes(project)
+    if not changes:
+        return None
+    _handoff(project, "critic", path.designer, f"v{out['version']}'s changes")
+    _phase(project, f"Round {len(rounds) + 1} of {limit}: the designer is making the critic's changes", step="spec")
+    try:
+        found = await _sheet_designer(project, path, changes, sheet)
+    except PipelineError as exc:
+        db.add_event("warning", project=project, agent=path.designer, data={"text": f"no next round: {exc}"})
+        return None
+    if found["sheet"] == sheet and not found["custom"]:
+        db.add_event("warning", project=project, agent=path.designer,
+                     data={"text": f"no next round: the critic's changes leave the {path.noun} sheet as it is"})
+        return None
+    return await _run_sheet(project, path, found["sheet"], found["assumed"], found["notes"],
+                            found["custom"] or custom, rounds)
+
+
+def _report_sheet(project, outcome):
+    """The chat message for a model a sheet path built: what it is and what can be asked next."""
+    from . import director  # director imports this module
+    filled = outcome.get("assumed") or []
+    score = outcome.get("score")
+    wants = [str(c.get("change") or "").strip() for c in outcome.get("changes") or []]
+    faults = [str(f).strip().rstrip(".") for f in outcome.get("tool_faults") or [] if str(f).strip()]
+    rounds = [r for r in outcome.get("rounds") or [] if r.get("score") is not None]
+    best = outcome.get("best")
+    text = (f"v{outcome['version']} is ready. {outcome['summary']}"
+            + (f" Values I chose: {'; '.join(filled[:8])}." if filled else "")
+            + (" Rounds: " + " → ".join(f"v{r['version']} {r['score']:.0f}" for r in rounds) + "."
+               if len(rounds) > 1 else "")
+            + (f" v{best} scored best, so the next change builds on it." if best else "")
+            + (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
+            + (" Could not be made with the current tools: " + "; ".join(faults) + "." if faults else "")
+            + (" Its first changes: " + "; ".join(w for w in wants[:3] if w) + ". \"Build next version\" makes them."
+               if any(wants) else "")
+            + f" Or tell me what to change on the {outcome.get('noun') or 'model'} for the next version.")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta={"version": card} if card else None)
 
@@ -2781,6 +3068,10 @@ async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
     person = families.of(rnd.spec) == "person"
     if person:
         lines += _person_review_lines()
+    sheet_path = path_registry.get((rnd.spec or {}).get("sheet_path"))
+    if sheet_path:
+        lines += _sheet_review_lines(sheet_path)
+    words = person or bool(sheet_path)  # the changes are words for a designer, not work for builders
     proportions = list((rnd.spec.get("research") or {}).get("proportions") or [])
     if proportions:
         lines += ["## The real object's proportions (from the research): check every one",
@@ -2794,7 +3085,7 @@ async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
                   "Never score the model against these numbers and never ask for one of them. Judge what they are "
                   "about by eye against the reference photos (view_reference) and the flat views; with no photo "
                   "of it, say in the summary that it is unverified.", ""]
-    if not at.shell_template(plan=rnd.plan) and not person:
+    if not at.shell_template(plan=rnd.plan) and not words:
         lines += [f"A change can also target `{at.PLAN_TARGET}`: use it when the fault is in the plan itself, not in "
                   "one part's shape: a feature of the spec or the research that no part carries (a part must be "
                   "added), parts that should be one piece because the real thing is one surface, or one part that "
@@ -2803,7 +3094,7 @@ async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
     if families.views(families.of(rnd.spec)) and not at.shell_template(plan=rnd.plan) and not person:
         lines += ["view_renders also shows a flat views sheet (no perspective): use it to judge proportions and "
                   "to see every side.", ""]
-    ready = [] if person else asset_parts(rnd.plan)
+    ready = [] if words else asset_parts(rnd.plan)
     if ready:
         lines += [f"These parts are ready-made models placed whole ({', '.join(ready)}): they cannot be reshaped "
                   "or given materials. A change to one can only move, turn or resize it (target `assembly`).", ""]
@@ -2901,6 +3192,17 @@ async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
         reminded = True  # it answered but did not submit: once more, with a reminder
         lines.append("\nYou must look with view_renders and then call submit_review.")
     return not_reviewed(error)
+
+
+def _sheet_review_lines(path):
+    """What the critic is told about a model a sheet path built from its sheet."""
+    return [f"## This {path.noun} was built whole by code from a sheet of numbers",
+            *([path.review] if path.review else []),
+            f"Each change targets one of {', '.join(path.targets)} and says in plain words, with sizes where you can "
+            f"measure them, what to change on the {path.noun} (\"the roof 10 degrees steeper\", \"two more bays on "
+            "the front\"). The designer changes the sheet and the code builds it again. Something the sheet cannot "
+            "change, because the code makes it wrong whatever the sheet says, is not a change: put it in "
+            "`tool_faults`, one plain sentence each.", ""]
 
 
 def _person_review_lines():

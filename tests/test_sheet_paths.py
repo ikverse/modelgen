@@ -1,0 +1,344 @@
+"""The frame every sheet path plugs into (OBJECTS_PLAN.md, Stage 0): the registry, families taking a
+path's words, the shared run in the pipeline with the designer, Blender, the renderer and the critic
+faked, the jobs API carrying a sheet, the critic's targets, the shared shape maths, the stand-in a
+scene places for a path that is not installed, and (with Blender) the stub path built for real."""
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from modelgen import db, families, jobs, pipeline, runner
+from modelgen import paths as path_registry
+from modelgen.bpy_lib import forms
+from modelgen.tools import agent_tools as at
+from modelgen.tools import blender, checks, kit_samples, render, sheet_paths
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+SHEET = {"width": 1.2, "depth": 0.8, "height": 0.6, "colour": "#3a6ea5"}
+
+
+@pytest.fixture
+def stub():
+    """The stub path from tests\\fixtures\\paths, registered for one test."""
+    (path,) = path_registry.discover(FIXTURES / "paths")
+    path_registry.register(path)
+    yield path
+    path_registry.unregister(path.name)
+
+
+# --- the registry and families ------------------------------------------------------------
+
+def test_a_path_module_is_found_and_its_family_takes_its_words(stub):
+    assert stub.name == "stub_box" and stub.sheet_key == "stub_box" and stub.source == "stub_box"
+    assert path_registry.get("stub_box") is stub and "stub_box" in path_registry.sheet_keys()
+    assert families.guess("a big stub box") == "stub_box" and families.budget("stub_box") == 2000
+    assert path_registry.for_text("a stub box please", early=False) is stub
+    assert path_registry.for_text("a stub box please", early=True) is None  # tried after the catalogue
+    assert path_registry.for_text("a coffee mug", early=False) is None
+
+
+def test_taking_a_path_away_puts_the_families_back():
+    (path,) = path_registry.discover(FIXTURES / "paths")
+    before = dict(families.FAMILIES)
+    path_registry.register(path)
+    path_registry.unregister(path.name)
+    assert families.FAMILIES == before and families.guess("a stub box") == "general"
+    assert families.guess("Amsterdam canal house") == "building"  # the old guesses are untouched
+
+
+def test_a_path_adding_to_an_existing_family_keeps_its_words_and_rules():
+    (path,) = path_registry.discover(FIXTURES / "paths")
+    path.family = "building"
+    try:
+        path_registry.register(path)
+        assert families.guess("a stub box") == "building" and families.guess("a church") == "building"
+        assert "k.walls" in families.rules("building", "plan") and families.budget("building") == 2000
+    finally:
+        path_registry.unregister(path.name)
+    assert families.budget("building") == 20000 and families.guess("a stub box") == "general"
+
+
+def test_a_sheet_is_cleaned_and_a_bad_one_names_its_field(stub):
+    sheet, assumed = stub.clean({"width": 2})
+    assert sheet["width"] == 2.0 and "depth 1.0 m" in assumed
+    with pytest.raises(path_registry.SheetError, match="height"):
+        stub.clean({"height": 99})
+    assert stub.entries(sheet) == [{"name": "box", "description": "built by the stub box path from its sheet"}]
+    assert stub.sheet_key_of(sheet) == stub.sheet_key_of(dict(sheet)) != stub.sheet_key_of({**sheet, "width": 3})
+
+
+# --- the shared run, faked ----------------------------------------------------------------
+
+MEASURE = {"bbox": {"size": [1.2, 0.8, 0.6]}, "min_z": 0.0, "floaters": [], "overlaps": [],
+           "parts": [{"object": "box", "part": "box", "triangles": 12, "non_manifold_edges": 0}]}
+
+
+@pytest.fixture
+def faked(stub, monkeypatch):
+    """The designer, Blender, the renderer, the game export and the critic faked. Returns what was
+    seen: the designer's prompts, the Blender steps, and the reviews to give, in order."""
+    seen = {"prompts": [], "steps": [], "reviews": [], "sheets": [dict(SHEET), {**SHEET, "height": 0.9}]}
+
+    async def fake_agent(agent, prompt, tools, **kw):
+        seen["prompts"].append((agent, prompt))
+        by = {t.name: t for t in tools}
+        by["submit_sheet"].fn({"sheet": seen["sheets"].pop(0), "notes": "a plain box"})
+        return runner.RunResult(agent=agent)
+
+    async def fake_job(steps, open_blend=None, **kw):
+        seen["steps"].append(steps)
+        assembly = next(Path(s["file"]) for s in steps if s["kind"] == "assembly")
+        (assembly.parent / sheet_paths.REPORT_FILE).write_text(json.dumps({"made": ["box"]}), encoding="utf-8")
+        return blender.BlenderResult(ok=True, outputs={"measure": MEASURE})
+
+    async def fake_render(blend, out_dir, **kw):
+        seen["render"] = kw
+        return blender.BlenderResult(ok=True), {}, {"turntable": "t.jpg"}
+
+    async def fake_game(folder, project, spec):
+        return {"triangles": {"built": 12, "game": 12}, "budget": families.budget(families.of(spec))}
+
+    async def fake_review(project, number):
+        review = seen["reviews"].pop(0) if seen["reviews"] else None
+        if review is None:
+            return {"ok": True, "not_reviewed": True, "version": number}
+        db.update_version(project, number, score=review["score"], passed=int(review["score"] >= 80), review=review)
+        return {"ok": True, "version": number, "score": review["score"], "passed": review["score"] >= 80,
+                "summary": "reviewed", "changes": review.get("changes") or []}
+
+    monkeypatch.setattr(pipeline.runner, "run_agent", fake_agent)
+    monkeypatch.setattr(pipeline.blender, "run_job_async", fake_job)
+    monkeypatch.setattr(pipeline.blender, "available", lambda: True)
+    monkeypatch.setattr(pipeline.render, "render_version", fake_render)
+    monkeypatch.setattr(pipeline, "_game_export", fake_game)
+    monkeypatch.setattr(pipeline, "_review_again", fake_review)
+    monkeypatch.setattr(pipeline.asset_catalog, "search", lambda *a, **k: [])  # the catalogue has no such thing
+    return seen
+
+
+def test_a_request_for_a_paths_kind_is_built_from_its_sheet_with_no_team(faked):
+    name = db.create_project("box", "a blue stub box")["name"]
+    faked["reviews"] = [{"score": 88, "changes": []}]
+    out = asyncio.run(pipeline.run(name, request="a blue stub box"))
+    assert out["ok"] and out["sheet_path"] == "stub_box" and out["version"] == 1 and out["passed"]
+    assert [a for a, _ in faked["prompts"]] == ["sheet_designer"]  # no agent file of its own: the base designer
+    assert "What the stub box sheet takes" in faked["prompts"][0][1]
+    plan = pipeline.sheet_made(name, 1)
+    assert plan["path"] == "stub_box" and plan["sheet"] == SHEET and plan["parts"][0]["name"] == "box"
+    folder = pipeline.version_dir(name, 1)
+    assert (folder / "parts" / "box.py").is_file() and (folder / "sheet.json").is_file()
+    found = json.loads((folder / "checks.json").read_text(encoding="utf-8"))
+    assert found["passed"] and found["gates"]["report_written"]["pass"] and found["gates"]["correct_size"]["pass"]
+    assert faked["render"]["views"] == families.views("stub_box")
+    assert jobs.source_of(name, 1) == "stub_box"
+    assert "built from its sheet by the stub box path" in db.messages()[-1]["text"]
+    assert not [r for r in db.runs() if r["agent"] in ("brief", "architect", "builder")]
+
+
+def test_the_critics_changes_go_back_to_the_designer_for_another_round(faked):
+    name = db.create_project("box", "a stub box")["name"]
+    faked["reviews"] = [{"score": 60, "changes": [{"target": "proportions", "change": "half again as tall"}]},
+                        {"score": 74, "changes": []}]
+    out = asyncio.run(pipeline.run(name, request="a stub box"))
+    assert out["version"] == 2 and [r["score"] for r in out["rounds"]] == [60, 74]
+    assert "half again as tall" in faked["prompts"][1][1] and "The sheet as it is now" in faked["prompts"][1][1]
+    assert pipeline.sheet_made(name, 2)["sheet"]["height"] == 0.9
+
+
+def test_a_change_the_person_types_goes_to_the_designer_with_the_sheet(faked):
+    name = db.create_project("box", "a stub box")["name"]
+    asyncio.run(pipeline.run(name, request="a stub box"))
+    out = asyncio.run(pipeline.run(name, changes="make it taller"))
+    assert out["sheet_path"] == "stub_box" and out["version"] == 2
+    assert "make it taller" in faked["prompts"][-1][1] and '"height": 0.6' in faked["prompts"][-1][1]
+
+
+def test_a_sheet_carried_by_a_job_is_built_without_the_designer(faked):
+    name = db.create_project("box", "a box", options={"stub_box": SHEET})["name"]
+    out = asyncio.run(pipeline.run(name, request="a box"))
+    assert out["sheet_path"] == "stub_box" and not faked["prompts"]
+
+
+def test_a_request_for_another_kind_is_left_to_the_rest_of_the_pipeline(faked):
+    name = db.create_project("mug", "a ceramic coffee mug")["name"]
+    assert asyncio.run(pipeline._try_sheet_path(name, "a ceramic coffee mug", None, False, early=False)) is None
+    assert asyncio.run(pipeline._try_sheet_path(name, "a stub box", None, False, early=True)) is None
+
+
+def test_custom_parts_are_cleaned_and_placed_after_the_paths_own_assembly(stub):
+    custom = sheet_paths.clean_custom([{"name": "Flag Pole", "description": "a thin pole", "size": [0.05, 0.05, 1],
+                                        "at": [0, 0, 0.6], "rotation_deg": 30}])
+    assert custom[0]["name"] == "flag_pole"
+    with pytest.raises(path_registry.SheetError, match="size"):
+        sheet_paths.clean_custom([{"name": "x", "description": "y", "size": [1, 1], "at": [0, 0, 0]}])
+    code = sheet_paths.version_code(stub, SHEET, custom)
+    assert sheet_paths.PATH_ASSEMBLY in code and '"flag_pole"' in code["assembly.py"]
+    assert "def assemble(parts):" in code[sheet_paths.PATH_ASSEMBLY]
+    compile(code["assembly.py"], "assembly.py", "exec")
+
+
+# --- the critic, the checks, the jobs API ------------------------------------------------------
+
+def test_the_critic_gives_a_sheet_path_words_for_its_designer(stub, tmp_path):
+    from modelgen.tools.files import ProjectFiles
+    files = ProjectFiles(tmp_path / "v1")
+    spec = sheet_paths.spec_of(stub, SHEET)
+    rnd = pipeline.Round(project="box", number=1, dir=files.root, files=files, spec=spec,
+                         plan={"kind": "sheet", "path": "stub_box", "parts": [{"name": "box"}]})
+    tools = {t.name: t for t in at.critic_tools(rnd, {"turntable": "t.jpg"})}
+    submit = tools["submit_review"]
+    scores = {c["id"]: 6 for c in at.load_rubric(rnd.plan, spec)["criteria"]}
+    weakest = sorted(scores)[0]
+    bad = submit.fn({"scores": scores, "summary": "", "changes": [{"target": "box", "change": "taller", "short": "x",
+                                                                    "criterion": weakest}]})
+    assert "unknown targets" in bad["error"]
+    ok = submit.fn({"scores": scores, "summary": "", "tool_faults": ["the box has no lid"],
+                    "changes": [{"target": "proportions", "change": "taller", "short": "x", "criterion": weakest}]})
+    assert ok["ok"] and rnd.sink["review"]["tool_faults"] == ["the box has no lid"]
+    assert "proportions" in pipeline._sheet_review_lines(stub)[2]
+
+
+def test_a_paths_checks_join_the_four_gates_and_a_crash_is_only_a_warning(stub):
+    spec = sheet_paths.spec_of(stub, SHEET)
+    found = checks.path_checks(stub, SHEET, MEASURE, {"made": ["box"]}, spec)
+    assert found["passed"] and set(found["gates"]) == {"watertight", "no_floaters", "correct_size", "on_floor",
+                                                       "report_written"}
+    assert not checks.path_checks(stub, SHEET, MEASURE, {}, spec)["passed"]
+    stub.checks, saved = (lambda *a: 1 / 0), stub.checks
+    try:
+        found = checks.path_checks(stub, SHEET, MEASURE, {}, spec)
+    finally:
+        stub.checks = saved
+    assert found["passed"] and "could not run" in found["warnings"][0]
+
+
+def test_a_job_can_carry_a_paths_sheet(stub):
+    client, key, req = jobs.clean_request({"client": "village", "stub_box": {"width": 2}, "review": True})
+    assert req["stub_box"]["width"] == 2.0 and req["object"] == "a 2 x 1 x 1 m test box" and req["review"]
+    assert "depth 1.0 m" in req["assumed"]
+    with pytest.raises(jobs.JobError, match="stub_box: height"):
+        jobs.clean_request({"client": "village", "stub_box": {"height": 99}})
+    with pytest.raises(jobs.JobError, match="give one sheet"):
+        jobs.clean_request({"client": "village", "stub_box": {"width": 2},
+                            "character": {"age": 30, "sex": "female"}})
+    with pytest.raises(jobs.JobError, match="custom_parts go with a sheet"):
+        jobs.clean_request({"client": "village", "object": "a mug", "custom_parts": [{"name": "x"}]})
+    assert not jobs._same(req, {**req, "stub_box": {**req["stub_box"], "width": 3.0}})
+    kinds = jobs.kinds_catalogue()["kinds"]
+    assert kinds["stub_box"]["sheet_key"] == "stub_box" and kinds["stub_box"]["types"] == ["box"]
+    options = {}
+    job = {"id": "j_test", "client": "village", "request": req}
+    db.add_job("j_test", "village", req["object"], req, None)
+    project = jobs._new_project(job)
+    options = db.get_project(project)["options"]
+    assert options["stub_box"] == req["stub_box"] and options["review"] is True
+
+
+# --- shapes, the stand-in, the renders' labels ----------------------------------------------
+
+def test_loft_stations_all_have_the_same_point_count():
+    sections = forms.station_sections([{"at": 0, "width": 2, "height": 1}, {"at": 3, "width": 1, "height": 0.5,
+                                                                              "exponent": 4, "lift": 0.2}], count=16)
+    assert [len(s) for s in sections] == [16, 16] and all(p[1] == 3 for p in sections[1])
+    assert max(p[0] for p in sections[0]) == pytest.approx(1.0) and max(p[2] for p in sections[1]) == pytest.approx(0.45)
+
+
+def test_a_tube_keeps_its_thickness_through_a_bend():
+    rings = forms.tube_rings([(0, 0, 0), (1, 0, 0), (1, 1, 0)], radius=0.1, sides=8)
+    assert len(rings) == 3 and all(len(r) == 8 for r in rings)
+    # at the right-angle joint the ring is stretched along the bend by 1/cos(45 deg)
+    widest = max(((p[0] - 1) ** 2 + p[1] ** 2) ** 0.5 for p in rings[1])
+    assert widest == pytest.approx(0.1 * 2 ** 0.5, rel=0.02)
+    assert all(abs(((p[1]) ** 2 + p[2] ** 2) ** 0.5 - 0.1) < 1e-9 for p in rings[0])
+
+
+def test_a_wall_splits_into_bays_and_floors_and_a_lathe_profile_closes_on_its_axis():
+    tiles = forms.tile_grid(10.0, [3.0, 2.8], bays=3, pier=0.6, corner=1.0)
+    assert len(tiles) == 6 and tiles[0]["u0"] == 1.0 and tiles[2]["u1"] == 9.0 and tiles[-1]["z1"] == pytest.approx(5.8)
+    with pytest.raises(ValueError):
+        forms.tile_grid(1.0, [3.0], bays=2, corner=0.6)
+    profile = forms.close_profile([(1, 0), (1, 2)])
+    assert profile[0] == (0.0, 0.0) and profile[-1] == (0.0, 2.0)
+    assert forms.dome_profile(2, kind="onion")[-1][0] == 0.0
+    assert forms.ground_under([(0, 0), (1, 0)], lambda x, y: x * 0.5) == 0.0
+
+
+def test_a_path_that_is_not_installed_is_stood_in_for_by_a_box_of_its_size():
+    code = path_registry.build("no_such_path", {"size": {"width": 6, "depth": 8, "height": 15}}, "background")
+    assert "(6.0, 8.0, 15.0)" in code["parts/body.py"] and set(code) == {"parts/body.py", "assembly.py", "materials.py"}
+    assert sheet_paths.build is path_registry.build
+
+
+def test_the_flat_views_sheet_gets_its_labels(monkeypatch, tmp_path):
+    shots = []
+    for name in ("front_flat", "side"):
+        f = tmp_path / f"{name}.png"
+        from PIL import Image
+        Image.new("RGB", (8, 8)).save(f)
+        shots.append(str(f))
+
+    async def fake_job(steps, open_blend=None, **kw):
+        return blender.BlenderResult(ok=True, outputs={"renders": {"turntable": shots, "family_views": shots}})
+
+    labelled = {}
+    real = render.contact_sheet
+
+    def spy(paths, out, columns=None, tile=384, labels=None):
+        labelled[Path(out).name] = labels
+        return real(paths, out, columns, tile, labels)
+
+    monkeypatch.setattr(render.blender, "run_job_async", fake_job)
+    monkeypatch.setattr(render, "contact_sheet", spy)
+    asyncio.run(render.render_version(tmp_path / "m.blend", tmp_path / "out", views=["front_flat", "side"]))
+    assert labelled["sheet_family_views.jpg"] == ["front_flat", "side"]
+
+
+# --- with Blender: the stub path built for real, the shapes, the collision boxes --------------
+
+@pytest.mark.blender
+def test_the_stub_path_builds_checks_and_renders_with_the_sample_command(stub, tmp_path):
+    out = kit_samples.run_sheet(stub, SHEET, tmp_path / "plain", "plain")
+    assert out["ok"], out.get("error") or out["failing"]
+    assert len(out["images"]) == len(kit_samples.VIEWS)
+    assert kit_samples.contact([out], tmp_path / "sheet.jpg")
+
+
+@pytest.mark.blender
+def test_the_shapes_are_closed_solids(tmp_path):
+    code = '''from bpy_lib import forms
+
+
+def build_tube():
+    return forms.tube([(0, 0, 0.1), (0.5, 0, 0.1), (0.5, 0.5, 0.4)], 0.03, sides=10)
+
+
+def build_hull():
+    return forms.loft_stations([{"at": -1, "width": 0.6, "height": 0.4}, {"at": 0, "width": 1, "height": 0.6},
+                                {"at": 1, "width": 0.4, "height": 0.3, "exponent": 4}])
+
+
+def build_dome():
+    return forms.lathe(forms.dome_profile(0.5, kind="onion"))
+'''
+    file = tmp_path / "shapes.py"
+    file.write_text(code, encoding="utf-8")
+    steps = [blender.part_step(n, file, func=f"build_{n}") for n in ("tube", "hull", "dome")]
+    result = blender.run_job(steps + [blender.measure_step()], timeout=300)
+    assert result.ok, result.traceback or result.stdout[-2000:]
+    for part in result.outputs["measure"]["parts"]:
+        assert part["non_manifold_edges"] == 0 and part["islands"] == 1, part
+
+
+@pytest.mark.blender
+def test_the_game_export_writes_a_box_per_large_part(tmp_path):
+    file = FIXTURES / "kit_container.py"
+    blend = tmp_path / "model.blend"
+    steps = [blender.part_step(p, file, func=f"build_{p}") for p in ("mug", "bowl", "vase")]
+    steps += [blender.assembly_step(file), {"kind": "save", "path": str(blend)}]
+    assert blender.run_job(steps, timeout=300).ok
+    result = blender.run_job([blender.game_step(tmp_path / "game", "cups", 3000)], open_blend=blend)
+    assert result.ok, result.traceback or result.stdout[-2000:]
+    files = result.outputs["game"]["files"]
+    assert Path(files["collision"]).is_file() and Path(files["collision_parts"]).stat().st_size > 500
