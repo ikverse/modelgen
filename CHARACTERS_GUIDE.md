@@ -57,7 +57,8 @@ and the clip names. Ask it rather than hard-coding this guide's lists.
 - **Armour and more**: `tunic`, `uniform_jacket` and `robe` (a long robe with a rope belt); armour,
   each plate following one bone: `cuirass` (breastplate, fauld, tassets), `pauldrons`, `gauntlets`,
   `greaves`, `helmet`, with `material` `plate` (the default) or `leather` and, on a helmet,
-  `details` `open` (a nose bar) or `closed` (an eye slit); `gloves`; a `cape` (`length` `knee`,
+  `details` `open` (a nose bar), `closed` (an eye slit), `bare` (no nose bar, the edge above the
+  brows) or `kettle` (a brimmed war hat); a `tunic` or `pants` may be `material` `mail`; `gloves`; a `cape` (`length` `knee`,
   `midi` or `long`) that swings; hats (`cap`, `beanie`, `brimmed_hat`, `pointed_hat`); bags
   (`backpack`, `satchel`). Hair under a hat or helmet is trimmed away. A cuirass is not worn with a
   jacket or coat. Each piece has a fixed share of the 20 000 game triangles.
@@ -114,10 +115,14 @@ order.
   A `coat` is one piece with lapels, buttons and pockets, closed unless asked; its tails swing. A
   `onesie` is soft with closed feet; a `dress` is fitted at the waist and flares. Under a coat, the
   top's hem stays inside it.
-- Shoes are separate shoes, not painted feet: `sneakers` (thick pale sole, laces), `shoes` (low, a
-  small heel, laces), `flats` (open over the instep), `boots` (ankle boots: a shaft about 9 cm above
-  the ankle bone, a round toe, a thick sole and heel, a pull tab, laced up the front of the shaft;
-  full-length trousers stop on the shaft, so the boot shows). The foot inside a shoe is removed.
+- Shoes are separate shoes, not painted feet, built in their parts (a shaped last, the opening
+  with its collar, sewn-on panels, a real sole, threaded laces tied in a bow): `sneakers`,
+  `high_tops`, `runners`, `shoes`, `oxfords`, `loafers`, `flats`, `boots` (ankle boots, laced up
+  the shaft, a pull tab), `work_boots`, `chelsea_boots`, `tall_boots`. A boot's shaft grows out of
+  the upper as one surface; `boots` take `length` `ankle`, `calf` or `knee`. Any shoe may take
+  `material` (`leather`, `suede`, `canvas`, `patent`), `toe_shape` (`round`, `almond`, `square`,
+  `pointed`), `sole_colour`, `accent` (the panels) and `lace_colour`; left out, each kind has its
+  own. Full-length trousers stop on a boot's shaft, so the boot shows. The foot inside is removed.
 - Hair is locks over the scalp, all starting on one front hairline. `undercut`, `quiff` and `fade`
   have short sides of real hair down to the ears; `side_part` is combed across from a parting;
   `braids` swing on spring chains; `wavy` is long and waved; a `buzz` cut is the cropped scalp
@@ -126,6 +131,16 @@ order.
 - Hands rest gently curled, as real hands do.
 - All of this reaches the game file as pictures (base colour, roughness, normal map), so it needs no
   shader work in your engine.
+
+## Animals
+
+An animal is not a character sheet: ask for it in plain words (`object`, "a white horse", "a
+wolf"). It is the closest rigged, animated animal from the free Quaternius packs (CC0: horses,
+cattle, deer, dogs, wolves, foxes, farm animals, fish, whales, dinosaurs), with the pack's own
+skeleton and clips, recoloured and sized from the words. A four-legged animal no pack has ("a
+rhino") is designed by the animal designer and built on a four-legged skeleton with a walk and an
+idle when `animals.four_legged` is on in `config.yaml` (off by default: experimental, a smooth
+one-piece body); else the build team makes it.
 
 ## Common mistakes
 

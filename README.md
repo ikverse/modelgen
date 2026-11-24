@@ -180,15 +180,21 @@ and the pose and frames of its clips. Up to `characters.max_rounds` (3) versions
 designer making her changes each time, until one passes; "Build next version" makes more, or ask for
 your own in words ("make her ten years older"). Elves, orcs, zombies, aliens and humanoid robots are
 characters too (a `species` on the same skeleton; a robot is rigid plates built for each bone).
-A statue, a monster or an animal is not a person: the team builds those.
+A statue or a monster is not a person: the team builds those. An animal ("a white horse", "a
+wolf") is the closest rigged, animated animal from the free Quaternius packs (CC0), in seconds,
+recoloured and sized from the request; a four-legged animal no pack has (a rhino) can be designed
+and built on a four-legged skeleton with its own walk and idle (`animals.four_legged`, off by
+default: experimental, a smooth one-piece body).
 
 A tailor agent chooses the clothes and a hair agent the hair, stubble, brows and face from the
 designer's words; the tools cut every garment from shells that already fit the body and then give it
 its cut (a jacket hangs from the shoulders, trouser legs fall straight, cloth spans the hollows of the
 body), its cloth (denim, leather, cotton, knit, with folds, hems, seams and stitches), a collar, a zip
-and belt loops where it has them. Shoes are built round the foot: a toe box, a sole with a heel,
-laces, a boot's shaft. Armour (a cuirass, pauldrons, gauntlets, greaves, a helmet, in plate or
-leather) is rigid plates, each following one bone; capes and robes swing; hats and bags are worn over
+and belt loops where it has them. Shoes are built round the foot in their parts: a shaped last, an opening with a collar,
+sewn-on panels, a real sole and threaded laces; eleven kinds from sneakers and loafers to work
+boots and tall boots, a boot's shaft growing out of the upper. Armour (a cuirass, pauldrons, gauntlets with plate fingers, greaves down to the ankle, a
+helmet open, closed, bare or a brimmed kettle hat, in plate or leather; a tunic or trousers of
+mail) is rigid plates, each following one bone; capes and robes swing; hats and bags are worn over
 it all. What no garment makes (a sword in the hand, an unusual helmet) the build team makes from
 scratch and the build fixes to its bone. Hair is locks lying over the scalp, starting on one hairline; skin has lips, pores,
 stubble and lines of age; eyes have a drawn iris. All of it is baked into pictures in the game file,

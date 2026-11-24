@@ -191,7 +191,7 @@ then no agent runs at all (`cost_usd` 0):
 | `skin`, `eyes` | typical for the ancestry | `#rrggbb`; a skin left out is picked within the ancestry's range |
 | `style` | `realistic` | `realistic`, `cartoon`, `shonen_anime` or `gritty_anime`: proportions (head, eyes, legs), face, cel shading and an outline width for the drawn ones |
 | `look` | | hair, clothes and face in words (with plain words, the tailor and hair agents dress the character from it) |
-| `outfit` | plain clothes for the age | `[{"type", "colour", "length", "closure", "details"}]`: one inner top, one outer top (`cardigan`, `jacket`, `leather_jacket`, `coat`), one bottom or a `dress` or a `onesie`, one pair of shoes, and over them armour (`cuirass`, `pauldrons`, `gauntlets`, `greaves`, `helmet`; `material` `plate` or `leather`; a helmet's `details` `open` or `closed`), `gloves`, a `cape` (`length` `knee`/`midi`/`long`), a hat and a bag; a `robe` is worn as a dress; types and slots in `GET /v1/characters`. `length`: a skirt or dress `mini`/`knee`/`midi`/`long`, an inner top `tucked`/`normal`/`long`; `closure` (outer tops): `open`, `half`, `closed`; `details` (leather jacket): `biker` or `plain` |
+| `outfit` | plain clothes for the age | `[{"type", "colour", "length", "closure", "details"}]`: one inner top, one outer top (`cardigan`, `jacket`, `leather_jacket`, `coat`), one bottom or a `dress` or a `onesie`, one pair of shoes, and over them armour (`cuirass`, `pauldrons`, `gauntlets`, `greaves`, `helmet`; `material` `plate` or `leather`; a helmet's `details` `open`, `closed`, `bare` or `kettle`; a `tunic` or `pants` may be `material` `mail`), `gloves`, a `cape` (`length` `knee`/`midi`/`long`), a hat and a bag; a `robe` is worn as a dress; shoes `sneakers`, `high_tops`, `runners`, `shoes`, `oxfords`, `loafers`, `flats`, `boots` (`length` `ankle`/`calf`/`knee`), `work_boots`, `chelsea_boots`, `tall_boots`, each optionally with `material` (`leather`, `suede`, `canvas`, `patent`), `toe_shape` (`round`, `almond`, `square`, `pointed`), `sole_colour`, `accent` and `lace_colour`; types and slots in `GET /v1/characters`. `length`: a skirt or dress `mini`/`knee`/`midi`/`long`, an inner top `tucked`/`normal`/`long`; `closure` (outer tops): `open`, `half`, `closed`; `details` (leather jacket): `biker` or `plain` |
 | `hair` | by age and sex | `{"style", "colour", "stubble": 0..1, "beard", "moustache"}` (stubble: a man's beard shadow; `beard` `stubble`/`short`/`full`/`goatee`, `moustache` `thin`/`full`; none on a child): `bald`, `buzz`, `short`, `crew`, `undercut`, `quiff`, `fade`, `side_part`, `medium`, `bob`, `long`, `wavy`, `ponytail`, `bun`, `braids`, `spiky`, `curly`, `afro` |
 | `brows` | the hair's colour | `{"colour", "thickness": 0..1, "arch": 0..1}` |
 | `accessories` | | `[{"type": "glasses", "shape": "round" or "square", "frame": "thin" or "thick", "colour"}]` |
@@ -238,6 +238,14 @@ chain's root bone also carries `mg_spring` in its extras (JSON: `stiffness`, `dr
 `radius`, `chain`: its bones) and the body bones carry `mg_collider` (a capsule radius, metres along
 the bone): an engine can drop the baked spring keys and run the springs live instead, as ModelGen's
 viewer does (it can also drop the character as a ragdoll).
+
+### Animals
+
+An animal is asked for in words (`object`): the closest rigged, animated animal from the free
+Quaternius packs (CC0, `assets_cc0nimals`) with its own skeleton and clips, recoloured and sized
+from the request, no agent cost. A four-legged animal no pack has is designed by the animal
+designer and built on a four-legged skeleton (walk and idle) when `animals.four_legged` is on
+(off by default, experimental); otherwise the build team makes it.
 
 ## Mechanisms (gears and other mechanical parts)
 

@@ -195,17 +195,33 @@ Built in parallel sessions on their own branches and merged here.
   robe; plate or leather armour (cuirass, pauldrons, gauntlets, greaves, helmet); gloves; a swinging
   cape; hats; bags; `pieces` built from scratch by the build team and fixed to a bone (a sword in the
   hand, a robot's plates), each with a triangle share so the game file stays near 20 000.
-- Animals (Wave 2 F): see below once merged.
+- Animals (Wave 2 F): a request for an animal takes the closest rigged, animated animal from the
+  free Quaternius packs (CC0), recoloured and sized from the words (`animals.pack`); a four-legged
+  animal no pack has is designed by the animal designer (with its real `weight_kg`, the trunk
+  checked against it) and built on an experimental four-legged skeleton with made-in-code walk and
+  idle (`animals.four_legged`, off): leg joints where the leg leaves the body, skin weights by place
+  along each chain, smooth tubes and a blended trunk with no shoulder or rump creases.
+- After Wave 2: shoes rebuilt in their parts (a shaped last, the opening and collar, sewn-on
+  panels, a real sole, threaded laces), seven new kinds and shoe fields `material`, `toe_shape`,
+  `sole_colour`, `accent`, `lace_colour`; a boot's shaft grows out of the upper and follows the
+  shin's slant; `boots` `length` ankle, calf or knee. The knight: the cape in six uneven folds with
+  a wavy hem and a swing limit; calf-shaped greaves down to the ankle, a knee cup with lames;
+  gauntlets with plate fingers; plates thinned before they get their thickness; `bare` and
+  `kettle` helmets; mail tunics and trousers; built pieces keep their material and size.
 
 Tested: the anime girl in a knee dress, the heavy man in a coat and the leather-jacket guy pass every
 gate; an armoured knight built end to end from "an armoured knight in plate armour with a red cape, a
 helmet and a sword" passes every gate (19 991 triangles) and scored 62.7, 67.3, 64.5 over three rounds.
+After the Wave 2 and knight merges the same request again passes every gate and scored 65.5, 66.4,
+68.2 (`projects/armoured-knight-4`): a real longsword with a cross guard, plate gauntlets with
+fingers, calf-shaped greaves over the boots, the cape in folds.
 
 Known, judged against real people and real armour:
-- The knight: the built great helm is a drum almost as wide as the chest and reads as plastic; the
-  gauntlets are cuffs over bare hands; the built sword is a pale stick with a box guard (built pieces
-  get no materials pass); the cape flips over the head in the death, roll and sword-attack clips;
-  rounds 2 and 3 did not apply the critic's changes to the built pieces, the gauntlets or the shoes.
+- The knight (after the merges): the arms and thighs are bare padded cloth (no vambraces,
+  rerebraces or cuisses exist as garments, so the critic's asks for them cannot be met); the closed
+  helmet is a smooth egg with a wide slot and leaves the back of the neck bare (no gorget); the cape
+  hangs from a thin bar across the throat; plate still reads too shiny. The greaves taper less than
+  real ones.
 - Drawn eyes: better, but a dark rim shows round parts of the eye; flat painted eyes would fit a
   drawn style better than enlarged eyeballs.
 - The coat reads as a robe; a quiff's locks are blocky spikes; the cape's folds are shallow; greaves
