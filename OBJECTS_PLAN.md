@@ -820,6 +820,15 @@ git-ignored `library` folder, which this worktree does not have.
 - Passes every check, 11,444 triangles. Still wrong: it remains a simple, friendly robot (no
   exposed mechanism inside the limbs), and the wear is light.
 
+**Eighth round, the werewolf's head (2026-11-25)** (`samples_werewolf_people.jpg`)
+- A new head shape, `wolf` (`creature_forms.HEADS`): a domed skull, a clear stop, a deep blunt muzzle
+  half the head long, eyes set forward; a black nose, dark lips, tall upright ears dark inside; a
+  wolf's teeth (four canines, small front and cheek teeth) instead of a row of spikes.
+- The fur's partings were softened (dark lines round every clump read as cracked mud) and its
+  strands made finer; the pale front now runs up the throat and muzzle.
+- Still wrong: the fur is now even and plain (soft, but little depth), the ears are stiff cones,
+  human legs, no expressions. The dragon was rebuilt and still passes.
+
 **What Phase 3 must join**
 1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a
    robot dog" reach the creature path and a vague "figure" does not.

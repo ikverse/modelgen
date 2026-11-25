@@ -1281,13 +1281,13 @@ def fur_material(c, name, ref, height=None):
     edges.feature = "DISTANCE_TO_EDGE"
     edges.inputs["Scale"].default_value = 1.0
     m._link(nt, push.outputs[0], edges.inputs["Vector"])
-    clump = m._map_range(nt, edges.outputs["Distance"], 0.0, 1.0, 0.0, 0.3)            # 0 in a parting, 1 on a clump
-    strands = m._noise(nt, m._coords(nt, (360.0 * k, 360.0 * k, 10.0 * k)), 1.0, 3.0)
-    height_ = m._math(nt, "ADD", m._math(nt, "MULTIPLY", clump, 0.9), m._math(nt, "MULTIPLY", strands.outputs["Fac"], 1.5))
-    m._bump(nt, bsdf, height_, 0.9, 0.02 * ref)
+    clump = m._map_range(nt, edges.outputs["Distance"], 0.0, 1.0, 0.0, 0.5)             # soft: 0 in a parting, 1 on a clump            # 0 in a parting, 1 on a clump
+    strands = m._noise(nt, m._coords(nt, (620.0 * k, 620.0 * k, 12.0 * k)), 1.0, 3.0)
+    height_ = m._math(nt, "ADD", m._math(nt, "MULTIPLY", clump, 0.7), m._math(nt, "MULTIPLY", strands.outputs["Fac"], 1.6))
+    m._bump(nt, bsdf, height_, 0.6, 0.012 * ref)
     tone = m._mix_color(nt, cells.outputs["Color"], m._scaled(lin, 0.55), m._scaled(lin, 1.0))        # each clump its own shade
     tone = m._mix_color(nt, m._map_range(nt, strands.outputs["Fac"], 0.0, 1.0, 0.3, 0.7), m._scaled(lin, 0.45), tone)
-    tone = m._mix_color(nt, clump, m._mix_color(nt, clump, m._scaled(lin, 0.3), tone), tone)
+    tone = m._mix_color(nt, clump, m._mix_color(nt, clump, m._scaled(lin, 0.62), tone), tone)   # partings only a shade darker
     geo = nt.nodes.new("ShaderNodeNewGeometry")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     m._link(nt, geo.outputs["Normal"], sep.inputs["Vector"])
@@ -1296,12 +1296,11 @@ def fur_material(c, name, ref, height=None):
     if height:
         pos = nt.nodes.new("ShaderNodeSeparateXYZ")
         m._link(nt, m._coords(nt), pos.inputs["Vector"])
-        band = m._math(nt, "MULTIPLY", m._map_range(nt, pos.outputs["Z"], 0.0, 1.0, 0.5 * height, 0.6 * height),
-                       m._map_range(nt, pos.outputs["Z"], 1.0, 0.0, 0.82 * height, 0.9 * height))
-        front = m._math(nt, "MULTIPLY", band, m._map_range(nt, sep.outputs["Y"], 1.0, 0.0, -0.75, -0.2))
+        band = m._map_range(nt, pos.outputs["Z"], 0.0, 1.0, 0.5 * height, 0.6 * height)      # the chest, the throat, the muzzle
+        front = m._math(nt, "MULTIPLY", band, m._map_range(nt, sep.outputs["Y"], 1.0, 0.0, -0.9, -0.45))
         pale = m._mix_color(nt, clump, m._scaled(lin, 0.7), (min(1.0, lin[0] * 2.2 + 0.05), min(1.0, lin[1] * 2.1 + 0.045),
                                                              min(1.0, lin[2] * 1.9 + 0.035)))
-        tone = m._mix_color(nt, m._math(nt, "MULTIPLY", front, 0.75), tone, pale)
+        tone = m._mix_color(nt, m._math(nt, "MULTIPLY", front, 0.5), tone, pale)
     bare = nt.nodes.new("ShaderNodeAttribute")
     bare.attribute_name = "mg_bare"
     skin = m._noise(nt, m._coords(nt, (160.0 * k,) * 3), 1.0, 3.0)
@@ -1462,6 +1461,9 @@ def paint(parts, look):
                     m.assign(obj, _surface({**look, "finish": "skin"}, col["membrane"], "creature_wings", ref))
             elif name == "plinth":
                 m.assign(obj, m.stone((0.42, 0.4, 0.37), roughness=0.85, name="plinth"))
+            elif name == "dark":      # a nose, lips, the inside of an ear
+                mat, nt, bsdf = m._new("creature_dark", m._linear((0.03, 0.026, 0.024)), 0.0, 0.32)
+                m.assign(obj, mat)
             elif name == "frame":
                 m.assign(obj, _frame_metal(_rgb(col["belly"]), "creature_frame", ref))
             elif name == "accent":

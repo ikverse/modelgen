@@ -197,6 +197,9 @@ def test_a_werewolf_is_a_species_of_the_people_path_with_a_wolfs_head():
     sheet, _ = character.clean({"species": "werewolf"})
     look = character.look(sheet)
     beast = look["beast"]
-    assert look["skin_look"] == {"fur": 1.0} and {p["part"] for p in beast["prims"]} == {"body", "eyes", "teeth", "mouth"}
+    assert look["skin_look"] == {"fur": 1.0}
+    # a wolf's head: skin, eyes, teeth, a tongue, and the dark of the nose, the lips and the ears' insides
+    assert {p["part"] for p in beast["prims"]} == {"body", "eyes", "teeth", "mouth", "dark"}
+    assert sum(p["part"] == "teeth" for p in beast["prims"]) == 14          # four canines, six cheek teeth, four front teeth
     assert abs(sum(v * v for v in beast["forward"]) - 1) < 1e-9 and beast["forward"][1] < 0
     assert "beast" not in character.look(character.clean({"species": "goblin"})[0])

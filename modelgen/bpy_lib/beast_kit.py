@@ -243,7 +243,8 @@ def build(made, look):
     horn, _nt, _b = cr.m._new("wolf_claws", cr.m._linear((0.07, 0.06, 0.055)), 0.0, 0.35)
     tooth, _nt, _b = cr.m._new("wolf_teeth", cr.m._linear(cr._rgb("#ece4cf")), 0.0, 0.35)
     mouth, _nt, _b = cr.m._new("wolf_mouth", cr.m._linear((0.5, 0.15, 0.17)), 0.0, 0.3)
-    mats = {"body": fur_mat, "eyes": cr._eye(look.get("eyes") or "#e0a820", slit=False), "teeth": tooth, "mouth": mouth,
+    dark, _nt, _b = cr.m._new("wolf_dark", cr.m._linear((0.03, 0.026, 0.024)), 0.0, 0.32)
+    mats = {"body": fur_mat, "dark": dark, "eyes": cr._eye(look.get("eyes") or "#e0a820", slit=False), "teeth": tooth, "mouth": mouth,
             "horns": horn}
     out = {}
     for part in sorted({p["part"] for p in prims}):

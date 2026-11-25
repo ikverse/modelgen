@@ -101,6 +101,17 @@ HEADS = {
                       (0.66, 0.46, -0.16, -0.36), (0.86, 0.40, -0.14, -0.30), (0.97, 0.28, -0.12, -0.22)],
               "eye": (0.40, 0.62, 0.50), "brow": ((0.28, 0.56, 0.92), (0.48, 0.40, 0.66), 0.17),
               "nostril": (0.97, 0.16, 0.30), "hinge": (0.14, -0.32), "stop": 0.50, "e_top": 2.3},
+    # a wolf's, read off side and front views of a wolf's head: a domed skull as wide as it is high, a clear
+    # step down at the stop, a muzzle half the head's length that stays deep and ends blunt at the nose,
+    # eyes set forward under the brow, a jaw deep under the muzzle
+    "wolf": {"skull": [(0.00, 0.62, 0.62, -0.45), (0.12, 0.95, 0.95, -0.36), (0.26, 1.00, 1.02, -0.30),
+                       (0.40, 0.94, 0.96, -0.26), (0.50, 0.66, 0.60, -0.22), (0.58, 0.50, 0.47, -0.20),
+                       (0.76, 0.45, 0.44, -0.18), (0.92, 0.41, 0.42, -0.17), (0.98, 0.37, 0.40, -0.15),
+                       (1.00, 0.27, 0.30, -0.08)],
+             "jaw": [(0.08, 0.66, -0.30, -0.64), (0.26, 0.84, -0.26, -0.66), (0.46, 0.56, -0.22, -0.50),
+                     (0.66, 0.43, -0.20, -0.43), (0.86, 0.37, -0.18, -0.37), (0.96, 0.27, -0.16, -0.28)],
+             "eye": (0.45, 0.50, 0.54), "brow": ((0.30, 0.58, 0.94), (0.50, 0.36, 0.66), 0.15),
+             "nostril": (0.985, 0.13, 0.27), "hinge": (0.14, -0.32), "stop": 0.50, "e_top": 2.3},
 }
 
 
@@ -114,7 +125,8 @@ def designed_head(g, base, F, U, rc, parent, add, mul, norm, cross):
         S = mul(S, -1)
     stylised = s["style"] == "stylised"
     snout = h["snout"] * (0.75 if stylised else 1.0)
-    usual = {"reptile": 1.25, "beast": 0.85}.get(h["shape"], 1.0)
+    usual = {"reptile": 1.25, "beast": 0.85, "wolf": 0.85}.get(h["shape"], 1.0)
+    wolf = h["shape"] == "wolf"
     stop = T["stop"]
     stretch = max(0.35, snout / usual)                 # a longer or shorter snout: the part after the stop
     L0 = 2.9 * rc                                      # the table's own head length
@@ -173,8 +185,35 @@ def designed_head(g, base, F, U, rc, parent, add, mul, norm, cross):
     g.facts["snout_tip"] = [round(v, 4) for v in tip]
     g.facts["crown"] = [round(v, 4) for v in crown]
     g.facts["head_keep"] = [[round(v, 4) for v in at(0.5, 0, 0.2)], round(1.9 * rc * max(1.0, stretch), 4)]
+    if wolf:
+        # a black nose on the muzzle's blunt end, dark lips along the mouth's edge
+        g.sphere(at(1.0, 0, 0.17), rc * 0.2, "dark", "head", ring=12)
+        for sg in (1, -1):
+            lip = []
+            for st in (0.56, 0.7, 0.84, 0.95):
+                w, _top, bottom = _interp(T["skull"], st)
+                lip.append(at(st, sg * w * 0.93, bottom + 0.035))
+            g.tube(lip, [rc * 0.05] * len(lip), "dark", "head")
+            g.prims[-1]["ring"] = 6
+    if wolf and h["teeth"] and g.detail == "full":
+        # a wolf's teeth: four long canines, a row of small front teeth between them, a few low cheek teeth
+        up = _turn(U, S, open_deg)
+        for sg in (1, -1):
+            w, _top, bottom = _interp(T["skull"], 0.9)
+            root = at(0.9, sg * w * 0.8, bottom + 0.1)
+            g.cone(root, add(root, mul(U, -rc * 0.36)), rc * 0.065, "teeth", "head", segs=3)
+            jw, jtop, _ = _interp(T["jaw"], 0.84)
+            root = swing(at(0.84, sg * jw * 0.82, jtop - 0.1))
+            g.cone(root, add(root, mul(up, rc * 0.3)), rc * 0.055, "teeth", "jaw", segs=3)
+            for st in (0.62, 0.72, 0.8):
+                w, _top, bottom = _interp(T["skull"], st)
+                root = at(st, sg * w * 0.82, bottom + 0.08)
+                g.cone(root, add(root, mul(U, -rc * 0.14)), rc * 0.045, "teeth", "head", segs=2)
+            for x in (0.07, 0.19):
+                root = at(0.985, sg * x, T["skull"][-2][3] + 0.08)
+                g.cone(root, add(root, mul(U, -rc * 0.12)), rc * 0.035, "teeth", "head", segs=2)
     # teeth: the upper row along the lip pointing down, the lower row on the jaw pointing up
-    if h["teeth"] and g.detail == "full":
+    if h["teeth"] and g.detail == "full" and not wolf:
         n = 7
         for k in range(n):
             st = stop + 0.04 + (0.96 - stop) * (k + 0.5) / n

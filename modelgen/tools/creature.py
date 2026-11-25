@@ -35,7 +35,7 @@ FINISH_WORDS = {"skin": "smooth skin", "scales": "scaled skin", "fur": "a shaggy
 STATUE = ("stone", "bronze")
 RIGID = ("hard", "bone", "rock")
 PIECES = ("hard", "rock")      # built by creature_hard
-HEADS = ("beast", "reptile", "bird", "round", "insect", "skull")
+HEADS = ("beast", "wolf", "reptile", "bird", "round", "insect", "skull")
 WINGS = ("none", "bat", "feather", "insect")
 HORNS = ("straight", "curved", "swept", "ram")
 EARS = ("none", "pointed", "round", "fin")
@@ -75,7 +75,7 @@ MEASURES = {
              "reach": ((0.3, 0.9, 1.6), "tentacle length, share of the height")},
 }
 # the head: snout length as a share of the cranium's length, eyes as a share of its radius
-HEAD_SHAPES = {"beast": {"snout": 0.85, "eyes": 0.17, "teeth": True}, "reptile": {"snout": 1.25, "eyes": 0.19, "teeth": True},
+HEAD_SHAPES = {"beast": {"snout": 0.85, "eyes": 0.17, "teeth": True}, "wolf": {"snout": 0.85, "eyes": 0.15, "teeth": True}, "reptile": {"snout": 1.25, "eyes": 0.19, "teeth": True},
                "bird": {"snout": 0.0, "eyes": 0.24, "beak": True}, "round": {"snout": 0.12, "eyes": 0.22},
                "insect": {"snout": 0.0, "eyes": 0.5, "mandibles": True}, "skull": {"snout": 0.1, "eyes": 0.26}}
 WING_SPAN = (1.0, 2.6, 4.0)  # tip to tip, share of the body length (four legs) or the height (two legs)
@@ -615,7 +615,16 @@ def _head_extras(g, C, F, U, S, rc, h):
     if h["ears"] != "none" and g.s["finish"] not in ("bone",):
         for sg in (1, -1):
             base_e = add(add(C, mul(S, sg * rc * 0.72)), add(mul(U, rc * 0.55), mul(F, -rc * 0.2)))
-            if h["ears"] == "pointed":
+            if h["ears"] == "pointed" and h["shape"] == "wolf":
+                # a wolf's: tall upright triangles set wide on the skull, turned a little out, dark inside
+                root = add(add(C, mul(S, sg * rc * 0.62)), add(mul(U, rc * 0.5), mul(F, -rc * 0.3)))
+                out_d = norm(add(add(mul(S, sg * 0.3), mul(U, 0.95)), mul(F, -0.08)))
+                face = norm(add(F, mul(S, sg * 0.5)))
+                g.cone(root, add(root, mul(out_d, rc * 1.25)), rc * 0.46, "body", "head", flat=0.42, up=face, segs=4, ring=10)
+                inner = add(root, mul(face, rc * 0.1))
+                g.cone(add(inner, mul(out_d, rc * 0.1)), add(inner, mul(out_d, rc * 1.02)), rc * 0.3, "dark", "head", flat=0.35,
+                       up=face, segs=3, ring=8)
+            elif h["ears"] == "pointed":
                 out_d = norm(add(add(mul(S, sg * 0.55), mul(U, 0.85)), mul(F, -0.25)))
                 g.cone(base_e, add(base_e, mul(out_d, rc * 0.95)), rc * 0.3, "body", "head", flat=0.4, up=F, segs=4)
             elif h["ears"] == "round":

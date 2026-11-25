@@ -304,7 +304,7 @@ SPECIES["werewolf"] = {
     "proportions": {"head": 0.9, "hands": 1.3, "legs": 0.95},
     "skin": ("#4e4338", "#3b3531", "#5c4a39", "#2f2b29", "#6a5a48", "#57534e"),
     "skin_look": {"fur": 1.0}, "build": "muscular", "adult_cm": 215.0, "height_range": (170.0, 280.0), "eyes": "#e0a820",
-    "beast": {"head": {"shape": "beast", "snout": 0.72, "jaw_open": 9, "ears": "pointed", "teeth": True,
+    "beast": {"head": {"shape": "wolf", "snout": 0.85, "jaw_open": 6, "ears": "pointed", "teeth": True,
                        "eyes": {"count": 2, "size": 0.16}, "horns": {"count": 0}},
               "cranium": 0.06, "tilt": 16, "lift": -0.15, "ahead": 0.0},
     "look": {"hair": {"style": "bald", "colour": "#2b2a22"}, "brows": {"thickness": 0.0, "colour": "#4e4338"},
