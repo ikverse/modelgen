@@ -39,6 +39,24 @@ def test_a_path_module_is_found_and_its_family_takes_its_words(stub):
     assert path_registry.for_text("a coffee mug", early=False) is None
 
 
+def test_a_path_can_claim_a_request_or_hand_one_on(stub):
+    """accepts(text): True takes a request whose family word points elsewhere, False hands on one the
+    family word gave it, None (or a hook that fails) leaves it to the family."""
+    try:
+        stub.accepts = lambda text: True if "crate thing" in text else (False if "lamp" in text else None)
+        assert path_registry.for_text("a crate thing for a wizard's shelf", early=False) is stub
+        assert path_registry.for_text("a crate thing", early=True) is None  # still tried after the catalogue
+        assert path_registry.for_text("a stub box lamp", early=False) is None
+        assert path_registry.for_text("a stub box please", early=False) is stub
+
+        def broken(text):
+            raise RuntimeError("no")
+        stub.accepts = broken
+        assert path_registry.for_text("a stub box please", early=False) is stub
+    finally:
+        stub.accepts = None
+
+
 def test_taking_a_path_away_puts_the_families_back():
     (path,) = path_registry.discover(FIXTURES / "paths")
     before = dict(families.FAMILIES)

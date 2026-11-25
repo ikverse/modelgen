@@ -105,8 +105,12 @@ def test_checks_read_the_report():
     ("a horse", "animal"), ("a rhino", "animal"), ("a knight", "person"), ("a goblin", "person"),
     ("a dwarf warrior", "person"), ("a troll", "person"), ("an ogre", "person"), ("a vampire", "person"),
     ("a dragon", "creature"), ("a fire dragon", "creature"), ("a robot", "creature"), ("a bronze dragon", "creature"),
-    # a likeness or a vague figure is not the creature path's: the brief and the team decide, as before
-    ("a horse statue", None), ("a robot dog", None), ("a dancing figure for my game", None), ("a hero", None),
+    # a likeness of a beast is the creature path's (its accepts hook); a vague figure or a likeness of a
+    # person is not: the brief and the team decide, as before
+    ("a horse statue", "creature"), ("a robot dog", "creature"), ("a dragon statue", "creature"),
+    ("a bronze statue of a lion", "creature"), ("a dinosaur-like monster", "creature"),
+    ("a statue of a man", None), ("a statue", None), ("a toy car", None), ("a teddy bear", None),
+    ("a dancing figure for my game", None), ("a hero", None),
     ("a skeleton warrior", "person"), ("a mummy", "person"), ("a werewolf", "person"), ("a red wyvern", "creature"),
     ("a farm tractor", "vehicle"), ("a dwarf planet", None), ("a garden gnome", None)])
 def test_routes(text, want):

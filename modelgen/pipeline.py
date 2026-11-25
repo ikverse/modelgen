@@ -2684,6 +2684,7 @@ def _part_prompt(rnd, part, notes, library=None):
     if kit:
         lines += [kit, ""]
     lines += ["## Helper library reference (from bpy_lib import helpers as h)", at.helpers_reference()]
+    lines += ["", "## Shape helpers reference (from bpy_lib import forms)", at.forms_reference()]
     if at.shell_template(plan=rnd.plan):
         lines += ["", "## This piece goes on a car body built from a sheet",
                   "The assembly places it from the sheet, so build it exactly about the anchor in your plan entry. "

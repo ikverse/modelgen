@@ -13,7 +13,7 @@ FAMILIES = {
     "container": {
         "what": "a hollow vessel: mug, cup, bowl, bottle, vase, jar, pot, bucket, glass, jug",
         "words": r"mugs?|cups?|bowls?|bottles?|vases?|jars?|pots?|buckets?|jugs?|pitchers?|teapots?|kettles?|"
-                 r"goblets?|tumblers?|flasks?|barrels?|planters?|urns?|cans?",
+                 r"goblets?|tumblers?|flasks?|planters?|urns?|cans?",  # a barrel is the prop path's (paths/prop.py)
         "budget": 5000,
         "kit": ["vessel", "handle", "fuse"],
         "plan": (

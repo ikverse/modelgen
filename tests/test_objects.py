@@ -48,6 +48,13 @@ def test_every_family_has_a_budget_and_its_rules_name_only_kit_functions_that_ex
     assert families.studio("scene") == "outdoor"  # a scene is shown in daylight: a sun and a sky, no backdrop
 
 
+def test_the_builders_are_shown_the_shape_helpers_the_general_rules_name():
+    ref = at.forms_reference()
+    for fn in ("forms.lathe(", "forms.tube(", "forms.loft_stations(", "forms.copies("):
+        assert fn in ref and fn.rstrip("(") in families.rules("general", "plan") + families.rules("general", "build")
+    assert "forms._sub" not in ref
+
+
 def test_the_kit_reference_shows_only_the_familys_functions():
     text = at.kits_reference("container")
     assert "k.vessel(" in text and "k.handle(" in text and "k.walls(" not in text

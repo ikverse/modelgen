@@ -32,6 +32,10 @@ def test_the_path_joins_the_furniture_family_and_comes_after_the_catalogue():
         assert path_registry.for_text(text, early=False) is p, text
         assert path_registry.for_text(text, early=True) is None, text  # the ready-made catalogue is tried first
     assert families.guess("a park bench") == "general" and families.guess("a street lamp") == "general"
+    # a lamp is not a table: the path hands it on to the team; a desk with a lamp on it is still a desk
+    for text in ("a table lamp", "a desk lamp", "a bedside lamp"):
+        assert path_registry.for_text(text, early=False) is None, text
+    assert path_registry.for_text("a desk with a lamp on it", early=False) is p
 
 
 def test_words_name_the_type_and_its_kind():
