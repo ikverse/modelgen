@@ -31,8 +31,8 @@ REVIEW = """- Judge the outline first: from the side the body plan must read at 
 - Every joint must be closed (no gap where a leg, a wing or the tail meets the body) and the feet on the ground."""
 
 WORDS = (r"dragons?(?! ?ball)|monsters?|creatures?|(?<!humanoid )robots?|mechs?|wyverns?|gr[iy]ff?[io]ns?|gryphons?|hippogriffs?|hydras?|krakens?|basilisks?|chimeras?|manticores?|"
-         r"beasts?|werewol(f|ves)|minotaurs?|demons?|devils?|imps?|fiends?|golems?|mumm(y|ies)|liches?|"
-         r"skeletons?(?![ -](rigs?|rigged|for|of))|slimes?|oozes?|drakes?|wyrms?|sea serpents?|serpents?|"
+         r"beasts?|werewol(f|ves)|minotaurs?|demons?|devils?|imps?|fiends?|golems?|liches?|"
+         r"slimes?|oozes?|drakes?|wyrms?|sea serpents?|serpents?|"
          r"leviathans?|yetis?|cyclops(es)?|gargoyles?|hellhounds?|behemoths?|nagas?")
 
 PATH = SheetPath(

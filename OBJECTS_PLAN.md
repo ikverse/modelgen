@@ -767,6 +767,17 @@ git-ignored `library` folder, which this worktree does not have.
   is a stiff club, the fur barely shows from a distance, and the walk stretches the skin 9.6x at the
   top of the thighs (a warning, not a failed check).
 
+**Fourth round, the mummy and the skeleton (2026-11-25)** (`samples_mummy_skeleton.jpg`)
+- Both are species of the people path now, so "a mummy" and "a skeleton warrior" route there.
+- Skeleton: `bpy_lib/skeleton_kit.py` builds a designed bone for every bone of the rig, sized from the
+  body: a skull from level sections (cranium, brow, cheekbones, dark sockets and nose hole, teeth,
+  jawbone), a beaded spine joined through the neck, twelve pairs of ribs to a breastbone, hip
+  bones, collarbones and shoulder blades, long bones with knobs, every finger bone. Judged on renders.
+- Mummy: wrappings as its skin (`skin_look.wraps`): two crossing windings of narrow strips with dark
+  edges, overlap shadow, relief and stains. Judged on renders. Still wrong: its eyes are a living
+  person's, and there are no loose strip ends.
+- Not re-run: the people path's Blender tests; exports of these two were not opened.
+
 **What Phase 3 must join**
 1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a
    robot dog" reach the creature path and a vague "figure" does not.

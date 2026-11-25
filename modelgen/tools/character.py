@@ -273,6 +273,23 @@ SPECIES = {
                 "about": "a human body, slim and a little tall: pale grey-white skin, high gaunt cheekbones, red eyes, "
                          "slightly pointed ears (no fangs: the body model has none)"},
 }
+SPECIES["mummy"] = {
+    "face": {"cheek-volume-decr-incr": -1.0, "cheek-inner-decr-incr": -0.8, "eye-push1-in-out": -0.6, "head-fat-decr-incr": -0.8,
+             "mouth-lowerlip-volume-decr-incr": -0.8, "mouth-upperlip-volume-decr-incr": -0.8, "nose-volume-decr-incr": -0.6,
+             "neck-scale-horiz-decr-incr": -0.5, "chin-bones-decr-incr": 0.4},
+    "skin": ("#cbbb96", "#c4b48c", "#d2c4a2", "#bfae88", "#c8b78f"),
+    # wrapped from head to foot: the wrappings are its skin (bands, dark edges, stains); nothing else is worn
+    "skin_look": {"wraps": 1.0, "pores": 0.0}, "build": "skinny", "height_cm": 0.0, "eyes": "#1a1208",
+    "look": {"hair": {"style": "bald", "colour": "#2b2a22"}, "brows": {"thickness": 0.0, "colour": "#cbbb96"}, "outfit": []},
+    "about": "a gaunt body wound from head to foot in stained linen bands, sunken eyes"}
+SPECIES["skeleton"] = {
+    # no skin at all: every bone of the rig carries its own designed bone (bpy_lib.skeleton_kit), sized from the
+    # body it would have had, so it moves with the same skeleton and clips
+    "skin": ("#e3dac6", "#ddd2ba", "#e8e0cf"), "skin_look": {}, "hide_body": True, "bones": True, "build": "slim",
+    "height_cm": 0.0, "eyes": "#0c0a08",
+    "look": {"hair": {"style": "bald", "colour": "#2b2a22"}, "outfit": []},
+    "about": "a bare human skeleton: skull with eye sockets and teeth, spine, ribcage, hip bones, every long bone and "
+             "finger bone, moving on the same rig"}
 # What takes each of these past a person (added to the entries above): `over` adds to the species' own sliders
 # beyond the human -1..1, `features` draws the ears out, `skin_look` gives the hide. Each set was judged on a
 # render of the face and the whole body (troll and ogre 2026-11-25; dwarf, gnome and vampire set by the same
@@ -1008,7 +1025,7 @@ def look(sheet):
             "shading": prof.get("shading", "pbr"), "outline": float(prof.get("outline", 0) or 0),
             "iris_deg": float(prof.get("iris_deg", 30)), "glint": bool(prof.get("glint", False)),
             "species": sheet.get("species") or "human", "skin_look": dict(kind.get("skin_look") or {}),
-            "tusks": bool(kind.get("tusks")), "hide_body": bool(kind.get("hide_body")),
+            "tusks": bool(kind.get("tusks")), "hide_body": bool(kind.get("hide_body")), "bones": bool(kind.get("bones")),
             "pieces": list(sheet.get("pieces") or [])}
 
 

@@ -107,7 +107,7 @@ def test_checks_read_the_report():
     ("a dragon", "creature"), ("a fire dragon", "creature"), ("a robot", "creature"), ("a bronze dragon", "creature"),
     # a likeness or a vague figure is not the creature path's: the brief and the team decide, as before
     ("a horse statue", None), ("a robot dog", None), ("a dancing figure for my game", None), ("a hero", None),
-    ("a skeleton warrior", "creature"), ("a mummy", "creature"), ("a werewolf", "creature"), ("a red wyvern", "creature"),
+    ("a skeleton warrior", "person"), ("a mummy", "person"), ("a werewolf", "creature"), ("a red wyvern", "creature"),
     ("a farm tractor", "vehicle"), ("a dwarf planet", None), ("a garden gnome", None)])
 def test_routes(text, want):
     """The order the pipeline asks in: a person, then a real animal, then the creature path."""
@@ -122,7 +122,7 @@ def test_routes(text, want):
     assert got == want
 
 
-@pytest.mark.parametrize("species", ["goblin", "dwarf", "gnome", "troll", "ogre", "vampire"])
+@pytest.mark.parametrize("species", ["goblin", "dwarf", "gnome", "troll", "ogre", "vampire", "mummy", "skeleton"])
 def test_people_creature_species(species):
     sheet, assumed = character.clean({"species": species})
     lo, hi = character.height_range(species)

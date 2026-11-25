@@ -405,8 +405,13 @@ def test_a_person_described_for_a_game_rig_is_still_a_person(text):
     assert families.guess(text) == "person"
 
 
-@pytest.mark.parametrize("text", ["a human skeleton", "a spooky skeleton man", "a skeleton warrior with a sword",
-                                  "chef's knife", "a woman's handbag", "a soldier helmet", "boy's bicycle",
+@pytest.mark.parametrize("text", ["a human skeleton", "a spooky skeleton man", "a skeleton warrior with a sword"])
+def test_a_skeleton_is_a_species_of_the_people_path(text):
+    # since Stage 4 of OBJECTS_PLAN.md: a bare skeleton is built on the people rig (species "skeleton")
+    assert families.person_word(text) and families.guess(text) == "person"
+
+
+@pytest.mark.parametrize("text", ["a skeleton key", "chef's knife", "a woman's handbag", "a soldier helmet", "boy's bicycle",
                                   "a baby's crib", "a firefighter helmet with a visor"])
 def test_a_skeleton_or_a_thing_a_person_owns_is_not_a_person(text):
     assert not families.person_word(text) and families.guess(text) != "person"
@@ -565,7 +570,7 @@ ROUTES = [
     ("an elf archer", True), ("an orc warrior", True), ("a zombie", True), ("an alien soldier", True),
     ("a humanoid robot", True), ("an android", True), ("a robot dog", False), ("an alien spaceship", False),
     ("an alien creature with tentacles", False), ("elf ears", None),
-    ("a skeleton warrior", False), ("a vampire", True), ("a dragon", False), ("a goblin", True),
+    ("a skeleton warrior", True), ("a vampire", True), ("a dragon", False), ("a goblin", True),
     # scenes with people
     ("a market with merchants", False), ("a street with people walking", False),
     ("a park with a knight statue", False),

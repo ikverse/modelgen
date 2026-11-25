@@ -843,6 +843,33 @@ def _skin_material(sheet, marks, root):
     if creature:
         fine = rng(nt, noise(260.0, 3.0), 0.0, 1.0, 0.3, 0.7)
         colour = mix(nt, M(nt, "MULTIPLY", fine, 0.22), colour, (base[0] * 0.55, base[1] * 0.55, base[2] * 0.5))
+    # a mummy's wrappings (skin_look wraps): bands of linen wound round the body, each edge a dark groove,
+    # each band a little proud of the one under it, old stains soaked through
+    wraps = float(skin_look.get("wraps", 0.0) or 0.0)
+    wrap_height = None
+    if wraps > 0:
+        # two windings crossing each other, each in patches: strips about 2.5 cm wide on a slant
+        def winding(slant, seed):
+            turn = M(nt, "ADD", M(nt, "MULTIPLY", z, 1.0 / 0.026), M(nt, "MULTIPLY", noise(5.0 + seed, 2.0), 3.0))
+            turn = M(nt, "ADD", turn, M(nt, "MULTIPLY", x, slant))
+            return M(nt, "FRACT", turn, 0.0)
+        one, two = winding(9.0, 0.0), winding(-11.0, 3.0)
+        which = rng(nt, noise(2.2, 2.0), 0.0, 1.0, 0.47, 0.53)                    # which winding lies on top here
+        part = M(nt, "ADD", M(nt, "MULTIPLY", one, M(nt, "SUBTRACT", 1.0, which)), M(nt, "MULTIPLY", two, which))
+        edge = rng(nt, part, 1.0, 0.0, 0.0, 0.2)                                 # 1 at each strip's lower edge
+        under = rng(nt, part, 1.0, 0.0, 0.2, 0.75)                               # the shadow a strip throws on the next
+        stain = rng(nt, noise(4.0, 4.0), 0.0, 1.0, 0.38, 0.7)
+        colour = mix(nt, M(nt, "MULTIPLY", stain, 0.6), base, (base[0] * 0.55, base[1] * 0.42, base[2] * 0.26))
+        colour = mix(nt, rng(nt, noise(1100.0, 2.0), 0.0, 0.3, 0.35, 0.65), colour, (base[0] * 0.8, base[1] * 0.77, base[2] * 0.68))
+        colour = mix(nt, M(nt, "MULTIPLY", under, 0.38), colour, (base[0] * 0.45, base[1] * 0.38, base[2] * 0.27))
+        colour = mix(nt, M(nt, "MULTIPLY", edge, 0.9), colour, (base[0] * 0.12, base[1] * 0.1, base[2] * 0.07))
+        hollow = blob(marks["eye_x"], eye[1] - 0.012, eye[2] + 0.01 * D, 0.26 * D, True)     # sunken, dark eye hollows
+        colour = mix(nt, M(nt, "MULTIPLY", hollow, 0.85), colour, (0.03, 0.025, 0.02))
+        wrap_height = M(nt, "ADD", M(nt, "MULTIPLY", part, 9.0), M(nt, "MULTIPLY", edge, -14.0))
+        wrap_height = M(nt, "ADD", wrap_height, M(nt, "MULTIPLY", noise(1100.0, 2.0), 1.2))
+        bsdf.inputs["Roughness"].default_value = 0.92
+        mat["mg_roughness"] = 0.92
+        rough_socket = None
     nt.links.new(colour, bsdf.inputs["Base Color"])
     if rough_socket is not None:
         nt.links.new(rough_socket, bsdf.inputs["Roughness"])
@@ -865,6 +892,8 @@ def _skin_material(sheet, marks, root):
         bump = M(nt, "ADD", bump, height)
     if wart_height is not None:
         bump = M(nt, "ADD", bump, wart_height)
+    if wrap_height is not None:
+        bump = M(nt, "MULTIPLY", wrap_height, 1.4)
     if creature:   # a leathery grain over the whole body, not only pores on the face
         hide = nt.nodes.new("ShaderNodeTexVoronoi")
         hide.inputs["Scale"].default_value = 420.0
@@ -1255,7 +1284,11 @@ def build_character(step):
         for spec in step.get("pieces") or []:  # built from scratch by the build team, fixed to a bone
             for obj in _built_piece(spec, made):
                 pieces[obj.name] = obj
-        if look.get("hide_body"):  # a robot: its plates alone, no skin, eyes or mouth
+        if look.get("bones"):  # a skeleton: a designed bone for every bone of the rig (skeleton_kit)
+            from . import skeleton_kit
+            for obj in skeleton_kit.build(made, look.get("skin") or "#e3dac6"):
+                pieces[obj.name] = obj
+        if look.get("hide_body"):  # a robot or a skeleton: its plates or bones alone, no skin, eyes or mouth
             for name in ("body", "eyes", "eyelashes"):
                 obj = made["parts"].pop(name, None)
                 if obj is not None:
