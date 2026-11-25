@@ -192,10 +192,11 @@ def test_a_buttoned_headboard_is_buttoned_to_the_top_and_the_bed_is_made():
         soft = [pc for pc in lay["parts"]["bedding"]["pieces"] if pc["kind"] == "soft"]
         duvet = next(pc for pc in soft if pc.get("drape"))
         assert duvet["wrinkle"]["height"] > 0 and duvet["size"][0] > sheet["width"] + 0.3  # it hangs over both sides
-        pillows = [pc for pc in soft if pc.get("lean")]
+        pillows = [pc for pc in soft if pc.get("pillow")]
+        assert all(pc["pillow"]["seam"] < 0.01 and pc["pillow"]["pinch"] > 0.02 for pc in pillows)
         assert len(pillows) == (4 if sheet["width"] >= 1.35 else 1)
-        assert abs(sum(pc["centre"][0] for pc in pillows)) < 1e-6  # set evenly about the middle
-    assert pitches[0] == 0.2 and pitches[1] > 0.22  # bigger diamonds on the bigger headboard
+        assert abs(sum(pc["centre"][0] for pc in pillows)) < 0.05  # set about the middle, none quite alike
+    assert 0.22 <= pitches[0] < pitches[1] <= 0.34  # bigger diamonds on the bigger headboard
 
 
 def test_each_style_has_its_own_wood_and_cloth():

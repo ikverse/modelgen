@@ -65,6 +65,13 @@ class _Shape:
         self.roll = p.get("roll")
         self.lean = math.radians(p.get("lean", 0.0))
         self.fine = bool(p.get("fine", True))
+        self.pillow = p.get("pillow")
+        self.creases = []
+        if self.pillow:
+            rng = random.Random(self.pillow.get("seed", 0))
+            for _ in range(4):
+                a = rng.uniform(0, math.pi)
+                self.creases.append((math.cos(a), math.sin(a), 2 * math.pi / rng.uniform(0.18, 0.4), rng.uniform(0, 6.28)))
         self.wrinkle = p.get("wrinkle")
         self.drape = p.get("drape")
         self.waves = []
@@ -99,14 +106,16 @@ class _Shape:
                     self.segments.append(((u, v), (u, min(lim, v + dv * 0.9)), "tail"))
                 if abs(v - lo_v) < 1e-4:
                     self.segments.append(((u, v), (u, max(-lim, v - dv * 0.9)), "tail"))
-            # grid lines through every button, the middle of every fold and the middle of every pillow
-            us = sorted({round(u + k * du / 4, 4) for u, _ in pts for k in (-1, 0, 1)})
-            vs = sorted({round(v + k * dv / 2, 4) for v in rows for k in (-2, -1, 0, 1, 2)})
-            vs = [v for i, v in enumerate(vs) if i == 0 or v - vs[i - 1] > dv / 8 or v in rows]
-            vs = [v for i, v in enumerate(vs) if v in rows or i + 1 == len(vs) or vs[i + 1] not in rows
-                  or vs[i + 1] - v > dv / 8]  # a row's own line is never the one dropped
+            # grid lines an eighth of a button apart across and a quarter of a row apart up: through every
+            # button, along every fold (a fold crosses the grid corner to corner) and four across each pillow
+            u0 = min(u for u, _ in pts)
+            nu = int(round((max(u for u, _ in pts) - u0) / (du / 8)))
+            us = [round(u0 + (k - 2) * du / 8, 5) for k in range(nu + 5)]
+            nv = int(round((rows[-1] - rows[0]) / (dv / 4))) if len(rows) > 1 else 0
+            vs = [round(rows[0] + (k - 4) * dv / 4, 5) for k in range(nv + 9)]
             self.lines["xyz"[o[0]]] = us
             self.lines["xyz"[o[1]]] = vs
+            self.du, self.dv = du, dv
 
     def tuft_depth(self, u, v):
         """How deep the cover is pulled at (u, v) of the buttoned face: 1 at a button, most of that
@@ -131,6 +140,17 @@ class _Shape:
             best = max(best, along * (1 - pillow))
         return best - puff * math.sin(math.pi / 2 * nearest / reach)
 
+    def on_fold(self, u, v):
+        """Whether (u, v) lies on a fold between two buttons (or on a button)."""
+        for (au, av), (bu, bv), kind in self.segments:
+            if kind != "fold":
+                continue
+            ex, ey = bu - au, bv - av
+            t = max(0.0, min(1.0, ((u - au) * ex + (v - av) * ey) / (ex * ex + ey * ey)))
+            if math.hypot(u - au - t * ex, v - av - t * ey) < 2e-4:
+                return True
+        return False
+
     def rounded(self, p):
         inner = [max(-(hh - self.r), min(hh - self.r, v)) for v, hh in zip(p, self.h)]
         d = Vector([v - i for v, i in zip(p, inner)])
@@ -142,13 +162,38 @@ class _Shape:
         others = [i for i in range(3) if i != axis]
         return q[others[0]], q[others[1]]
 
+    def _pillow(self, p):
+        """A pillow from the plain box: across its thin axis it is full in the middle and thins to a
+        seam at its edges (fuller low down, where its filling settles); its corners run out into soft
+        points and its sides draw in between them; a few shallow creases cross its faces."""
+        pw = self.pillow
+        t = AXIS[pw.get("thin", "y")]
+        a, b = [i for i in range(3) if i != t]
+        u = max(-1.0, min(1.0, p[a] / self.h[a]))
+        v = max(-1.0, min(1.0, p[b] / self.h[b]))
+        full = ((1 - abs(u) ** 2.6) * (1 - abs(v) ** 2.6)) ** 0.55
+        full *= 1 + pw.get("sag", 0.12) * -v * (1 - u * u)
+        seam = pw.get("seam", 0.006)
+        q = Vector(p)
+        side = p[t] / self.h[t]
+        crease = sum(math.sin(k * (p[a] * cx + p[b] * cy) + ph) for cx, cy, k, ph in self.creases) / 2.0
+        q[t] = side * (seam + (self.h[t] - seam) * full) + math.copysign(pw.get("crease", 0.004), side) * crease * full
+        corner = (abs(u) * abs(v)) ** 5
+        pinch = pw.get("pinch", 0.03)
+        q[a] += math.copysign(pinch, u) * (corner - 0.45 * abs(u) ** 6 * (1 - v * v))
+        q[b] += math.copysign(pinch, v) * (corner - 0.45 * abs(v) ** 6 * (1 - u * u))
+        return q
+
     def __call__(self, p, pull=1.0):
-        q = self.rounded(p)
+        q = self._pillow(p) if self.pillow else self.rounded(p)
         hx, hy, hz = self.h
         # swell: each face bulges outward in its middle
         for a, amount in enumerate(self.swell):
             if not amount:
                 continue
+            if self.tufts and a == AXIS[self.tufts["face"][-1]] and \
+                    (q[a] > 0) == self.tufts["face"].startswith("-"):
+                continue  # the side away from the buttons stays flat
             o = [i for i in range(3) if i != a]
             u = max(-1.0, min(1.0, q[o[0]] / self.h[o[0]]))
             v = max(-1.0, min(1.0, q[o[1]] / self.h[o[1]]))
@@ -209,7 +254,10 @@ def _grid_box(shape, steps):
     on a buttoned face: there each cell is split along its deeper diagonal, so every fold is a real
     edge of the mesh and stays a sharp crease."""
     lines = shape.lines
-    xs, ys, zs = (_coords(hh, shape.r, st, lines.get(ax, ()), shape.fine) for hh, st, ax in zip(shape.h, steps, "xyz"))
+    fine = [shape.fine] * 3
+    if shape.tufts:  # across a buttoned cushion's thickness a coarser rounding will do: its long edges carry
+        fine[AXIS[shape.tufts["face"][-1]]] = False  # every one of the buttoned face's grid lines
+    xs, ys, zs = (_coords(hh, shape.r, st, lines.get(ax, ()), fn) for hh, st, ax, fn in zip(shape.h, steps, "xyz", fine))
     grid = (xs, ys, zs)
     nx, ny, nz = len(xs) - 1, len(ys) - 1, len(zs) - 1
     bm = bmesh.new()
@@ -227,10 +275,28 @@ def _grid_box(shape, steps):
             verts[key] = bm.verts.new(shape((xs[i], ys[j], zs[k])))
         return verts[key]
 
+    rear_index = None
+    if shape.tufts and shape.fine:
+        rear_index = (nx, ny, nz)[tuft_axis] - tuft_index
+        n0, n1 = (nx, ny, nz)[o[0]], (nx, ny, nz)[o[1]]
+        if n0 < 6 or n1 < 6:
+            rear_index = None
+
+    def rear_key(a, b):
+        key = [0, 0, 0]
+        key[tuft_axis], key[o[0]], key[o[1]] = rear_index, a, b
+        return tuple(key)
+
     def face(keys, axis):
+        if rear_index is not None and axis == tuft_axis and keys[0][axis] == rear_index:
+            a = min(key[o[0]] for key in keys)
+            b = min(key[o[1]] for key in keys)
+            if 2 <= a <= n0 - 3 and 2 <= b <= n1 - 3:
+                return  # inside the flat middle of the back: one face, made below
         if axis == tuft_axis and keys[0][axis] == tuft_index:
-            d = [shape.tuft_depth(grid[o[0]][key[o[0]]], grid[o[1]][key[o[1]]]) for key in keys]
-            folds.extend(v(key) for key, depth in zip(keys, d) if depth > 0.5)
+            uv = [(grid[o[0]][key[o[0]]], grid[o[1]][key[o[1]]]) for key in keys]
+            d = [shape.tuft_depth(*c) for c in uv]
+            folds.extend(v(key) for key, c in zip(keys, uv) if shape.on_fold(*c))
             if max(d) > 1e-4 or min(d) < -1e-4:
                 if d[0] + d[2] >= d[1] + d[3]:
                     bm.faces.new((v(keys[0]), v(keys[1]), v(keys[2])))
@@ -253,6 +319,10 @@ def _grid_box(shape, steps):
         for i in range(nx):
             for j in range(ny):
                 face(((i, j, k), (i + 1, j, k), (i + 1, j + 1, k), (i, j + 1, k)), 2)
+    if rear_index is not None:  # the flat middle of the back as a single face
+        ring = [rear_key(a, 2) for a in range(2, n0 - 1)] + [rear_key(n0 - 2, b) for b in range(3, n1 - 1)] + \
+               [rear_key(a, n1 - 2) for a in range(n0 - 3, 1, -1)] + [rear_key(2, b) for b in range(n1 - 3, 2, -1)]
+        bm.faces.new([v(key) for key in ring])
     if folds:
         layer = bm.loops.layers.color.new("mg_fold")
         marked = set(folds)

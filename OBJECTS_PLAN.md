@@ -643,6 +643,10 @@ Where it differs from the change list:
   with diamonds that grow with the headboard; fold edges are marked on the mesh (`mg_fold`) so pillows
   shade round and folds stay sharp; the duvet is puffed, wrinkled and hangs over the sides (and the
   foot when no footboard stands there), with a turned-back sheet and one or two rows of pillows.
+- **Pillows and pleats (fourth pass)**: a pillow is its own shape (full in the middle, a seam all round,
+  pinched corners, a few creases, no two set quite alike). The buttoned face's grid is twice as fine,
+  so each diamond is a rounded dome; the flat middle of a buttoned cushion's back is one face, which
+  pays for most of it. Sofa about 11,200 triangles, the tallest king bed about 11,500.
 
 ### What Phase 3 must join
 

@@ -675,7 +675,7 @@ def _bed(b, s):
             z_lo = (top + 0.1) - (rail_top - rail_h) - hb_h / 2
             z_hi = hb_h / 2 - 0.08
             area = (W - 0.24) * max(0.1, z_hi - z_lo)
-            du = min(0.3, max(0.2, 0.2 * (area / 0.75) ** 0.5))
+            du = min(0.34, max(0.22, 0.24 * (area / 0.75) ** 0.5))
             dz = du * 0.62
             pts = _diamond(-W / 2 + 0.12, W / 2 - 0.12, z_lo, z_hi, du, dz)
             b.smooth["head"] = 75.0
@@ -717,7 +717,7 @@ def _bed(b, s):
     duv_y = -Lm / 2 + 0.01 + cover - duv_l / 2
     b.add("bedding", {"kind": "soft", "size": [tp._r(Wm + 2 * hang), tp._r(duv_l), duv_t],
                       "centre": [0.0, tp._r(duv_y), tp._r(top + duv_t / 2 - 0.004)], "r": 0.03,
-                      "step": [0.11, 0.11, 0.1], "swell": [0.0, 0.0, 0.03], "slot": "linen",
+                      "step": [0.14, 0.14, 0.1], "swell": [0.0, 0.0, 0.03], "slot": "linen",
                       "wrinkle": {"height": 0.016, "count": 7, "seed": s["seed"], "length": 1.0},
                       "drape": {"x": tp._r(Wm / 2 + 0.004), "y_foot": None if footboard else tp._r(duv_l / 2 - over_foot + 0.004)}})
     band_y = -Lm / 2 + 0.01 + cover - 0.15  # the sheet turned back over the duvet's top edge
@@ -735,10 +735,13 @@ def _bed(b, s):
         for i in range(n_p):
             cx = (i - (n_p - 1) / 2) * (pw + 0.02)
             # a pillow stands on its long edge and leans back until its top rests on what is behind it
-            b.add("bedding", {"kind": "soft", "size": [tp._r(pw - 0.04 - 0.05 * row), pt, ph],
-                              "centre": [tp._r(cx), tp._r(back - shift - pt / 2), tp._r(top + ph / 2 - 0.012)],
-                              "r": 0.06, "step": [0.25, 0.1, 0.2], "swell": [0.0, 0.05, 0.0], "fine": False,
-                              "slot": "mattress" if row == 0 else "linen", "lean": lean})
+            wob = ((i * 7 + row * 3 + s["seed"]) % 5 - 2) * 0.006  # no two pillows sit quite alike
+            b.add("bedding", {"kind": "soft", "size": [tp._r(pw - 0.07 - 0.05 * row), pt + 0.03, ph],
+                              "centre": [tp._r(cx + wob), tp._r(back - shift - pt / 2), tp._r(top + ph / 2 - 0.012 + abs(wob))],
+                              "r": 0.012, "step": [0.085, 0.3, 0.085], "fine": False,
+                              "pillow": {"thin": "y", "seam": 0.006, "pinch": 0.03, "sag": 0.14, "crease": 0.004,
+                                         "seed": s["seed"] * 10 + i + 2 * row},
+                              "slot": "mattress" if row == 0 else "linen", "lean": lean + wob * 200})
     b.facts.update({"top_z": top})
     for p in ("legs", "head", "foot", "bedding"):
         b.join("frame", p)
