@@ -105,6 +105,20 @@ def pin(g, at, axis, r, half, part, bone, ring=12):
     g.prims[-1]["ring"] = ring
 
 
+def rod(g, a, b, r, bone, part="frame", ring=6):
+    """A piston's barrel or rod, a cable's run: a thin straight tube."""
+    g.tube([a, b], [r, r], part, bone, round_ends=(False, False))
+    g.prims[-1]["ring"] = ring
+
+
+def piston(g, upper, lower, off, r):
+    """A piston across a joint: its barrel on the upper bone, its rod on the lower, meeting behind the joint."""
+    joint = add(lower["head"], mul(off, 0.8))
+    rod(g, add(_along(upper, 0.5), off), joint, r, upper["name"], ring=8)
+    rod(g, joint, add(_along(lower, 0.42), off), r * 0.6, lower["name"])
+    ball(g, joint, r * 1.25, "frame", lower["name"], ring=8)
+
+
 def ball(g, at, r, part, bone, ring=12):
     g.sphere(at, r, part, bone, ring=ring)
 
@@ -227,7 +241,7 @@ def robot(g):
               "body", "spine_02", X)
         shell(g, _along(s3, 0.0), _along(s3, 1.08),
               [(0, 0.4 * girth, 0.3 * girth), (0.5, 0.5 * girth, 0.35 * girth), (1, 0.43 * girth, 0.27 * girth)],
-              "body", "spine_03", X, grooves=(0.24,))
+              "body", "spine_03", X, grooves=(0.24, 0.8))
         front = norm(cross(X, up))
         if front[1] > 0:
             front = mul(front, -1)
@@ -244,13 +258,41 @@ def robot(g):
         g.tube([_along(nb, -0.4), add(nb["tail"], mul(up, rc * 0.4))], [rc * 0.36, rc * 0.34], "frame", "neck_01",
                round_ends=(False, False))
         g.prims[-1]["ring"] = 12
+        back = mul(front, -1)
+        for sg in (1, -1):
+            side = [sg, 0, 0]
+            # cables up the back of the waist and the neck
+            c0 = add(add(_along(pel, 0.9), mul(back, 0.2 * girth)), mul(side, 0.12 * girth))
+            c1 = add(add(_along(s2, 0.15), mul(back, 0.2 * girth)), mul(side, 0.14 * girth))
+            g.tube([c0, add(lerp(c0, c1, 0.5), mul(back, 0.06 * girth)), c1], [0.028 * girth] * 3, "frame", "spine_01")
+            g.prims[-1]["ring"] = 6
+            n0 = add(add(_along(s3, 1.0), mul(back, 0.16 * girth)), mul(side, 0.1 * girth))
+            n1 = add(add(nb["tail"], mul(back, rc * 0.45)), mul(side, rc * 0.3))
+            g.tube([n0, add(lerp(n0, n1, 0.5), mul(back, 0.05 * girth)), n1], [0.022 * girth] * 3, "frame", "neck_01")
+            g.prims[-1]["ring"] = 6
+            # bolts at the chest plate's corners
+            for t in (0.14, 0.68):
+                at_ = add(add(_along(s3, t), mul(front, (0.31 if t < 0.5 else 0.335) * girth)), mul(side, 0.34 * girth))
+                pin(g, at_, front, 0.022 * girth, 0.02 * girth, "frame", "spine_03", ring=6)
+        for i in range(3):                                           # vents in the pack
+            shell(g, _along(s3, 0.3 + 0.17 * i), _along(s3, 0.38 + 0.17 * i), [(0, 0.2 * girth, 0.02 * girth), (1, 0.2 * girth, 0.02 * girth)],
+                  "frame", "spine_03", X, shift=mul(back, 0.395 * girth), chamfer=0.2, n=8)
+        for i in range(3):                                           # a block of marks on the left of the chest
+            shell(g, _along(s3, 0.5), _along(s3, 0.62), [(0, 0.022 * girth, 0.012 * girth), (1, 0.022 * girth, 0.012 * girth)],
+                  "frame", "spine_03", X, shift=add(mul(front, 0.338 * girth), [(0.2 + 0.065 * i) * girth, 0, 0]), chamfer=0.1, n=8)
         done |= {"pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head", "jaw"}
         for side, sg in (("l", 1), ("r", -1)):
             th, ca, fo, ba = (g.by[f"{n}_{side}"] for n in ("thigh", "calf", "foot", "ball"))
             L = limb
             ball(g, th["head"], L * 1.05, "frame", th["name"], ring=14)
             shell(g, _along(th, 0.1), _along(th, 0.89), [(0, 1.25 * L, 1.3 * L), (0.5, 1.15 * L, 1.22 * L), (1, 0.92 * L, 0.98 * L)],
-                  "body", th["name"], X, grooves=(0.62,))
+                  "body", th["name"], X, grooves=(0.3, 0.62))
+            piston(g, th, ca, [0, 1.12 * L, 0], 0.17 * L)
+            for off in (-0.45, 0.45):                                # two struts from the shin to the heel
+                rod(g, add(_along(ca, 0.7), [off * L, 0.95 * L, 0]), [fo["head"][0] + off * L, fo["head"][1] + 0.75 * L, fo["head"][2] * 0.9],
+                    0.09 * L, ca["name"])
+            for t, out in ((0.2, 1.2), (0.8, 0.96)):                 # bolts on the thigh's outer face
+                pin(g, add(_along(th, t), [sg * out * L, 0, 0]), X, 0.09 * L, 0.08 * L, "frame", th["name"], ring=6)
             shell(g, _along(th, 0.2), _along(th, 0.55), [(0, 0.3 * L, 0.7 * L), (1, 0.3 * L, 0.6 * L)], "accent", th["name"], X,
                   shift=[sg * 1.02 * L, 0, 0], chamfer=0.16, n=12)                                # a stripe down the thigh
             pin(g, ca["head"], X, 0.85 * L, 0.88 * L, "frame", ca["name"])
@@ -266,6 +308,10 @@ def robot(g):
             pin(g, [x, by_, hz * 0.7], X, hz * 0.6, 0.8 * L, "frame", ba["name"], ring=8)
             shell(g, [x, by_ - 0.05 * L, hz * 0.62], [x, toe - 0.5 * L, hz * 0.62], [(0, 0.98 * L, hz * 0.62), (1, 0.84 * L, hz * 0.5)],
                   "body", ba["name"], X, chamfer=0.14)
+            shell(g, [x, heel + 0.03 * L, hz * 0.1], [x, by_ + 0.06 * L, hz * 0.1], [(0, 0.84 * L, hz * 0.16), (1, 1.04 * L, hz * 0.16)],
+                  "frame", fo["name"], X, chamfer=0.05, n=12)                                    # the soles
+            shell(g, [x, by_ - 0.03 * L, hz * 0.1], [x, toe - 0.45 * L, hz * 0.1], [(0, 1.04 * L, hz * 0.16), (1, 0.9 * L, hz * 0.16)],
+                  "frame", ba["name"], X, chamfer=0.05, n=12)
             done |= {b["name"] for b in (th, ca, fo, ba)}
             if f"upperarm_{side}" not in g.by:
                 continue
@@ -283,6 +329,11 @@ def robot(g):
             pin(g, la["head"], hinge, 1.0 * ra, 0.9 * ra, "frame", la["name"])
             shell(g, _along(la, 0.1), _along(la, 0.93), [(0, 0.9 * ra, 0.9 * ra), (0.35, 1.2 * ra, 1.25 * ra), (1, 1.02 * ra, 1.08 * ra)],
                   "body", la["name"], Fw, grooves=(0.72,))
+            behind = [0, 1, 0]
+            piston(g, ua, la, mul(behind, 1.2 * ra), 0.16 * ra)
+            if sg < 0:                                               # a band of the accent colour on the right forearm
+                shell(g, _along(la, 0.42), _along(la, 0.56), [(0, 1.2 * ra, 1.25 * ra), (1, 1.16 * ra, 1.21 * ra)], "accent",
+                      la["name"], Fw, chamfer=0.1)
             ball(g, ha["head"], 0.62 * ra, "frame", ha["name"])
             # the hand: a palm plate facing the body, three fingers and a thumb in two links each
             hd = norm(sub(ha["tail"], ha["head"]))

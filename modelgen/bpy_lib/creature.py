@@ -1167,11 +1167,23 @@ def _armour(c, name, ref, metal=(0.55, 0.55, 0.57), gloss=0.4):
     dirt = m._noise(nt, m._coords(nt, (6.0 * k,) * 3), 1.0, 5.0, 0.7)
     grime = m._math(nt, "MULTIPLY", m._map_range(nt, ao.outputs["AO"], 1.0, 0.0, 0.62, 0.985),
                     m._map_range(nt, dirt.outputs["Fac"], 0.35, 1.0, 0.3, 0.65))
+    # streaks: dirt washed down the plates in thin runs, heavier under what overhangs them
+    runs = m._noise(nt, m._coords(nt, (40.0 * k, 40.0 * k, 1.6 * k)), 1.0, 4.0, 0.6)
+    wide = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    wide.inputs["Distance"].default_value = 0.5 * ref
+    wide.samples = 8
+    streak = m._math(nt, "MULTIPLY", m._map_range(nt, runs.outputs["Fac"], 0.0, 1.0, 0.52, 0.7),
+                     m._map_range(nt, wide.outputs["AO"], 1.0, 0.25, 0.55, 0.98))
+    grime = m._math(nt, "MAXIMUM", grime, m._math(nt, "MULTIPLY", streak, 0.55))
     col = m._mix_color(nt, grime, col, m._linear((0.1, 0.085, 0.07)))
     chips = m._noise(nt, m._coords(nt, (28.0 * k,) * 3), 1.0, 5.0, 0.7)
-    worn = m._math(nt, "MULTIPLY", _edges(nt, geo, 0.02 * ref),
-                   m._map_range(nt, chips.outputs["Fac"], 0.0, 1.0, 0.3, 0.5))
-    worn = m._math(nt, "MINIMUM", m._math(nt, "MULTIPLY", worn, 2.6), 1.0)
+    worn = m._math(nt, "MULTIPLY", _edges(nt, geo, 0.035 * ref, soft=0.16),
+                   m._map_range(nt, chips.outputs["Fac"], 0.0, 1.0, 0.26, 0.46))
+    # scuffs: bare patches away from any edge, where the paint has been knocked off
+    scuff = m._noise(nt, m._coords(nt, (9.0 * k,) * 3), 1.0, 6.0, 0.75)
+    worn = m._math(nt, "MAXIMUM", worn, m._math(nt, "MULTIPLY", m._map_range(nt, scuff.outputs["Fac"], 0.0, 1.0, 0.66, 0.7),
+                                                 m._map_range(nt, chips.outputs["Fac"], 0.0, 1.0, 0.35, 0.5)))
+    worn = m._math(nt, "MINIMUM", m._math(nt, "MULTIPLY", worn, 3.0), 1.0)
     m._link(nt, m._mix_color(nt, worn, col, m._linear(metal)), m._socket(bsdf, "base_color"))
     m._link(nt, worn, m._socket(bsdf, "metallic"))
     scratch = m._noise(nt, m._coords(nt, (60.0 * k, 60.0 * k, 4.0 * k)), 1.0, 4.0, 0.6)

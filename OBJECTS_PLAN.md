@@ -812,6 +812,14 @@ git-ignored `library` folder, which this worktree does not have.
   smoother than the body's, the fur reads as bark close up, human legs. No face expressions (the
   human face is hidden). The people Blender tests and the export were not run for it.
 
+**Seventh round, the robot improved (2026-11-25)** (`samples_robot_golem.jpg`, top row)
+- Added: pistons behind the knees and elbows, struts to the heels, cables up the back of the waist
+  and neck, vents in the pack, bolts on the chest and thighs, dark soles, a second panel line, a
+  block of marks on the chest and an accent band on one forearm.
+- Paint: dirt streaks running down under overhangs, scuffed bare patches, wider worn edges.
+- Passes every check, 11,444 triangles. Still wrong: it remains a simple, friendly robot (no
+  exposed mechanism inside the limbs), and the wear is light.
+
 **What Phase 3 must join**
 1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a
    robot dog" reach the creature path and a vague "figure" does not.
