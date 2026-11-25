@@ -241,7 +241,10 @@ FAMILIES = {
                  r"uncles?|aunts?|"
                  # species on the same body (tools.character.SPECIES)
                  # ("elf ears", "an alien spaceship" are things)
-                 r"el(f|ves)(?! ears?)|orcs?|zombies?|"
+                 r"el(f|ves)(?! ears?)|orcs?|zombies?|goblins?|hobgoblins?|trolls?|ogres?|ogress(es)?|(?<!garden )gnomes?|"
+                 r"dwar(f|ves|fs)(?! (planets?|stars?|galax(y|ies)|trees?|conifers?|pines?|shrubs?|plants?|"
+                 r"hamsters?|rabbits?|bunn(y|ies)|goats?|fruit|varieties|variety|walls?))|"
+                 r"vampires?(?! (bats?|squids?|fangs?|teeth))|"
                  r"aliens?(?! (space ?ships?|ships?|crafts?|ufos?|planets?|worlds?|eggs?|plants?|pods?|artifacts?))|"
                  r"humanoid robots?|androids?",
         "budget": 20000,
@@ -249,8 +252,9 @@ FAMILIES = {
     },
     "character": {
         "what": "a stylised figure: toy figure, mascot, statue, robot, animal, creature",
-        "words": r"characters?|figures?|figurines?|mascots?|statues?|robots?|dolls?|animals?|creatures?|monsters?|"
-                 r"dogs?|cats?|horses?|birds?|dragons?|dinosaurs?|bears?|rabbits?|fish(es)?|aliens?|zombies?|"
+        # creatures, monsters, dragons and robots are the creature path's own family (modelgen/paths/creature.py)
+        "words": r"characters?|figures?|figurines?|mascots?|statues?|dolls?|animals?|"
+                 r"dogs?|cats?|horses?|birds?|dinosaurs?|bears?|rabbits?|fish(es)?|aliens?|zombies?|"
                  r"hero(es)?",
         "budget": 15000,
         "kit": [],
@@ -402,10 +406,11 @@ _STYLED_CHARACTER = re.compile(r"\b(anime|manga|cartoon|toon|chibi|shonen|shoune
                                r"dragon ?ball|attack on titan|game)\b.*\bcharacters?\b|\bcharacters?\b.*\b(anime|manga|"
                                r"cartoon|toon|chibi|shonen|shounen|realistic|stylized|stylised|dragon ?ball|"
                                r"attack on titan)\b", re.IGNORECASE)
-# Humanoid creatures that are not a species of the character path yet (an elf, an orc, a zombie, an
-# alien and a humanoid robot are: tools.character.SPECIES).
-_HUMANOID_CREATURE = (r"goblins?|trolls?|ogres?|dwar(f|ves|fs)|vampires?|werewol(f|ves)|demons?|"
-                      r"angels?|fair(y|ies)|gnomes?|mumm(y|ies)|mermaids?|merm[ae]n|centaurs?|minotaurs?")
+# Humanoid creatures that are not a species of the character path (an elf, an orc, a zombie, a goblin,
+# a dwarf, a gnome, a troll, an ogre, a vampire, an alien and a humanoid robot are:
+# tools.character.SPECIES). A werewolf, a minotaur, a demon or a mummy is the creature path's.
+_HUMANOID_CREATURE = (r"werewol(f|ves)|demons?|angels?|fair(y|ies)|mumm(y|ies)|mermaids?|merm[ae]n|centaurs?|"
+                      r"minotaurs?|golems?|yetis?|cyclops(es)?|imps?|lizard ?m[ae]n|lizardfolk|gargoyles?")
 _NOT_A_PERSON = re.compile(r"\b((?<!humanoid )robots?|cyborgs?|mechs?|monsters?|creatures?|"
                            r"dragons?(?! ?ball)|dinosaurs?|animals?|dogs?|cats?|horses?|birds?|bears?|rabbits?|"
                            r"fish(es)?|statues?|figurines?|toys?|dolls?|mascots?|skeletons?|ghosts?|snowm[ae]n|"

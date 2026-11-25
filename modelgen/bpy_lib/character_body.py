@@ -213,6 +213,14 @@ class BodyData:
                 rel = table[n][1] if value > 0 else table[n][0]
                 if abs(value) > 1e-4 and os.path.isfile(os.path.join(self.root, rel)):
                     verts += abs(value) * self.target(rel)
+        # a creature's features past a person's limits (tools.character SPECIES "over"): the same targets,
+        # carried further than any human face goes (a goblin's ears, a troll's brow); never clamped
+        for name, value in (body.get("over") or {}).items():
+            names = [name] if name in table else [n for n in (f"{name}-l", f"{name}-r") if n in table]
+            for n in names:
+                rel = table[n][1] if value > 0 else table[n][0]
+                if abs(value) > 1e-4 and os.path.isfile(os.path.join(self.root, rel)):
+                    verts += abs(float(value)) * self.target(rel)
         for rel, w, newborn in target_list(body):
             if rel.startswith("targets/breast/") and not os.path.isfile(os.path.join(self.root, rel)):
                 continue  # the average breast is the base shape itself: MakeHuman ships no file for it
@@ -220,7 +228,7 @@ class BodyData:
             if newborn:
                 t = NEWBORN_SCALE[None, :] * t + ((NEWBORN_SCALE[None, :] - 1) / NEWBORN_BLOCKS) * self.template
             verts += w * t
-        return verts
+        return creature_features(self, verts, body.get("features") or {})
 
     def region(self, folder, words=("flap", "lobe", "wing")):
         """The vertices a folder of local targets really moves (targets/ears: the ears): those a
@@ -287,6 +295,36 @@ class BodyData:
                 faces.append(list(cap))
                 uvf.append([corner_uv.get(v, 0) for v in cap])
         return faces, uvf
+
+
+def creature_features(data, verts, features):
+    """What no target of the body model reaches (tools.character SPECIES "features"), made on the mesh:
+    ears: {"length", "out", "up", "back", "taper"}: each ear drawn out into a long point, further the
+    further a vertex already is along that way, and narrowed towards the tip (a goblin's, an elf's).
+    Lengths are metres on a grown person's head; the ear keeps its root, so it stays on the head."""
+    ear = features.get("ears")
+    if not ear:
+        return verts
+    idx = data.region("ears")
+    if not len(idx):
+        return verts
+    verts = verts.copy()
+    for sg in (1.0, -1.0):
+        side = idx[verts[idx, 0] * sg > 0]
+        if not len(side):
+            continue
+        d = np.array([sg * float(ear.get("out", 0.8)), float(ear.get("back", 0.25)), float(ear.get("up", 0.5))])
+        d /= np.linalg.norm(d)
+        p = verts[side]
+        along = p @ d
+        lo, hi = along.min(), along.max()
+        t = np.clip((along - lo) / max(hi - lo, 1e-9), 0.0, 1.0)
+        mid = p.mean(axis=0)
+        on_line = mid + np.outer(along - mid @ d, d)        # each vertex's foot on the ear's long line
+        grow = float(ear.get("length", 0.05)) * t ** 1.5
+        narrow = 1.0 - float(ear.get("taper", 0.6)) * t ** 1.3
+        verts[side] = on_line + (p - on_line) * narrow[:, None] + np.outer(grow, d)
+    return verts
 
 
 _DATA = {}
@@ -715,6 +753,9 @@ def _skin_material(sheet, marks, root):
     on_face = face if face is not None else rng(nt, y, 1.0, 0.0, marks["mid_y"] - 0.02, marks["mid_y"] + 0.02)
     colour = mix(nt, noise(45.0, 3.0), scaled(base, 0.93), tuple(min(1.0, c * 1.06) for c in base))
     warm = (min(1.0, base[0] * 1.12), base[1] * 0.8, base[2] * 0.78)
+    creature = bool((sheet.get("skin_look") or {}).get("creature"))
+    if creature:   # no rosy cheeks on green or grey skin: the thin skin of ears, nose and cheeks is darker and browner
+        warm = (min(1.0, base[0] * 1.02), base[1] * 0.74, base[2] * 0.6)
     flush = M(nt, "MAXIMUM", blob(1.55 * marks["eye_x"], marks["nose_y"] + 0.3 * D, eye[2] - 0.42 * D, 0.34 * D, True),
               blob(0.0, marks["nose_y"], eye[2] - 0.4 * D, 0.17 * D))
     ears = mask("ears")
@@ -745,13 +786,17 @@ def _skin_material(sheet, marks, root):
         his = (base[0] * 0.86, base[1] * 0.7, base[2] * 0.66)                      # darker and browner, no pink
         hers = (min(1.0, base[0] * 0.95 + 0.06), base[1] * 0.52, base[2] * 0.5)    # rosy
         lip = tuple(his[i] + (hers[i] - his[i]) * female for i in range(3))
+        if creature:
+            lip = (base[0] * 0.62, base[1] * 0.5, base[2] * 0.52)
         colour = mix(nt, M(nt, "MULTIPLY", lips, 0.5 + 0.35 * female), colour, lip)
         rough_socket = rng(nt, lips, rough, 0.47 - 0.13 * female)                  # a man's lips are matt
     for name in ("fingernails", "toenails"):
         nails = mask(name)
         if nails is not None:
-            colour = mix(nt, M(nt, "MULTIPLY", nails, 0.6), colour,
-                         (min(1.0, base[0] * 1.1 + 0.08), min(1.0, base[1] * 1.02 + 0.06), min(1.0, base[2] * 1.02 + 0.06)))
+            nail = (min(1.0, base[0] * 1.1 + 0.08), min(1.0, base[1] * 1.02 + 0.06), min(1.0, base[2] * 1.02 + 0.06))
+            if creature:   # thick, dark, horny nails
+                nail = (0.2 * base[0] + 0.05, 0.18 * base[1] + 0.04, 0.15 * base[2] + 0.03)
+            colour = mix(nt, M(nt, "MULTIPLY", nails, 0.9 if creature else 0.6), colour, nail)
     # stubble: under the nose and over the jaw, rising towards the ears, never on the lips
     stubble = float(sheet.get("stubble") or 0.0)
     height = None
@@ -779,12 +824,32 @@ def _skin_material(sheet, marks, root):
         shade = M(nt, "MULTIPLY", ml._attr(nt, "mg_brow"), rng(nt, noise(1800.0, 1.0), 0.35, 1.0, 0.3, 0.7))
         colour = mix(nt, ml._clamp01(nt, M(nt, "MULTIPLY", shade, 0.55)), colour,
                      tuple(base[i] * 0.35 + brow[i] * 0.4 for i in range(3)))
+    # a creature's hide (skin_look): warts as raised, darker spots in patches; blotches of a second tone; a fine
+    # grain of lighter and darker skin over the whole body
+    warts = float(skin_look.get("warts", 0.0) or 0.0)
+    wart_height = None
+    if warts > 0:
+        cells = nt.nodes.new("ShaderNodeTexVoronoi")
+        cells.inputs["Scale"].default_value = 85.0
+        nt.links.new(rest, cells.inputs["Vector"])
+        pick = rng(nt, noise(14.0, 2.0), 0.0, 1.0, 0.5, 0.62)                  # warts come in patches
+        dot = M(nt, "MULTIPLY", rng(nt, cells.outputs["Distance"], 1.0, 0.0, 0.08, 0.3), pick)
+        colour = mix(nt, M(nt, "MULTIPLY", dot, 0.5 * warts), colour, (base[0] * 0.6, base[1] * 0.62, base[2] * 0.4))
+        wart_height = M(nt, "MULTIPLY", dot, 2.2 * warts)
+    second = skin_look.get("second")
+    if second:
+        patch = rng(nt, noise(3.2, 4.0), 0.0, 1.0, 0.45, 0.62)
+        colour = mix(nt, M(nt, "MULTIPLY", patch, 0.55), colour, tuple(_srgb(second)[:3]))
+    if creature:
+        fine = rng(nt, noise(260.0, 3.0), 0.0, 1.0, 0.3, 0.7)
+        colour = mix(nt, M(nt, "MULTIPLY", fine, 0.22), colour, (base[0] * 0.55, base[1] * 0.55, base[2] * 0.5))
     nt.links.new(colour, bsdf.inputs["Base Color"])
     if rough_socket is not None:
         nt.links.new(rough_socket, bsdf.inputs["Roughness"])
     # the surface: pores on the face, lines across the forehead and round the eyes with age
     pores = M(nt, "MULTIPLY", noise(1700.0, 2.0), on_face)
     old = max(0.0, min(1.0, (float(sheet.get("age") or 30.0) - 38.0) / 40.0))
+    old = max(old, float(skin_look.get("wrinkles", 0.0) or 0.0))
     bump = M(nt, "MULTIPLY", pores, 0.5 * float(skin_look.get("pores", 0.5)))
     if old > 0:
         wave = M(nt, "SINE", M(nt, "ADD", M(nt, "MULTIPLY", z, 2 * math.pi / (0.085 * D)), M(nt, "MULTIPLY", noise(30.0), 5.0)), 0.0)
@@ -798,6 +863,13 @@ def _skin_material(sheet, marks, root):
         bump = M(nt, "ADD", bump, M(nt, "MULTIPLY", lines, 1.6 * old))
     if height is not None:
         bump = M(nt, "ADD", bump, height)
+    if wart_height is not None:
+        bump = M(nt, "ADD", bump, wart_height)
+    if creature:   # a leathery grain over the whole body, not only pores on the face
+        hide = nt.nodes.new("ShaderNodeTexVoronoi")
+        hide.inputs["Scale"].default_value = 420.0
+        nt.links.new(rest, hide.inputs["Vector"])
+        bump = M(nt, "ADD", bump, M(nt, "MULTIPLY", hide.outputs["Distance"], 0.9 * float(skin_look.get("pores", 0.5))))
     node = nt.nodes.new("ShaderNodeBump")
     node.inputs["Strength"].default_value = 0.35
     node.inputs["Distance"].default_value = 0.0012

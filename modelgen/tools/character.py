@@ -109,6 +109,10 @@ ANCESTRY_PICKS = ({"african": 1.0}, {"asian": 1.0}, {"caucasian": 1.0}, {"africa
                   {"asian": 0.5, "caucasian": 0.5}, {"african": 0.3, "asian": 0.2, "caucasian": 0.5},
                   {"african": 0.7, "caucasian": 0.3}, {"asian": 0.7, "caucasian": 0.3})
 EYES = {"african": "#3b2416", "asian": "#3b2416", "caucasian": "#5a6e8a", "mixed": "#4a3322"}
+# species: the same body, skeleton and clips, changed by sliders and skin. A creature's also has: over (the
+# body's targets carried past the human -1..1), features (bpy_lib.character_body.creature_features: the
+# ears drawn to a point) and in skin_look: creature (a hide: darker thin skin, dark nails and lips, a grain
+# over the whole body), warts 0..1, wrinkles 0..1, second (a second tone in blotches).
 # species: the same body, skeleton and clips, changed by sliders and skin. face: sliders added to the
 # body's own (a sheet's face sliders add on top); skin: the colour range one is picked from when the
 # sheet gives none (None: the ancestry's real range); skin_look: how character_body._skin_material
@@ -162,8 +166,116 @@ SPECIES = {
     # rigid plate the build team makes from the sheet's pieces (ROBOT_PIECES when the sheet gives none)
     "robot": {"skin_look": {}, "hide_body": True, "eyes": "#5ad1ff",
               "about": "a humanoid robot: rigid plates built for every main bone on the same skeleton, no skin"},
+    # Human-shaped creatures (OBJECTS_PLAN.md, Stage 4). proportions: the head, hands and legs grown or
+    # shrunk as a drawing style does (character_body.restyle), times the style's own; adult_cm: a grown
+    # one's median height (a child's is scaled from it); height_range: what the sheet may ask for;
+    # look: hair and clothes when the sheet gives none. Heads tall are measured on the built body.
+    "goblin": {"face": {"ear-scale-decr-incr": 1.0, "ear-shape-pointed-triangle": 1.0, "ear-scale-vert-decr-incr": 0.6,
+                        "ear-rot-backward-forward": -0.8, "ear-flap-decr-incr": 1.0, "ear-wing-decr-incr": 1.0,
+                        "nose-scale-vert-decr-incr": 0.9, "nose-trans-backward-forward": 0.8,
+                        "nose-point-down-up": -0.7, "nose-hump-decr-incr": 0.8, "nose-point-width-decr-incr": 0.3,
+                        "eye-scale-decr-incr": 0.5, "eye-corner1-down-up": 0.5, "eyebrows-trans-down-up": -0.5,
+                        "mouth-scale-horiz-decr-incr": 0.8, "mouth-lowerlip-volume-decr-incr": -0.4,
+                        "chin-prominent-decr-incr": 0.4, "chin-width-decr-incr": -0.4, "cheek-bones-decr-incr": 0.6,
+                        "measure-upperarm-length-decr-incr": 1.0, "measure-lowerarm-length-decr-incr": 1.0,
+                        "hand-fingers-length-decr-incr": 0.8, "neck-scale-horiz-decr-incr": -0.4,
+                        "torso-scale-horiz-decr-incr": -0.3, "foot-scale-decr-incr": 0.6},
+               # past a person's limits: the body model's own targets carried further, then the ears drawn to a point
+               "over": {"ear-scale-decr-incr": 0.6, "ear-wing-decr-incr": 1.6, "ear-scale-vert-decr-incr": 0.3,
+                        "nose-scale-vert-decr-incr": 0.9, "nose-trans-backward-forward": 1.0, "nose-point-down-up": -0.6,
+                        "nose-hump-decr-incr": 1.6, "nose-scale-depth-decr-incr": 1.2,
+                        "eyebrows-trans-backward-forward": 1.6, "chin-prognathism-decr-incr": 1.2,
+                        "mouth-scale-horiz-decr-incr": 1.2},
+               "features": {"ears": {"length": 0.09, "out": 0.85, "up": 0.45, "back": 0.3, "taper": 0.7}},
+               "proportions": {"head": 1.75, "hands": 1.3, "legs": 0.8},
+               "skin": ("#6f8a3e", "#7d9447", "#5f7a36", "#8a9a52", "#6a7d45"),
+               "skin_look": {"creature": True, "pores": 0.8, "mottle": 0.15, "warts": 0.7, "wrinkles": 0.6,
+                             "second": "#55692e"}, "build": "skinny", "adult_cm": 105.0,
+               "height_range": (60.0, 140.0), "eyes": "#c9a227",
+               "tusks": True,
+               "look": {"hair": {"style": "bald", "colour": "#2b2a22"}, "brows": {"thickness": 0.05, "colour": "#3a3a22"},
+                        "outfit": [{"type": "tank_top", "colour": "#5a4630"}, {"type": "shorts", "colour": "#4a3f2e"}]},
+               "about": "about 4 heads tall and 1 m high: a big head, huge pointed ears, a long hooked nose, arms that "
+                        "reach the knees, long fingers, thin limbs, green skin"},
+    "dwarf": {"face": {"nose-volume-decr-incr": 0.7, "nose-scale-horiz-decr-incr": 0.5, "nose-point-width-decr-incr": 0.6,
+                       "eyebrows-trans-backward-forward": 0.6, "forehead-trans-backward-forward": 0.4,
+                       "chin-width-decr-incr": 0.5, "head-scale-horiz-decr-incr": 0.3, "cheek-volume-decr-incr": 0.3,
+                       "measure-shoulder-dist-decr-incr": 1.0, "torso-scale-horiz-decr-incr": 0.6,
+                       "torso-scale-depth-decr-incr": 0.5, "neck-scale-horiz-decr-incr": 0.8,
+                       "neck-scale-vert-decr-incr": -0.6, "hand-scale-decr-incr": 0.6,
+                       "upperarm-muscle-decr-incr": 0.6, "lowerarm-muscle-decr-incr": 0.6},
+              "proportions": {"head": 1.4, "hands": 1.2, "legs": 0.72},
+              "skin_look": {"pores": 0.8}, "build": "stocky", "adult_cm": 137.0, "height_range": (90.0, 160.0),
+              "look": {"hair": {"style": "long", "colour": "#6b3e1f", "beard": "full", "moustache": "full"},
+                       "outfit": [{"type": "tunic", "colour": "#5c3a2a"}, {"type": "pants", "colour": "#3f3a33"},
+                                  {"type": "boots", "colour": "#3a2a1e"}]},
+              "about": "about 4.5 heads tall and 1.35 m high: very wide shoulders and chest, short thick legs, a thick "
+                       "neck, big hands, a broad nose, a full beard"},
+    "gnome": {"face": {"nose-volume-decr-incr": 0.8, "nose-scale-vert-decr-incr": 0.4, "nose-point-width-decr-incr": 0.8,
+                       "cheek-volume-decr-incr": 0.6, "ear-scale-decr-incr": 0.5, "ear-shape-pointed-triangle": 0.6,
+                       "eye-scale-decr-incr": 0.3, "head-fat-decr-incr": 0.4, "neck-scale-vert-decr-incr": -0.6,
+                       "torso-scale-depth-decr-incr": 0.4},
+              "proportions": {"head": 1.7, "hands": 1.15, "legs": 0.75},
+              "skin_look": {"pores": 0.5}, "build": "chubby", "adult_cm": 100.0, "height_range": (50.0, 130.0),
+              "look": {"hair": {"style": "short", "colour": "#e8e6e0", "beard": "full", "moustache": "full"},
+                       "outfit": [{"type": "tunic", "colour": "#3f5f8a"}, {"type": "pants", "colour": "#5a4632"},
+                                  {"type": "boots", "colour": "#3a2a1e"}, {"type": "pointed_hat", "colour": "#b3262d"}]},
+              "about": "about 4 heads tall and 1 m high: a big round head, a round bulbous nose, full cheeks, slightly "
+                       "pointed ears, a round body, a white beard and a pointed hat"},
+    "troll": {"face": {"head-scale-horiz-decr-incr": -0.2, "forehead-trans-backward-forward": 1.0,
+                       "eyebrows-trans-backward-forward": 1.0, "eyebrows-trans-down-up": -0.8,
+                       "forehead-scale-vert-decr-incr": -0.8, "eye-scale-decr-incr": -0.6,
+                       "nose-volume-decr-incr": 1.0, "nose-scale-horiz-decr-incr": 1.0, "nose-scale-vert-decr-incr": 0.7,
+                       "nose-trans-backward-forward": 0.5, "nose-point-down-up": -0.6,
+                       "chin-prognathism-decr-incr": 1.0, "chin-width-decr-incr": 0.8, "mouth-scale-horiz-decr-incr": 1.0,
+                       "mouth-trans-backward-forward": 0.6, "ear-scale-decr-incr": 0.6, "ear-shape-pointed-triangle": 0.5,
+                       "neck-trans-backward-forward": 1.0, "neck-scale-horiz-decr-incr": 1.0,
+                       "measure-neck-circ-decr-incr": 1.0, "measure-shoulder-dist-decr-incr": 1.0,
+                       "upperarm-shoulder-muscle-decr-incr": 1.0, "torso-vshape-decr-incr": 0.8,
+                       "torso-scale-depth-decr-incr": 0.6, "measure-upperarm-length-decr-incr": 1.0,
+                       "measure-lowerarm-length-decr-incr": 1.0, "hand-scale-decr-incr": 1.0,
+                       "upperarm-muscle-decr-incr": 1.0, "lowerarm-muscle-decr-incr": 1.0, "foot-scale-decr-incr": 0.8},
+              "proportions": {"head": 0.82, "hands": 1.35, "legs": 0.92},
+              "skin": ("#7f8577", "#6e7468", "#8a8473", "#6b7a6a", "#5f665c"),
+              "skin_look": {"pores": 1.0, "mottle": 0.5}, "build": "muscular", "adult_cm": 250.0,
+              "height_range": (200.0, 320.0), "eyes": "#8a6a1e",
+              "look": {"hair": {"style": "bald", "colour": "#2b2a22"},
+                       "outfit": [{"type": "shorts", "colour": "#5a4a36"}]},
+              "about": "2.5 m tall: a small head with a heavy brow and a jutting jaw low on a huge muscled back and "
+                       "shoulders, arms that hang past the knees, enormous hands and feet, grey stony skin"},
+    "ogre": {"face": {"head-fat-decr-incr": 0.8, "head-scale-horiz-decr-incr": 0.3, "chin-width-decr-incr": 1.0,
+                      "chin-bones-decr-incr": 1.0, "chin-prognathism-decr-incr": 0.6, "chin-height-decr-incr": 0.4,
+                      "cheek-volume-decr-incr": 0.8, "neck-double-decr-incr": 1.0, "eye-scale-decr-incr": -0.5,
+                      "eyebrows-trans-down-up": -0.7, "eyebrows-trans-backward-forward": 0.8,
+                      "nose-volume-decr-incr": 0.8, "nose-scale-horiz-decr-incr": 0.8, "nose-flaring-decr-incr": 0.8,
+                      "mouth-scale-horiz-decr-incr": 1.0, "mouth-lowerlip-volume-decr-incr": 0.8,
+                      "ear-scale-decr-incr": 0.3, "neck-scale-horiz-decr-incr": 1.0,
+                      "measure-neck-circ-decr-incr": 1.0, "measure-shoulder-dist-decr-incr": 0.8,
+                      "torso-scale-horiz-decr-incr": 0.6, "hand-scale-decr-incr": 0.8, "foot-scale-decr-incr": 0.6},
+             "proportions": {"head": 0.9, "hands": 1.25, "legs": 0.88},
+             "skin": ("#a08a5e", "#8f8a55", "#9c7d5b", "#7e8a5a", "#a3906a"),
+             "skin_look": {"pores": 1.0, "mottle": 0.35}, "build": "heavy", "adult_cm": 265.0,
+             "height_range": (210.0, 320.0), "eyes": "#5a3b1a", "tusks": True,
+             "look": {"hair": {"style": "bald", "colour": "#2b2a22"},
+                      "outfit": [{"type": "tunic", "colour": "#6b5a3a"}, {"type": "pants", "colour": "#4a3f2e"}]},
+             "about": "2.6 m tall and heavy: a big belly, a fat neck, a wide jaw with two lower tusks, small eyes under "
+                      "a low brow, thick arms and big hands, yellow-brown skin"},
+    "vampire": {"face": {"cheek-volume-decr-incr": -0.6, "cheek-bones-decr-incr": 0.8, "cheek-inner-decr-incr": -0.4,
+                         "chin-prominent-decr-incr": 0.4, "chin-width-decr-incr": -0.3, "eye-corner1-down-up": 0.4,
+                         "eyebrows-angle-down-up": 0.5, "nose-scale-horiz-decr-incr": -0.3, "nose-hump-decr-incr": 0.3,
+                         "ear-shape-pointed-triangle": 0.6, "ear-scale-vert-decr-incr": 0.3,
+                         "mouth-upperlip-volume-decr-incr": -0.4, "head-fat-decr-incr": -0.4},
+                "skin": ("#ecdcd2", "#e6d6d6", "#dcd2cc", "#e2dcd6", "#d6cac6"),
+                "skin_look": {"pores": 0.2, "gloss": 0.2}, "build": "slim", "height_cm": 4.0, "eyes": "#9a1a1a",
+                "look": {"hair": {"style": "side_part", "colour": "#141214"},
+                         "outfit": [{"type": "shirt", "colour": "#e9e4dc"}, {"type": "pants", "colour": "#141416"},
+                                    {"type": "coat", "colour": "#1b1418"}, {"type": "boots", "colour": "#111111"}]},
+                "about": "a human body, slim and a little tall: pale grey-white skin, high gaunt cheekbones, red eyes, "
+                         "slightly pointed ears (no fangs: the body model has none)"},
 }
 SPECIES_NAMES = tuple(SPECIES)
+# the most the species' and the style's proportions may grow or shrink a head, the hands or the legs together
+PROPORTION_RANGE = {"head": (0.75, 2.0), "hands": (0.8, 1.6), "legs": (0.65, 1.2), "eyes": (0.8, 1.6)}
 # a robot's plates when its sheet gives no pieces: one per bone (mirror: built once, copied to the _l side)
 ROBOT_PIECES = (
     {"name": "robot_head", "bone": "head", "about": "the head: a helmet-like shell with a visor or eye lenses"},
@@ -191,6 +303,24 @@ ANCESTRY = ("african", "asian", "caucasian")
 
 class CharacterError(ValueError):
     pass
+
+
+def height_range(species):
+    """The heights (cm) a sheet may ask for: a troll's are not a person's."""
+    return tuple(SPECIES.get(species or "human", {}).get("height_range") or HEIGHT_RANGE)
+
+
+def proportions(sheet):
+    """The head, hands, legs and eyes scale of the body: the style's times the species', each kept
+    inside PROPORTION_RANGE (a cartoon goblin's head does not grow past twice a person's)."""
+    own = style(sheet.get("style", "realistic")).get("proportions") or {}
+    kind = SPECIES.get(sheet.get("species") or "human", {}).get("proportions") or {}
+    out = {}
+    for k in set(own) | set(kind):
+        v = float(own.get(k, 1.0)) * float(kind.get(k, 1.0))
+        lo, hi = PROPORTION_RANGE.get(k, (0.5, 2.0))
+        out[k] = round(min(hi, max(lo, v)), 4) if kind.get(k) is not None else v
+    return out
 
 
 def _num(raw, key, low, high, where="character"):
@@ -308,6 +438,9 @@ def default_look(sheet):
     age, sex = sheet["age"], sheet["sex"]
     if sheet.get("species") == "robot":
         return {"hair": {"style": "bald", "colour": "#3b2a1e"}, "outfit": []}
+    own = SPECIES.get(sheet.get("species") or "human", {}).get("look")
+    if own and age >= 2:
+        return {"hair": dict(own["hair"]), "outfit": [dict(g) for g in own["outfit"]]}
     hair_colour = _grey_for(age) or "#3b2a1e"
     if age < 2:
         return {"hair": {"style": "buzz", "colour": "#6b4a2b"}, "outfit": [{"type": "onesie", "colour": "#a9cbe6"}]}
@@ -452,7 +585,7 @@ def clean_look(raw, sheet, assumed):
             out["hair"][field] = value
     if out["hair"].get("beard") == "stubble" and "stubble" not in out["hair"]:
         out["hair"]["stubble"] = 0.6
-    brows = given.get("brows") or {}
+    brows = given.get("brows") or (SPECIES.get(sheet.get("species") or "human", {}).get("look") or {}).get("brows") or {}
     if not isinstance(brows, dict):
         raise CharacterError("character.brows must be {colour, thickness, arch}")
     female = float(sheet.get("female", 0.5))
@@ -670,7 +803,11 @@ def clean(raw):
     out["species"] = species
     kind = SPECIES[species]
     if raw.get("height_cm") is not None:
-        out["height_cm"] = _num(raw, "height_cm", *HEIGHT_RANGE)
+        out["height_cm"] = _num(raw, "height_cm", *height_range(species))
+    elif kind.get("adult_cm"):  # a goblin or a troll: its own grown height, a child's scaled from it
+        grown = typical_height_cm(30, out["female"])
+        out["height_cm"] = round(typical_height_cm(out["age"], out["female"]) * float(kind["adult_cm"]) / grown, 1)
+        assumed.append(f"height: {out['height_cm']:g} cm, the median for a {species} of that age and sex")
     else:
         extra = float(kind.get("height_cm", 0.0)) * min(1.0, out["age"] / 16)
         out["height_cm"] = round(typical_height_cm(out["age"], out["female"]) + extra, 1)
@@ -767,7 +904,9 @@ def body(sheet):
         local[k] = max(-1.0, min(1.0, local.get(k, 0.0) + v))
     return {"age": sheet["age"], "female": sheet["female"], "muscle": sheet["muscle"], "weight": sheet["weight"],
             "proportions": sheet["proportions"], "height_cm": sheet["height_cm"], **sheet["ancestry"],
-            "local": local, "style_proportions": dict(prof.get("proportions") or {})}
+            "local": local, "style_proportions": proportions(sheet),
+            "over": dict(SPECIES.get(sheet.get("species") or "human", {}).get("over") or {}),
+            "features": dict(SPECIES.get(sheet.get("species") or "human", {}).get("features") or {})}
 
 
 def _saturate(hex_colour, amount):
@@ -844,7 +983,8 @@ def catalogue():
                 "about": "0.5 is a six-month-old baby, 8 a child, 16 a teenager, 80 an old person"},
         "sex": {"choices": ["female", "male", "neutral"], "default": "neutral"},
         "height_cm": {"unit": "cm", "min": HEIGHT_RANGE[0], "max": HEIGHT_RANGE[1],
-                      "default": "the median for the age and sex"},
+                      "default": "the median for the age and sex (and species)",
+                      "species": {k: list(v["height_range"]) for k, v in SPECIES.items() if v.get("height_range")}},
         "build": {"choices": list(BUILDS), "default": "average"},
         "muscle": {"min": 0, "max": 1, "default": "from build", "about": "0.5 average; overrides build"},
         "weight": {"min": 0, "max": 1, "default": "from build", "about": "0.5 average; overrides build"},

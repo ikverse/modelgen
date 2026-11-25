@@ -450,8 +450,8 @@ async def _none():
     return None
 
 
-@pytest.mark.parametrize("text, family", [("a robot man", "character"), ("a cartoon dog", "character"),
-                                          ("a dragon", "character"), ("statue of a woman", "character"),
+@pytest.mark.parametrize("text, family", [("a robot man", "creature"), ("a cartoon dog", "character"),
+                                          ("a dragon", "creature"), ("statue of a woman", "character"),
                                           ("a park with people", "scene"), ("car engine piston", "mechanical")])
 def test_robots_animals_statues_scenes_and_parts_are_not_people(text, family):
     assert families.guess(text) == family
@@ -565,7 +565,7 @@ ROUTES = [
     ("an elf archer", True), ("an orc warrior", True), ("a zombie", True), ("an alien soldier", True),
     ("a humanoid robot", True), ("an android", True), ("a robot dog", False), ("an alien spaceship", False),
     ("an alien creature with tentacles", False), ("elf ears", None),
-    ("a skeleton warrior", False), ("a vampire", False), ("a dragon", False), ("a goblin", False),
+    ("a skeleton warrior", False), ("a vampire", True), ("a dragon", False), ("a goblin", True),
     # scenes with people
     ("a market with merchants", False), ("a street with people walking", False),
     ("a park with a knight statue", False),
@@ -1408,7 +1408,7 @@ def test_each_species_reshapes_the_same_body_with_real_sliders_and_its_own_skin(
     green = ch.clean({"species": "orc", "skin": "#335533", "build": "chubby", "height_cm": 160})[0]
     assert (green["skin"], green["build"], green["height_cm"]) == ("#335533", "chubby", 160)
     with pytest.raises(ch.CharacterError, match="species must be one of"):
-        ch.clean({"species": "goblin"})
+        ch.clean({"species": "dragon"})
 
 
 def test_a_robot_has_no_hair_and_a_plate_for_every_main_bone():
