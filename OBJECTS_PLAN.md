@@ -550,6 +550,317 @@ family keeps its own light (the car studio washes a long vehicle out, as `test_o
 
 # Stage 4: creatures and stylised characters
 
+**Rewritten 2026-11-25 by session 2D after the user rejected the first build; approved by the user
+the same day.** What is built so far is under "Stage 4 as built so far" below. The first version of this stage (tubes round a
+bone graph, merged by a voxel remesh) is kept at the end as a record of what not to do.
+
+## Why the first build looked poor
+
+The first build made every creature from elliptical tubes melted together. Checked on a dragon, a
+skeleton and a goblin (2026-11-25):
+
+- **No anatomy.** A tube has no shoulder, haunch, chest keel, muscle or tendon. The dragon read as a
+  long sausage on four posts; the skeleton as sticks with a ball for a skull.
+- **No face.** The head was a ball with a cone. No brow, eye socket, lid, nostril, lip or mouth.
+- **No skin.** One flat colour and a noise bump. No scales, plates, wrinkles or pattern, and no UV
+  layout of its own. (Whether the export's automatic bake carried that bump into the game file was
+  never tested: the sample command skips exports.)
+- **No edge flow.** The remesh gives a random triangle soup, so joints crease badly when they bend.
+- **The goblin on the people body** had real hands, clothes and boots, but read as a bald green man:
+  the body's face sliders stop at human limits, so ears, nose, brow and jaw could not become a goblin's.
+
+What made the good paths good: people start from an artist-made body with painted weights and are
+dressed with fitted, stitched pieces; cars are a subdivision surface through designed cross-sections
+(`shell.skin`); vehicles are crisp parts from real size tables. The creature path did none of these.
+
+## Rule for every creature: a real skin with texture (user, 2026-11-25)
+
+Every creature has a skin: one UV-mapped surface with texture maps that travel with the model.
+
+- **Maps**: colour, normal (the relief: scales, plates, wrinkles, pores, veins) and roughness, 2048
+  pixels for the body, saved beside the model and packed into the GLB, so a game engine shows the
+  same skin the render does.
+- **Made by code, per creature**: the relief is modelled on a dense copy and baked onto the game
+  mesh; the colour is painted by rules a real animal follows (darker back, lighter belly, darker
+  feet, muzzle and joints, stripes, spots or bands, scars and dirt in the folds).
+- **Skin kinds**: scaled (small scales, larger plates on the back, wide plates on the belly),
+  leathery, warty, furred (short fur as texture, tufts as cards), feathered, stony, dead.
+- A check fails a creature whose game file has no colour, normal and roughness map, or whose skin
+  is one flat colour.
+
+## The new approach: three routes, each using the method that already works here
+
+### Route A: human-shaped creatures, on the people body with a creature layer
+
+Goblin, hobgoblin, orc, troll, ogre, dwarf, gnome, vampire, zombie, demon, imp, mummy, skeleton
+warrior. The body, hands, 53-bone skeleton, clips, clothes and armour are the people path's.
+
+1. **Creature shaping past the human limits**, on the mesh itself (as the drawing styles already
+   grow a head or hands): ear length and point, nose length and hook, brow ridge, jaw and underbite,
+   cheek hollows, neck set forward (a hunch), finger length. Each species is a table of these.
+2. **Creature pieces fitted to the body and rig**, as garments are: horns (straight, curved, swept,
+   ram), fangs and tusks, claws, a tail with its own bones, wings with arm and finger bones and a
+   membrane, back spines. Each sits on the skin, moves with its bone and has its own textured material.
+3. **Creature skin** on the body's own UVs, by the rule above: warty green goblin skin, stony troll
+   skin, dead grey skin, with darker lips, nails and ear tips.
+4. **Creature clothes**: rags, loincloth, hide and fur wraps, a hood; a mummy's wrappings as a fitted
+   garment over the whole body.
+5. **A skeleton** is the people rig with a designed bone per rig bone (skull, jaw, ribcage, spine,
+   pelvis, long bones, hands, feet), fixed the way a robot's plates already are.
+6. A creature with an animal's head (minotaur, werewolf, lizard man) takes its head from route B on
+   the people body's neck. It comes after the dragon's head is right.
+
+What it produces: a goblin with the people path's hands, clothes and animation, and a goblin's
+head, ears, nose, textured skin and proportions.
+
+### Route B: creatures that are not human-shaped, by a section kit like the cars'
+
+Dragon, wyvern, drake, griffin, beasts, serpents. Built from scratch by code; no downloaded models.
+
+1. **Body, neck and tail as one quad surface lofted through designed cross-sections** (the car
+   shell's method, subdivided), not tubes: keeled chest, shoulder and hip masses, belly line, spine
+   ridge. Sections come from a table per archetype, measured from the nearest real anatomy (big cat
+   and monitor lizard for a dragon, lion and eagle for a griffin, python for a serpent).
+2. **Legs with their masses**: thigh, shin, hock, foot and separate toes with claws, an edge loop
+   on every joint so it bends cleanly.
+3. **A designed head per family** (reptile, canine, feline, bovine, bird): brow, eye sockets with
+   lids, nostrils, lips, an open mouth with gums, teeth and tongue, a jaw on its hinge. This is the
+   hardest piece and gets the most rounds.
+4. **Wings**: a bat wing with upper arm, forearm and fingers and a membrane that sags between them;
+   a feathered wing as rows of feathers.
+5. **The skin**, by the rule above: UVs laid out by the kit (it knows every section), relief and
+   colour baked to maps.
+6. **Kept from the first build**: the sheet and its cleaner, the bone graph, weights taken from the
+   graph, the clips, the checks, the routing. Only the mesh maker and the materials are replaced.
+
+What it produces: a dragon with a real head, muscled legs, a wing you can read and a scaled,
+textured skin, at about 15,000 triangles with its skeleton and clips.
+
+### Route C: robots, golems, toys
+
+Hard parts by the vehicle path's method: designed plates with bevels and panel lines, a joint at
+every bone, textured paint with wear. After A and B.
+
+## Order, and how it is judged
+
+1. The goblin (route A), until it stands beside the people path's best work.
+2. The dragon (route B): head first, close up; then body and legs; then wings; then skin.
+3. Nothing else is started until those two are right. Each is judged in large close-ups against
+   real references (photos of the nearest animals, measured proportions), never against the last
+   render.
+
+## What this needs from the main session
+
+- Route A edits two people-path files 2D does not own: `bpy_lib/character_body.py` (creature
+  shaping, creature skin) and `bpy_lib/character_parts.py` (creature pieces and clothes). No other
+  Phase 2 session edits them. 2D asks for them.
+- **Texture maps in exports (frame files, separate item).** Checked 2026-11-25: `bpy_lib/rig.py`
+  already unwraps every model and bakes node materials into pictures before export
+  (`_bake_uv`, `_bake_channels`), and the game export goes through the same step. So no frame change
+  is expected. The first creature that is built is exported and its GLB and game files opened to
+  confirm the maps are inside and keep the kit's own UVs. Only if that fails: one change in
+  `rig.py` / `game.py`, listed for the user's own "approve" and made on main by the main session,
+  not by 2D.
+- Granted by the main session 2026-11-25: `bpy_lib/character_body.py` and
+  `bpy_lib/character_parts.py` are 2D's on this branch.
+- New files, all 2D's: `bpy_lib/creature_kit.py`, `bpy_lib/creature_skin.py`, `creature_types.yaml`,
+  `rubric_creature.yaml`.
+- No downloads. Stage 4 will take much longer than the other Phase 2 stages; D should not hold up
+  merging E or starting Phase 3 for the other paths.
+
+## Other ways, not chosen
+
+- **Ready-made CC0 monster models as bases** (Quaternius Ultimate Monsters, a download to ask
+  about): quick, but low-poly and flat-coloured, and a repaint of someone else's model, which the
+  user rejected for cars.
+- **A neural image-to-3D model run on this PC**: the best raw shapes and textures, but several GB of
+  downloads on a slow line, 8 GB of graphics memory is tight, and the licences are not checked.
+
+## Stage 4 as built so far (session 2D, 2026-11-25)
+
+Approved by the user 2026-11-25. Built and judged: the two hardest cases only, the goblin and the
+dragon (`samples_creature.jpg`). Committed on `claude/objects-creatures-b07559`; not merged, not pushed.
+
+**Route A, the goblin (done).** `tools/character.py`, `bpy_lib/character_body.py`.
+- A species may carry `over` (the body model's own targets pushed past the human -1..1) and
+  `features` (the ears drawn out to a point on the mesh). The goblin: ears 9 cm longer and pointed,
+  a hooked nose, a heavy brow, an underbite, arms to the knees, about 4 heads tall at 105 cm.
+- Creature skin in the body's skin material (`skin_look`: `creature`, `warts`, `wrinkles`,
+  `second`): a leathery grain over the whole body, warts in patches, darker thin skin on ears and
+  nose, dark lips and nails, no rosy cheeks.
+- Lower tusks, thin brows, a hide top and shorts, bare feet.
+- Six species exist (goblin, dwarf, gnome, troll, ogre, vampire). **Only the goblin has been shaped
+  and judged.** The other five still have the first, slider-only settings and human skin.
+
+**Route B, the dragon (done to a first good standard).** `tools/creature.py`,
+`tools/creature_forms.py`, `bpy_lib/creature.py`, `paths/creature.py`.
+- Designed forms instead of tubes: a head from a section table (skull, brow ridges, jaw muscles,
+  eye sockets cut in, nostril mounds and nostrils, a lower jaw on its hinge, teeth on both jaws, a
+  tongue), a trunk through a big cat's sections (hips, tucked loin, keeled chest), a neck with a
+  throat, a ridged tail, legs with their muscle masses, knobs at the joints, four toes and a claw
+  each, shoulder and haunch masses, bat wings with arm, fingers and membrane.
+- The forms are fused into one skin (a fine voxel pass, a twentieth of the cranium), the hollows cut,
+  then thinned to the budget with the head keeping more triangles. **Changed from the list:** this
+  is not one quad surface with edge loops at the joints; the joints bend by weights taken from the
+  bone graph instead (each limb's test bend passes, stretch 2.5x at most in the clips).
+- Skin with texture: scales with dark seams, each scale its own shade, a darker back, a lighter
+  belly with plates across it, slit-pupil eyes. **Checked in the files:** the GLB and the game GLB
+  each hold colour, normal and roughness pictures for the skin, the skeleton and the three clips
+  (Idle, Walk, Fly). No frame change was needed. LODs: 13,574 / 6,782 / 2,710 triangles.
+- Every check passes on the dragon: outline, both sides, one closed skin, every vertex on a bone,
+  limbs bend, clips, size, feet on the ground, triangles.
+
+**Routing as built.** The creature path has its own family, `creature` (dragons, monsters,
+creatures, robots, golems, mummies, skeletons...). `dragons`, `monsters`, `creatures` and `robots`
+were moved out of the `character` family's words. A vague "figure" or "character" stays with the
+brief, as before. Goblin, dwarf, gnome, troll, ogre and vampire are person words.
+
+**Tests.** `tests/test_creature.py` (57 without Blender, 1 with). `tests/test_characters.py` was
+changed in three places for the new routing (a goblin and a vampire are people; a dragon and a
+robot are the `creature` family). All tests pass except the car and blueprint tests that need the
+git-ignored `library` folder, which this worktree does not have.
+
+**Known faults, judged against references**
+- Dragon: the neck is plain; the body shows little muscle; wing membranes are one flat colour with
+  no veins; scales are one size all over (a real reptile's are small on the face and limbs).
+- Goblin: clean new clothes; no claws; the tank top reads as a tube.
+- Only the dragon and the goblin were looked at. Every other creature type builds and its plain
+  checks run in the tests, but none has been rendered since the rewrite.
+
+**Not built yet**
+- Route A for the other species: creature shaping and skin for troll, ogre, dwarf, gnome, vampire;
+  horns, tails, wings and claws on the people body; rags and wrappings; the mummy and the skeleton
+  on the people rig (today both still come from the creature path's old pieces, which are poor).
+- Route B: designed heads for bird, bovine and feline; two-legged, serpent and blob plans still use
+  the first build's tubes for the body (only their reptile and beast heads are the new ones).
+- Route C (robots, golems, toys): still the first build's plates (rebuilt in the fifth round, below).
+- Statues: a "horse statue" or a "robot dog" does not reach the creature path, because the router
+  takes the last family word ("statue", "dog"). It needs a per-path match in the frame.
+
+**Second round (2026-11-25, after the user's "yes, continue")**
+- Troll and ogre shaped and judged on renders (`samples_troll_ogre.jpg`): the troll a small heavy-browed
+  head on huge shoulders with arms past the knees, stony warty skin, tusks; the ogre a wide jaw, a
+  belly, tusks. Their first settings pushed the head too far (a flat-cut skull, teeth through the
+  lips) and were pulled back. Dwarf, gnome and vampire got settings by the same rules but **were not
+  rendered**. All five sets are in `CREATURE_SHAPING` in `tools/character.py`.
+- Two-legged creatures with skin or scales now use designed forms: a torso through hip, waist,
+  ribcage and shoulder sections, arms with their masses and separate clawed fingers, the dragon's
+  legs, a tail carried behind. The werewolf was built (`samples_werewolf_first_pass.jpg`): it passes
+  every check and reads as a werewolf, but it is **a first pass, not at the dragon's standard**: a
+  flat chest, plain skin with no fur, and the walk still stretches the skin at the top of the thighs.
+- Skin weights are now smoothed over neighbouring vertices in code (Blender's own operator did
+  nothing in a background run); the dragon's clips no longer stretch.
+- Still not built: the mummy and the skeleton on the people rig, robots and golems (route C),
+  serpent and blob bodies by designed forms, heads for bird, bovine and feline.
+
+**Third round, the werewolf (2026-11-25)** (`samples_werewolf.jpg`)
+- A new finish, `fur`: strands drawn on the skin in lighter and darker locks, a darker back; a mane
+  ridge down the neck and spine, a ruff from each cheek, a fringe on the forearms.
+- A neck the head stands on, shoulder blades, narrow hips and a deep chest (a male beast's wedge).
+- **Two mistakes made and removed.** Chest muscles added as two rounded forms read as breasts (the
+  user asked why): they are gone and the rule is written in the code, the chest is the torso's own
+  sections. Thin fused fur tufts left slivers and open edges and looked like spikes: replaced by the
+  thicker mane, ruff and fringe.
+- The fusing step now keeps only the one outer skin (it left sealed pockets and clipped ear tips as
+  crumbs) and mends pinched edges; the dragon was rebuilt and still passes.
+- The werewolf passes every check. Still wrong: the body is faceted at this triangle count, the tail
+  is a stiff club, the fur barely shows from a distance, and the walk stretches the skin 9.6x at the
+  top of the thighs (a warning, not a failed check).
+
+**Fourth round, the mummy and the skeleton (2026-11-25)** (`samples_mummy_skeleton.jpg`)
+- Both are species of the people path now, so "a mummy" and "a skeleton warrior" route there.
+- Skeleton: `bpy_lib/skeleton_kit.py` builds a designed bone for every bone of the rig, sized from the
+  body: a skull from level sections (cranium, brow, cheekbones, dark sockets and nose hole, teeth,
+  jawbone), a beaded spine joined through the neck, twelve pairs of ribs to a breastbone, hip
+  bones, collarbones and shoulder blades, long bones with knobs, every finger bone. Judged on renders.
+- Mummy: wrappings as its skin (`skin_look.wraps`): two crossing windings of narrow strips with dark
+  edges, overlap shadow, relief and stains. Judged on renders. Still wrong: its eyes are a living
+  person's, and there are no loose strip ends.
+- Not re-run: the people path's Blender tests; exports of these two were not opened.
+
+**Fifth round, robots and golems, route C (2026-11-25)** (`samples_robot_golem.jpg`)
+- The first build's robot came out as scattered pieces and failed four checks (its plates were never
+  scaled with the rest). Rebuilt in `tools/creature_hard.py`; the old plate code is gone.
+- Robot (finish `hard`): painted armour shells with bevels and panel lines over a dark frame, a ball or
+  a hinge at every joint, a helmet with a dark visor and lit eyes, a chest light, hands with separate
+  fingers, flat feet. Parts: body, frame, accent, core, eyes. Paint with grime in the recesses and
+  worn edges. Passes every check, 8,900 triangles.
+- Golem (new finish `rock`; `stone` stays the statue): boulders cut with flat faces, one or more to a
+  bone, the right side the mirror of the left, a glowing core in the gaps; rock with cracks, pale
+  edges, moss and dust on top. Passes every check, 3,300 triangles.
+- Every piece hangs on one bone, so nothing stretches in the clips.
+- Still wrong: the robot is plain and toy-like (clean paint, the wear hardly shows, no cables or
+  pistons); the golem's joints are plain glowing balls and its rocks are all of one roundish kind.
+- Not judged: the robot dog (same pieces, built by the generic link), plush toys (untouched). Exports
+  of these two were not opened.
+
+**Sixth round, the werewolf redesigned from scratch (2026-11-25)** (`samples_werewolf_people.jpg`)
+- The user asked for the werewolf's path to be redesigned. It is now a species of the people path
+  (route A), not a creature-path preset: the preset, its fur tufts and its fixture are removed, and
+  "a werewolf" routes as a person word.
+- The people body shaped heavy-shouldered and long-armed; the head is the creature path's designed
+  wolf head on the head bone (`tools/character.beast` lays it out, `bpy_lib/beast_kit.py` builds
+  it); the human head is drawn in to a stub inside the skull, so the skin stays whole.
+- A thick furred neck from the skull to the shoulders hides the join; a mane down the spine, a tail,
+  claws on every finger and toe. Fur is the skin (`creature.fur_material`, shared with the creature
+  path): clumps and strands, a darker back, a paler front, dark bare fingers and toes.
+- First tries that failed: separate locks all over the body and a ruff of big locks read as spines
+  and horns (the same mistake as the third round); they are gone.
+- Changed from the approved list: it wears shorts by default (the bare body showed anatomy), and
+  there is no forward lean (the body model has no slider for it).
+- Still wrong: the muzzle is long and toothy (nearer a crocodile than a wolf), the head's fur looks
+  smoother than the body's, the fur reads as bark close up, human legs. No face expressions (the
+  human face is hidden). The people Blender tests and the export were not run for it.
+
+**Seventh round, the robot improved (2026-11-25)** (`samples_robot_golem.jpg`, top row)
+- Added: pistons behind the knees and elbows, struts to the heels, cables up the back of the waist
+  and neck, vents in the pack, bolts on the chest and thighs, dark soles, a second panel line, a
+  block of marks on the chest and an accent band on one forearm.
+- Paint: dirt streaks running down under overhangs, scuffed bare patches, wider worn edges.
+- Passes every check, 11,444 triangles. Still wrong: it remains a simple, friendly robot (no
+  exposed mechanism inside the limbs), and the wear is light.
+
+**Eighth round, the werewolf's head (2026-11-25)** (`samples_werewolf_people.jpg`)
+- A new head shape, `wolf` (`creature_forms.HEADS`): a domed skull, a clear stop, a deep blunt muzzle
+  half the head long, eyes set forward; a black nose, dark lips, tall upright ears dark inside; a
+  wolf's teeth (four canines, small front and cheek teeth) instead of a row of spikes.
+- The fur's partings were softened (dark lines round every clump read as cracked mud) and its
+  strands made finer; the pale front now runs up the throat and muzzle.
+- Still wrong: the fur is now even and plain (soft, but little depth), the ears are stiff cones,
+  human legs, no expressions. The dragon was rebuilt and still passes.
+
+**Closing checks (2026-11-25)**
+- Built as a job would, in the tests' empty working folder: an ordinary human (unchanged, passes),
+  the mummy and the skeleton (pass; skin as pictures, one skeleton, the clip in every game file),
+  the golem (rock as colour and bump pictures, Idle and Walk, 3,300 triangles).
+- The 13 people and creature Blender tests: 12 pass. The knee-dress walk test fails (19 points
+  through, limit 14) and fails identically on main, so it is not from this branch.
+- **Found and fixed:** the robot's paint went out as one plain colour, because its grime used an
+  occlusion node the export will not bake; grime and streaks are now drawn from the edges and the
+  upright faces, and the paint, the accent and the frame export as colour and bump pictures.
+- **Found and fixed:** the werewolf failed the clothes check at 24% in every pose because its fur and
+  head were read as garments; they are now marked as pieces.
+- **Found and fixed:** the werewolf's clothes check still failed in one pose, knee up, at 6% (limit
+  5%). The cause was not its own shaping: any body of the `muscular` build in shorts alone does it
+  (slim 3.4%, athletic 4.9%, muscular 6.3%). The werewolf is now `athletic` and passes every check,
+  with little room. **The muscular build under shorts is a people-path fault, not fixed here.**
+- Seen, not fixed: the mummy's game file still carries eyebrows and eyelashes; the robot's game file
+  is 11 MB and the golem's 7 MB.
+
+**What Phase 3 must join**
+1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a
+   robot dog" reach the creature path and a vague "figure" does not.
+2. `families.animal_word("a dinosaur-like monster")` is true: it goes to the animal path.
+3. `agents/creature_designer.md` was not added (the base designer with the path's guide is used);
+   adding one means adding its name to the agent list in `tests/test_runner.py`.
+4. Two-legged creatures use the people skeleton's bone names: Phase 3 can give them the clip library.
+5. `config.yaml`: `paths: {creature: true}`; a bench spec from `creature_dragon.json`; one real job
+   for the dragon and one for the goblin.
+6. Docs: the `creature` sheet key and the new species for API.md, VILLAGE_GUIDE.md and
+   CHARACTERS_GUIDE.md.
+
+### First version of this stage (rejected, kept as a record)
+
 Three routes, chosen by the words:
 
 1. **Human-shaped creatures** (goblin, dwarf, troll, ogre, vampire, mummy, skeleton warrior) go to
