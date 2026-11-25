@@ -1,0 +1,58 @@
+# How the critic scores a scene built by the environment path (OBJECTS_PLAN.md, Stage 2). It is
+# judged as a real place seen from a low drone and from eye height: layout, plants, props, light.
+# The weighted mean times ten is the score out of 100; a version passes at loop.pass_score in
+# config.yaml when every hard gate passes too.
+
+criteria:
+  - id: silhouette
+    name: Reads as the place
+    weight: 3
+    guide: >
+      From the opening view the scene reads at once as what was asked (a village on a hillside, a
+      kids' playground), with the landmark seen first. 10: a person would name the place without
+      being told. 5: the parts are there but it reads as a collection of objects. 0: wrong place.
+  - id: proportions
+    name: Scale and layout
+    weight: 3
+    guide: >
+      Sizes against each other are real (a bench against a lamp, a tree, a house, a path's width),
+      routes go where people walk and drive, pieces stand where they would in a real place and
+      face the way they would (benches toward the path). 10: nothing out of scale or out of place.
+      5: one or two pieces visibly wrong in size or place. 0: badly out of scale.
+  - id: parts
+    name: Plants and props
+    weight: 2
+    guide: >
+      Trees read as their species (branched crowns of many leaf masses, never a ball on a stick);
+      play pieces, benches, lamps, fences and bridges have their real parts. Spacing is uneven
+      with clearings, turns and sizes differ: no grid, no copy next to itself. 10: like a real place.
+      5: right pieces, crude or repetitive. 0: missing or primitive.
+  - id: surface
+    name: Clean build
+    weight: 2
+    guide: >
+      Every piece stands on the ground (none floating, none sunk), the ground under buildings and
+      benches is level, no surface flickers against the ground, water lies flat in its bed, the
+      edges of the ground block are closed, and the scene keeps to its triangle limit with copies
+      sharing meshes. 10: clean. 5: a few pieces off the ground or seams. 0: broken.
+  - id: materials
+    name: Colour and light
+    weight: 1
+    guide: >
+      Clear daylight with real contrast and colours of real places (grass green but not neon,
+      soil, rock and water believable); one style for the whole scene. Never washed out. 10: every
+      colour right. 5: right hues, flat or washed-out look. 0: wrong.
+
+gates:
+  - id: watertight
+    name: Watertight
+    guide: Every part is a closed solid with no open (non-manifold) edges.
+  - id: no_floaters
+    name: No floating pieces
+    guide: Every piece connects to the ground through touching parts.
+  - id: correct_size
+    name: Correct size
+    guide: The scene's footprint is the sheet's size.
+  - id: on_floor
+    name: On the floor
+    guide: The base of the ground block is at Z = 0.

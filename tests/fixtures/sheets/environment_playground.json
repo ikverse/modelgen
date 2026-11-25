@@ -1,0 +1,156 @@
+{
+ "style": "realistic",
+ "size": [
+  50,
+  40
+ ],
+ "seed": 707,
+ "terrain": {
+  "kind": "flat",
+  "relief": 0.5
+ },
+ "routes": [
+  {
+   "kind": "footpath",
+   "points": [
+    [
+     -24,
+     -13
+    ],
+    [
+     -12,
+     -7
+    ],
+    [
+     0,
+     -6
+    ],
+    [
+     13,
+     -7
+    ],
+    [
+     24,
+     -12
+    ]
+   ]
+  },
+  {
+   "kind": "footpath",
+   "points": [
+    [
+     0,
+     -6
+    ],
+    [
+     0,
+     -3.2
+    ]
+   ]
+  }
+ ],
+ "zones": [
+  {
+   "kind": "lawn",
+   "points": [
+    [
+     -24,
+     -19
+    ],
+    [
+     24,
+     -19
+    ],
+    [
+     24,
+     19
+    ],
+    [
+     -24,
+     19
+    ]
+   ],
+   "scatter": [
+    {
+     "what": "oak",
+     "density": 0.1
+    },
+    {
+     "what": "birch",
+     "density": 0.08
+    },
+    {
+     "what": "bush",
+     "density": 0.3
+    }
+   ]
+  },
+  {
+   "kind": "woodland",
+   "points": [
+    [
+     -24,
+     13
+    ],
+    [
+     24,
+     13
+    ],
+    [
+     24,
+     18.5
+    ],
+    [
+     -24,
+     18.5
+    ]
+   ],
+   "scatter": [
+    {
+     "what": "oak",
+     "density": 0.8
+    },
+    {
+     "what": "birch",
+     "density": 0.5
+    },
+    {
+     "what": "bush",
+     "density": 1.0
+    }
+   ]
+  },
+  {
+   "kind": "playground",
+   "at": [
+    1,
+    4
+   ],
+   "size": [
+    22,
+    14
+   ]
+  }
+ ],
+ "scatter": [],
+ "furniture": [
+  {
+   "kind": "bench",
+   "route": 0,
+   "every": 16,
+   "side": "left"
+  },
+  {
+   "kind": "lamp",
+   "route": 0,
+   "every": 12,
+   "side": "right"
+  }
+ ],
+ "boundary": {
+  "kind": "hedge"
+ },
+ "landmark": {
+  "item": 1
+ }
+}

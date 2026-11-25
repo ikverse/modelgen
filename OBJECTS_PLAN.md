@@ -457,6 +457,44 @@ Their site has no direct links, so the zips would be downloaded by hand and drop
 `assets_cc0\objects\`; the catalogue command already indexes such folders. Not needed for this
 stage.
 
+### Stage 2 as built (session 2B, 2026-11-24)
+
+Path `environment` (family `scene`, sheet key `scene`, source `environment`) in
+`modelgen\paths\environment.py`; kit code in `bpy_lib\terrain.py` (layout, ground, water, routes,
+surfaces, light, report, materials), `bpy_lib\nature.py` (placing, trees grown by space
+colonisation, conifers as drooping skirts, bushes, rocks, grass, flowers) and `bpy_lib\street.py`
+(17 street and park pieces, fences, hedges, walls, stone-arch and timber bridges). Fixtures are
+`tests\fixtures\sheets\environment_*.json` (the sample command looks for `<path name>_*.json`, so
+not `scene_*`). Both hardest cases pass every check: the hillside village (160 x 120 m, 48k
+triangles in 33 meshes shared by 597 objects) and the playground (50 x 40 m). Sample sheet:
+`samples_environment.jpg`. Each builds in about 10 s at preview size.
+
+### What Phase 3 must join
+
+1. **`tests\test_runner.py`** (frame): add `"scene_designer": "claude-sonnet-5-5"` (seat `brief`) to the
+   agent list; it fails until then.
+2. **Real buildings**: `environment.scripts` takes the part files of `paths.build("building", sheet,
+   "background", part="building_<i>")` and drops that path's assembly and materials. The assembly
+   only moves and turns `building_<i>` and `building_<i>_*` parts onto their pads. With the real
+   building path, its own assembly and materials must run per building (wrap them, as
+   `sheet_paths.WRAPPER` does), and its part names must stay prefixed per building.
+3. **`bpy_lib\game.py`** (frame): `_reduce` gives every copy its own mesh and decimates each copy, and
+   `checks.triangle_report` counts every copy. A scene must count and reduce a shared mesh once;
+   until then a scene's game file is far over budget and loses its shared meshes. The path's own
+   check counts each mesh once.
+4. **`bpy_lib\rig.py`** (frame): there is no outdoor studio. The scene's assembly adds a sun named
+   `_mg_key` and an empty `_mg_backdrop` so the rig keeps them and adds neither its grey backdrop nor
+   its lamps, and a sky world. A `studio: "outdoor"` in the rig would be cleaner. The rig's exposure
+   of -1 stays; the sun is set to 8.5 and the sky to 2.2 against it.
+5. **Vertex colours in exports**: the ground's colours are the `Col` attribute; check that
+   `rig._plain_materials` and the game export keep them.
+6. **Vehicles, furniture, props in scenes**: items are the 17 street pieces only; Phase 3 can let
+   `items` name other paths' sheets through `paths.build`, placed like buildings.
+7. **Washed-out check**: it reads `renders/*three_quarter*.png` beside the report, so it runs in
+   the sample command; in a real job it runs only if the renders exist when the checks run.
+8. Not done in Stage 2: the export of the 16-bit height and colour-mix images is a function
+   (`terrain.height_image`) with no API or file step yet; lowpoly style is built but not sampled.
+
 ---
 
 # Stage 3: vehicles that are not cars
