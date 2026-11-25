@@ -605,8 +605,9 @@ Three paths, all after the ready-made catalogue, all built by `bpy_lib/prop.py` 
 cylinder, lathe, loft, prism, tube, ball, any kit function) in one Blender run:
 
 - **`furniture`** (`paths/furniture.py`, `tools/furniture.py`, upholstery in `bpy_lib/furniture.py`):
-  11 types, 6 styles, 114 type-and-style sheets lay out. Joins the `furniture` family (limit 8,000).
-  The buttoned Victorian sofa passes every check at about 7,700 triangles.
+  11 types, 6 styles, 114 type-and-style sheets lay out. Joins the `furniture` family (limit 12,000,
+  raised from 8,000 in the second pass). The buttoned Victorian sofa passes every check at about
+  10,500 triangles.
 - **`prop`** (`paths/prop.py`, `tools/prop.py`): 13 types with their kinds, in its own new family
   `prop` (limit 5,000). A sword's balance point is measured from the built parts' volumes.
 - **`device`** (`paths/device.py`; new kit functions `k.port`, `k.screen`, `k.camera_island`,
@@ -619,13 +620,25 @@ type was also built once in Blender and passes its checks.
 
 Where it differs from the change list:
 - A `handheld` device type was added: "handheld console" is one of the device family's words.
-- Buttoning is on the sofa's back only (and a bed's or chair's back); buttoned arms would pass 8,000
-  triangles. The buttons pull a square-ish grid of tufts rather than sharp diamond pleats.
+- Buttoning is on the sofa's back only (and a bed's or chair's back), not on its arms.
 - The phone's `corner_pill` layout with three lenses is the closest to phones on sale (several makers
   use a vertical row in a pill); `twin_stack` and `offset_block` are further from any one maker.
 - Tests outside 2E's files had to follow the new `prop` family and `general` rules:
   `tests/test_objects.py`, `tests/test_characters.py` (a sword, a staff and a chest are props now, so
   the words decide and no sorter is asked) and `tests/test_mechanical.py` (one line).
+
+### Stage 5, second pass (approved and built 2026-11-25)
+
+- **Diamond pleats**: buttons sit on a true diamond grid (every other row shifted half a button). The
+  buttoned face's mesh has a vertex at every button, fold middle and pillow middle, and each cell is
+  split along its deeper diagonal, so every fold is a real edge. Folds are creases, each diamond swells
+  into a pillow (`puff`), and the part is shaded smooth under 55 degrees so pillows are round and folds
+  stay sharp. Limit 12,000 triangles; a king bed's headboard keeps to nine buttons across.
+- **Texture** (materials in `bpy_lib/furniture.py`, not the shared `materials.py`): velvet with a pile,
+  wool nubs, linen slubs, a plain weave, aged leather, worn brass, and wood whose grain, tone and pores
+  differ board by board (every piece carries a number, the colour attribute `mg_board`). Each style has
+  its own wood contrast, pores and finish (`tools/furniture.py`, FINISH).
+- Renders and the `.blend` show the textures; the game file still carries one plain colour per surface.
 
 ### What Phase 3 must join
 
@@ -647,7 +660,9 @@ Where it differs from the change list:
    full model; a cheaper background level is not built. Everything stands on z = 0, centred, front -Y.
 8. **Retire**: the `furniture` family's old `plan` / `build` texts once custom parts no longer read
    them; `tests/fixtures/kit_device.py` can gain the new kit functions.
-9. **Docs**: the `furniture`, `prop` and `device` sheet keys, their types and options for API.md and
+9. **Texture baking**: the furniture materials are node patterns, which do not survive the game export.
+   Baking them to images belongs in the frame's `bpy_lib/game.py`.
+10. **Docs**: the `furniture`, `prop` and `device` sheet keys, their types and options for API.md and
    VILLAGE_GUIDE.md; `config.yaml` switches `paths: {furniture, prop, device}`.
 
 ---

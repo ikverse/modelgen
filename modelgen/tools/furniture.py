@@ -15,7 +15,7 @@ import random
 from ..paths import SheetError
 from . import prop as tp
 
-TRIANGLES = 8000
+TRIANGLES = 12000  # a buttoned piece's folds are real edges: a sofa is about 10,000
 EDGE = 0.0025  # every board edge's rounding
 
 STYLES = {
@@ -434,12 +434,13 @@ def _chair(b, s):
     zb0, zb1 = seat + 0.12, H - 0.03
     ymid = lambda z: yb + rake * (z - seat_z) / (H - seat_z)  # noqa: E731
     if s["upholstery"] in ("buttoned",) or style == "victorian":
+        b.smooth["back"] = 55.0
         zc = (zb0 + zb1) / 2
         pts = [(u * 0.1, v * 0.09) for u in (-1, 0, 1) for v in (-1, 0, 1) if (u + v) % 2 == 0]
         b.add("back", {"kind": "soft", "size": [tp._r(span), 0.04, tp._r(zb1 - zb0)], "centre": [0.0, tp._r(ymid(zb0)), tp._r(zc)],
                        "r": 0.015, "step": [0.1, 0.1, 0.1], "swell": [0.0, 0.01, 0.0], "slot": "fabric",
                        "lean": math.degrees(math.atan2(rake, H - seat_z)),
-                       "tufts": {"face": "-y", "points": [[tp._r(u), tp._r(v)] for u, v in pts], "depth": 0.012, "radius": 0.016,
+                       "tufts": {"face": "-y", "puff": 0.006, "points": [[tp._r(u), tp._r(v)] for u, v in pts], "depth": 0.014, "radius": 0.016,
                                  "pitch": [0.2, 0.18], "button": 0.007, "button_slot": "button"}})
     elif style in ("scandinavian", "japanese"):
         n = 5 if style == "scandinavian" else 4
@@ -505,18 +506,19 @@ def _stool(b, s):
 
 
 def _diamond(x0, x1, z0, z1, du, dz):
-    """Button points on a diamond grid over a rectangle: rows dz apart, every other row shifted."""
+    """Button points on a diamond grid over a rectangle: rows dz apart, every other row shifted by
+    exactly half a button (du / 2), the whole grid centred between x0 and x1, so each button's four
+    neighbours lie on its diagonals."""
     pts = []
     rows = max(1, int(round((z1 - z0) / dz)))
+    cx = (x0 + x1) / 2
+    half = du / 2
+    reach = int((x1 - x0) / 2 / half + 1e-6)
     for r in range(rows + 1):
         z = z0 + (z1 - z0) * r / rows
-        shift = du / 2 if r % 2 else 0.0
-        n = int(math.floor((x1 - x0 - shift) / du + 1e-6))
-        start = x0 + shift + (x1 - x0 - shift - n * du) / 2
-        for i in range(n + 1):
-            x = start + i * du
-            if x0 - 1e-6 <= x <= x1 + 1e-6:
-                pts.append((x, z))
+        for k in range(-reach, reach + 1):
+            if (k + r) % 2 == 0:
+                pts.append((cx + k * half, z))
     return pts
 
 
@@ -591,6 +593,7 @@ def _sofa(b, s):
         z_lo = -bh / 2 + seat_t + 0.08
         z_hi = bh / 2 - 0.05
         pts = _diamond(-inner_w / 2 + 0.06, inner_w / 2 - 0.06, z_lo, z_hi, du, dz)
+        b.smooth["back"] = 55.0
         # grid lines through every button and halfway between the rows: each button pulls a vertex
         xs = sorted({round(u, 4) for u, _ in pts})
         zs = sorted({round(v + k * dz / 2, 4) for _, v in pts for k in (-1, 0, 1)})
@@ -598,7 +601,7 @@ def _sofa(b, s):
                        "centre": [0.0, tp._r(back_y), tp._r(leg_h + base_h + bh / 2)], "r": 0.04,
                        "step": [0.3, 0.3, 0.3], "lines": {"x": xs, "z": zs}, "swell": [0.0, 0.01, 0.0], "slot": "fabric",
                        "top": {"rise": tp._r(top_rise), "kind": "camel"}, "lean": lean,
-                       "tufts": {"face": "-y", "points": [[tp._r(u), tp._r(v)] for u, v in pts], "depth": 0.032,
+                       "tufts": {"face": "-y", "puff": 0.018, "points": [[tp._r(u), tp._r(v)] for u, v in pts], "depth": 0.038,
                                  "radius": 0.026, "pitch": [du, dz], "button": 0.009, "button_slot": "button"},
                        "ridge": {"radius": 0.016, "slot": "wood_x", "lift": 0.007, "y": tp._r(back_t * 0.08), "span": 0.96,
                                  "count": 18}})
@@ -667,9 +670,14 @@ def _bed(b, s):
         zc = rail_top - rail_h + hb_h / 2
         tufts = None
         if style == "victorian" or s["upholstery"] == "buttoned":
-            pts = _diamond(-W / 2 + 0.12, W / 2 - 0.12, -hb_h / 2 + 0.28, hb_h / 2 - 0.1, 0.15, 0.11)
-            tufts = {"face": "-y", "points": [[tp._r(u), tp._r(v)] for u, v in pts], "depth": 0.025, "radius": 0.02,
-                     "pitch": [0.15, 0.11], "button": 0.008, "button_slot": "button"}
+            du = max(0.2, (W - 0.24) / 8)  # at most nine buttons across, however wide the bed
+            dz = du * 0.65
+            z_lo = -hb_h / 2 + 0.28
+            z_hi = min(hb_h / 2 - 0.1, z_lo + 3 * dz)  # at most four rows above the mattress
+            pts = _diamond(-W / 2 + 0.12, W / 2 - 0.12, z_lo, z_hi, du, dz)
+            b.smooth["head"] = 55.0
+            tufts = {"face": "-y", "puff": 0.014, "points": [[tp._r(u), tp._r(v)] for u, v in pts], "depth": 0.03, "radius": 0.02,
+                     "pitch": [tp._r(du), tp._r(dz)], "button": 0.008, "button_slot": "button"}
         b.add("head", {"kind": "soft", "size": [tp._r(W + 0.04), 0.1, tp._r(hb_h)], "centre": [0.0, tp._r(hb_y), tp._r(zc)],
                        "r": 0.035, "step": [0.3, 0.3, 0.2], "swell": [0.0, 0.01, 0.0],
                        "slot": "fabric", "top": {"rise": hb_rise, "kind": "arch"},
@@ -889,32 +897,47 @@ BUILDERS = {"chair": _chair, "armchair": _sofa, "stool": _stool, "table": _table
             "sofa": _sofa, "shelf": _shelf, "cabinet": _cabinet, "wardrobe": _wardrobe, "kitchen_unit": _kitchen}
 
 
+# How each style's wood and cloth look close up: the wood's contrast (late wood against the colour), its open
+# pores, its finish (roughness) and how much its rings wander; the cloth's weave.
+FINISH = {"scandinavian": {"contrast": 0.7, "pores": 0.35, "rough": 0.5, "figure": 0.3, "weave": "wool"},
+          "industrial": {"contrast": 0.55, "pores": 0.7, "rough": 0.55, "figure": 0.5, "weave": "leather"},
+          "victorian": {"contrast": 0.5, "pores": 0.3, "rough": 0.28, "figure": 0.45, "weave": "velvet"},
+          "rustic": {"contrast": 0.55, "pores": 0.85, "rough": 0.62, "figure": 0.7, "weave": "linen"},
+          "modern": {"contrast": 0.6, "pores": 0.2, "rough": 0.35, "figure": 0.3, "weave": "plain"},
+          "japanese": {"contrast": 0.74, "pores": 0.25, "rough": 0.5, "figure": 0.25, "weave": "linen"}}
+
+
 def paint(sheet):
     c = {k: tp.rgb(v) for k, v in sheet["colours"].items()}
     style = sheet["style"]
+    fin = FINISH[style]
     wood = c["wood"]
-    out = {f"wood_{a}": {"kind": "wood", "color": wood, "axis": a.upper(), "grain_scale": 9.0, "roughness": 0.42}
-           for a in ("x", "y", "z")}
-    velvet = style == "victorian"
-    leather = style == "industrial"
-    if leather:
-        out["fabric"] = {"kind": "leather", "color": c["fabric"]}
-    else:
-        out["fabric"] = {"kind": "fabric", "color": c["fabric"], "sheen": 0.35 if velvet else 0.3,
-                         "roughness": 0.7 if velvet else 0.88, "weave": 900.0 if velvet else 400.0}
-    out["piping"] = {**out["fabric"], "color": [v * 0.8 for v in c["fabric"]]}
-    out["button"] = {**out["fabric"], "color": [v * 0.7 for v in c["fabric"]]}
+
+    def board(axis):
+        return {"kind": "board_wood", "color": wood, "axis": axis, "grain_scale": 24.0, "contrast": fin["contrast"],
+                "pores": fin["pores"], "roughness": fin["rough"], "figure": fin["figure"]}
+
+    def cloth(color, weave=None):
+        weave = weave or fin["weave"]
+        if weave == "leather":
+            return {"kind": "aged_leather", "color": color}
+        return {"kind": "upholstery", "color": color, "weave": weave}
+
+    out = {f"wood_{a}": board(a.upper()) for a in ("x", "y", "z")}
+    out["fabric"] = cloth(c["fabric"])
+    out["piping"] = cloth([v * 0.8 for v in c["fabric"]])
+    out["button"] = cloth([v * 0.7 for v in c["fabric"]])
     out["metal"] = {"kind": "metal", "color": c["metal"], "roughness": 0.35}
-    out["brass"] = {"kind": "polished", "color": [0.78, 0.6, 0.3], "roughness": 0.22}
+    out["brass"] = {"kind": "worn_metal", "color": [0.78, 0.6, 0.3], "roughness": 0.2}
     out["rubber"] = {"kind": "rubber"}
     out["accent"] = {"kind": "paint", "color": c["accent"], "roughness": 0.5, "wear": 0.0, "under_metallic": 0.0}
     out["glass"] = {"kind": "glass", "color": [0.02, 0.02, 0.024]}
-    out["mattress"] = {"kind": "fabric", "color": [0.93, 0.92, 0.9], "sheen": 0.3}
-    out["linen"] = {"kind": "fabric", "color": c["accent"], "sheen": 0.3, "weave": 600.0}
-    if style == "modern":  # lacquered fronts and a pale worktop
+    out["mattress"] = cloth([0.93, 0.92, 0.9], "plain")
+    out["linen"] = cloth(c["accent"], "linen")
+    if style == "modern":  # lacquered fronts and a pale worktop stay smooth
         out["worktop_x"] = {"kind": "paint", "color": [0.85, 0.85, 0.83], "roughness": 0.35, "wear": 0.0, "under_metallic": 0.0}
     else:
-        out["worktop_x"] = {"kind": "wood", "color": wood, "axis": "X", "grain_scale": 9.0}
+        out["worktop_x"] = board("X")
     return out
 
 

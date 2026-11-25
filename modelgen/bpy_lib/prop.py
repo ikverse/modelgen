@@ -186,6 +186,22 @@ def _kit(p):
     return obj
 
 
+MATERIALS = {}  # material kinds a path adds: {kind: function(spec) -> material} (bpy_lib.furniture's)
+
+
+def _number_board(obj, value):
+    """Give every corner of a piece the same number (the colour attribute mg_board): a material can read
+    it to make each board its own (bpy_lib.furniture.board_wood)."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    layer = bm.loops.layers.color.get("mg_board") or bm.loops.layers.color.new("mg_board")
+    for f in bm.faces:
+        for loop in f.loops:
+            loop[layer] = (value, (value * 7.0) % 1.0, (value * 13.0) % 1.0, 1.0)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
 BUILDERS = {"box": _box, "cyl": _cyl, "lathe": _lathe, "loft": _loft, "prism": _prism, "tube": _tube, "ball": _ball,
             "kit": _kit}
 OWN_SLOTS = {"kit"}  # a kit's pieces carry their own slots
@@ -212,6 +228,7 @@ def build_part(spec):
             if piece["kind"] not in OWN_SLOTS and not obj.get("mg_own_slots"):
                 set_slot(obj, piece.get("slot") or "body")
             obj[h.NO_BEVEL_KEY] = 1
+            _number_board(obj, (0.137 + len(out) * 0.6180339887) % 1.0)
             out.append(obj)
     if not out:
         raise ValueError(f"part {spec.get('name')} has no pieces")
@@ -262,6 +279,8 @@ def assemble(parts, layout, report_path=None):
 
 def material(spec):
     kind = spec["kind"]
+    if kind in MATERIALS:
+        return MATERIALS[kind](spec)
     c = tuple(spec.get("color") or (0.5, 0.5, 0.5))
     rough = spec.get("roughness")
     if kind == "wood":

@@ -22,8 +22,9 @@ import bpy
 from mathutils import Matrix, Vector
 
 from . import helpers as h
+from . import materials as m
 from . import prop
-from .prop import assemble, build_part, paint  # noqa: F401  (the scripts call kit.build_part, kit.assemble, kit.paint)
+from .prop import build_part, paint  # noqa: F401  (the scripts call kit.build_part, kit.assemble, kit.paint)
 
 AXIS = {"x": 0, "y": 1, "z": 2}
 
@@ -63,20 +64,55 @@ class _Shape:
         self.roll = p.get("roll")
         self.lean = math.radians(p.get("lean", 0.0))
         self.lines = dict(p.get("lines") or {})
-        self.segments = []
+        self.segments = []  # (a, b, kind): a fold between two buttons, or a tail running out from an edge button
+        self.reach = 0.0
         if self.tufts:
             a = AXIS[self.tufts["face"][-1]]
             o = [i for i in range(3) if i != a]
-            for k, ax in enumerate(o):  # grid lines through every button, so each pulls a vertex to its depth
-                self.lines.setdefault("xyz"[ax], sorted({round(pt[k], 4) for pt in self.tufts["points"]}))
             pts = [tuple(v) for v in self.tufts["points"]]
             du, dv = self.tufts.get("pitch", (0.12, 0.12))
-            reach = math.hypot(du / 2, dv / 2) * 1.08
-            if self.tufts.get("pleats", True):
-                for i, a in enumerate(pts):
-                    for b in pts[i + 1:]:
-                        if math.hypot(a[0] - b[0], a[1] - b[1]) <= reach and abs(a[1] - b[1]) > 1e-4:
-                            self.segments.append((a, b))
+            # how far a pillow reaches from its fold: from a diamond's edge to its middle
+            self.reach = (du / 2 * dv) / math.hypot(du / 2, dv)
+            near = math.hypot(du / 2, dv) * 1.08
+            for n, p0 in enumerate(pts):
+                for p1 in pts[n + 1:]:
+                    if math.hypot(p0[0] - p1[0], p0[1] - p1[1]) <= near and abs(p0[1] - p1[1]) > 1e-4:
+                        self.segments.append((p0, p1, "fold"))
+            lo_v, hi_v = min(v for _, v in pts), max(v for _, v in pts)
+            lim = self.h[o[1]] - self.r
+            for u, v in pts:  # the folds that run on from the first and last rows toward the edges
+                if abs(v - hi_v) < 1e-4:
+                    self.segments.append(((u, v), (u, min(lim, v + dv * 0.9)), "tail"))
+                if abs(v - lo_v) < 1e-4:
+                    self.segments.append(((u, v), (u, max(-lim, v - dv * 0.9)), "tail"))
+            # grid lines through every button, the middle of every fold and the middle of every pillow
+            us = sorted({round(u + k * du / 4, 4) for u, _ in pts for k in (-1, 0, 1)})
+            vs = sorted({round(v + k * dv / 2, 4) for _, v in pts for k in (-2, -1, 0, 1, 2)})
+            self.lines["xyz"[o[0]]] = us
+            self.lines["xyz"[o[1]]] = vs
+
+    def tuft_depth(self, u, v):
+        """How deep the cover is pulled at (u, v) of the buttoned face: 1 at a button, most of that
+        along the folds between buttons, rising over each pillow to stand proud of the plain face
+        (a negative depth, as far as the tufts' `puff`) in the middle of its diamond."""
+        best = 0.0
+        reach = self.reach
+        puff = self.tufts.get("puff", 0.0) / max(self.tufts["depth"], 1e-6)
+        nearest = reach
+        for (au, av), (bu, bv), kind in self.segments:
+            ex, ey = bu - au, bv - av
+            ll = ex * ex + ey * ey
+            if ll < 1e-12:
+                continue
+            t = max(0.0, min(1.0, ((u - au) * ex + (v - av) * ey) / ll))
+            d = math.hypot(u - au - t * ex, v - av - t * ey)
+            if d >= reach:
+                continue
+            nearest = min(nearest, d if kind == "fold" else reach - (reach - d) * (1 - t))
+            along = 0.86 + 0.14 * abs(2 * t - 1) ** 1.5 if kind == "fold" else 0.7 * (1 - t) ** 0.8
+            pillow = math.sin(math.pi / 2 * d / reach) ** 0.7
+            best = max(best, along * (1 - pillow))
+        return best - puff * math.sin(math.pi / 2 * nearest / reach)
 
     def rounded(self, p):
         inner = [max(-(hh - self.r), min(hh - self.r, v)) for v, hh in zip(p, self.h)]
@@ -101,7 +137,7 @@ class _Shape:
             v = max(-1.0, min(1.0, q[o[1]] / self.h[o[1]]))
             near = max(0.0, abs(q[a]) / self.h[a]) ** 3
             q[a] += math.copysign(amount, q[a]) * (1 - u * u) * (1 - v * v) * near
-        # tufts: buttons pulled in on one face, pleats between them
+        # tufts: buttons pulled in on one face, a fold from each to its neighbours, a pillow in each diamond
         if self.tufts:
             face = self.tufts["face"]
             a = AXIS[face[-1]]
@@ -109,23 +145,7 @@ class _Shape:
             w = max(0.0, sign * q[a] / self.h[a]) ** 6
             if w > 1e-4:
                 o = [i for i in range(3) if i != a]
-                u, v = q[o[0]], q[o[1]]
-                depth, sigma = self.tufts["depth"], self.tufts["radius"]
-                pin = 0.0
-                for tu, tv in self.tufts["points"]:
-                    d2 = (u - tu) ** 2 + (v - tv) ** 2
-                    if d2 < (4 * sigma) ** 2:
-                        pin = max(pin, math.exp(-d2 / (2 * sigma * sigma)))
-                pleat = 0.0
-                ps = sigma * 0.32
-                for (au, av), (bu, bv) in self.segments:
-                    ex, ey = bu - au, bv - av
-                    ll = ex * ex + ey * ey
-                    t = max(0.0, min(1.0, ((u - au) * ex + (v - av) * ey) / ll))
-                    d2 = (u - au - t * ex) ** 2 + (v - av - t * ey) ** 2
-                    if d2 < (4 * ps) ** 2:
-                        pleat = max(pleat, math.exp(-d2 / (2 * ps * ps)) * 0.45)
-                q[a] -= sign * depth * w * max(pin * pull, pleat)
+                q[a] -= sign * self.tufts["depth"] * w * self.tuft_depth(q[o[0]], q[o[1]])
         # the top edge rises toward the middle
         if self.top:
             rise = self.top["rise"]
@@ -147,31 +167,52 @@ class _Shape:
 
 
 def _grid_box(shape, steps):
-    """The box's surface as quads on a lattice, each vertex mapped through the shape."""
+    """The box's surface on a lattice, each vertex mapped through the shape. Faces are quads, except
+    on a buttoned face: there each cell is split along its deeper diagonal, so every fold is a real
+    edge of the mesh and stays a sharp crease."""
     lines = shape.lines
     xs, ys, zs = (_coords(hh, shape.r, st, lines.get(ax, ())) for hh, st, ax in zip(shape.h, steps, "xyz"))
+    grid = (xs, ys, zs)
     nx, ny, nz = len(xs) - 1, len(ys) - 1, len(zs) - 1
     bm = bmesh.new()
     verts = {}
+    tuft_axis = tuft_index = None
+    if shape.tufts:
+        tuft_axis = AXIS[shape.tufts["face"][-1]]
+        tuft_index = 0 if shape.tufts["face"].startswith("-") else (nx, ny, nz)[tuft_axis]
+        o = [i for i in range(3) if i != tuft_axis]
 
-    def v(i, j, k):
-        key = (i, j, k)
+    def v(key):
         if key not in verts:
+            i, j, k = key
             verts[key] = bm.verts.new(shape((xs[i], ys[j], zs[k])))
         return verts[key]
+
+    def face(keys, axis):
+        if axis == tuft_axis and keys[0][axis] == tuft_index:
+            d = [shape.tuft_depth(grid[o[0]][key[o[0]]], grid[o[1]][key[o[1]]]) for key in keys]
+            if max(d) > 1e-4 or min(d) < -1e-4:
+                if d[0] + d[2] >= d[1] + d[3]:
+                    bm.faces.new((v(keys[0]), v(keys[1]), v(keys[2])))
+                    bm.faces.new((v(keys[0]), v(keys[2]), v(keys[3])))
+                else:
+                    bm.faces.new((v(keys[0]), v(keys[1]), v(keys[3])))
+                    bm.faces.new((v(keys[1]), v(keys[2]), v(keys[3])))
+                return
+        bm.faces.new([v(key) for key in keys])
 
     for i in (0, nx):
         for j in range(ny):
             for k in range(nz):
-                bm.faces.new((v(i, j, k), v(i, j + 1, k), v(i, j + 1, k + 1), v(i, j, k + 1)))
+                face(((i, j, k), (i, j + 1, k), (i, j + 1, k + 1), (i, j, k + 1)), 0)
     for j in (0, ny):
         for i in range(nx):
             for k in range(nz):
-                bm.faces.new((v(i, j, k), v(i + 1, j, k), v(i + 1, j, k + 1), v(i, j, k + 1)))
+                face(((i, j, k), (i + 1, j, k), (i + 1, j, k + 1), (i, j, k + 1)), 1)
     for k in (0, nz):
         for i in range(nx):
             for j in range(ny):
-                bm.faces.new((v(i, j, k), v(i + 1, j, k), v(i + 1, j + 1, k), v(i, j + 1, k)))
+                face(((i, j, k), (i + 1, j, k), (i + 1, j + 1, k), (i, j + 1, k)), 2)
     return prop.mesh_object(bm, "soft")
 
 
@@ -261,3 +302,178 @@ def soft(p):
 
 
 prop.BUILDERS["soft"] = soft
+
+
+def assemble(parts, layout, report_path=None):
+    """prop.assemble, then the buttoned parts shaded so that each pillow is one smooth swell and each
+    fold a hard crease: only edges bent more than the layout's angle for that part stay sharp."""
+    report = prop.assemble(parts, layout, report_path)
+    for name, angle in (layout.get("smooth") or {}).items():
+        obj = parts.get(name)
+        if obj is None:
+            continue
+        me = obj.data
+        if "custom_normal" in me.attributes:  # the weighted normals a finished part carries
+            me.attributes.remove(me.attributes["custom_normal"])
+        me.shade_smooth()
+        if hasattr(me, "set_sharp_from_angle"):
+            me.set_sharp_from_angle(angle=math.radians(angle))
+    return report
+
+
+# --- materials: what furniture is made of, with the texture a close look shows -----------------------
+
+def _vec(nt, op, a, b=None, scale=None):
+    node = nt.nodes.new("ShaderNodeVectorMath")
+    node.operation = op
+    for i, val in enumerate((a, b)):
+        if val is None:
+            continue
+        if isinstance(val, tuple):
+            node.inputs[i].default_value = val
+        else:
+            nt.links.new(val, node.inputs[i])
+    if scale is not None:
+        node.inputs["Scale"].default_value = scale
+    return node.outputs[0]
+
+
+def _mapped(nt, vector, scale):
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = scale
+    nt.links.new(vector, mp.inputs["Vector"])
+    return mp.outputs["Vector"]
+
+
+def _object_coords(nt):
+    return nt.nodes.new("ShaderNodeTexCoord").outputs["Object"]
+
+
+def board_wood(spec):
+    """Wood as boards show it: growth rings and fine fibres along the grain, open pores, and every
+    board cut from its own part of the tree (each piece carries a number, mg_board, that moves the
+    pattern and shifts its tone), so two boards side by side never match like one printed sheet.
+    contrast: how dark the late wood is against the colour (rustic is stronger); pores: 0 to 1."""
+    color = m._linear(tuple(spec.get("color") or (0.42, 0.26, 0.14)))
+    contrast = float(spec.get("contrast", 0.55))
+    rough = float(spec.get("roughness", 0.45))
+    grain = float(spec.get("grain_scale", 16.0))
+    axis = str(spec.get("axis", "X")).upper()
+    mat, nt, bsdf = m._new("wood", color, 0.0, rough)
+    board = nt.nodes.new("ShaderNodeAttribute")
+    board.attribute_name = "mg_board"
+    shifted = _vec(nt, "ADD", _object_coords(nt), _vec(nt, "SCALE", board.outputs["Color"], scale=7.3))
+    stretch = {"X": (0.05, 1.0, 1.0), "Y": (1.0, 0.05, 1.0), "Z": (1.0, 1.0, 0.05)}[axis]
+    vec = _mapped(nt, shifted, tuple(v * grain / m.RING_DENSITY for v in stretch))
+    warp = m._noise(nt, vec, 1.3, 4.0, 0.6)
+    warped = _vec(nt, "ADD", vec, _vec(nt, "SCALE", warp.outputs["Color"], scale=float(spec.get("figure", 0.4))))
+    wave = nt.nodes.new("ShaderNodeTexWave")
+    wave.wave_type = "BANDS"  # straight boards: plain-sawn lines along the grain, never a ring's bullseye
+    wave.bands_direction = {"X": "Y", "Y": "X", "Z": "X"}[axis]
+    wave.wave_profile = "SIN"  # soft early and late wood; a saw's hard edge reads as a joint between slats
+    wave.inputs["Scale"].default_value = 1.0
+    wave.inputs["Distortion"].default_value = float(spec.get("distortion", 3.5))
+    wave.inputs["Detail"].default_value = 3.0
+    nt.links.new(warped, wave.inputs["Vector"])
+    fibres = m._noise(nt, _mapped(nt, shifted, tuple(v * grain * 30 for v in stretch)), 1.0, 3.0)
+    fac = m._math(nt, "ADD", m._math(nt, "MULTIPLY", wave.outputs["Fac"], 0.3),
+                  m._math(nt, "MULTIPLY", fibres.outputs["Fac"], 0.7))
+    base = m._ramp(nt, fac, m._scaled(color, contrast), m._scaled(color, 1.08), 0.15, 0.85)
+    # each board its own tone
+    sep = nt.nodes.new("ShaderNodeSeparateColor") if hasattr(bpy.types, "ShaderNodeSeparateColor") else \
+        nt.nodes.new("ShaderNodeSeparateRGB")
+    nt.links.new(board.outputs["Color"], sep.inputs[0])
+    tone = m._map_range(nt, sep.outputs[0], 0.86, 1.1)
+    toned = _vec(nt, "SCALE", base, scale=1.0)
+    nt.links.new(tone, toned.node.inputs["Scale"])
+    # pores: short dark dashes along the grain
+    pores = m._noise(nt, _mapped(nt, shifted, tuple((14.0 if v < 0.5 else 900.0) for v in stretch)), 1.0, 1.0)
+    pore = m._map_range(nt, pores.outputs["Fac"], 0.0, 1.0, 0.62, 0.7)
+    pore = m._math(nt, "MULTIPLY", pore, float(spec.get("pores", 0.5)))
+    nt.links.new(m._mix_color(nt, pore, toned, m._scaled(color, contrast * 0.7)), m._socket(bsdf, "base_color"))
+    nt.links.new(m._map_range(nt, fac, rough + 0.1, rough - 0.06), m._socket(bsdf, "roughness"))
+    height = m._math(nt, "SUBTRACT", fac, m._math(nt, "MULTIPLY", pore, 1.5))
+    m._bump(nt, bsdf, height, 0.12, 0.0006)
+    return mat
+
+
+def upholstery(spec):
+    """An upholstery cloth. weave: "velvet" (a short pile: no threads, lighter where it turns away
+    from the eye, brushed darker and lighter in patches), "wool" (a chunky two-thread weave), "linen"
+    (a finer weave with slubs: uneven threads), "plain" (a smooth tight weave)."""
+    color = m._linear(tuple(spec.get("color") or (0.3, 0.32, 0.36)))
+    weave = spec.get("weave", "wool")
+    rough = float(spec.get("roughness", 0.9))
+    mat, nt, bsdf = m._new("upholstery", color, 0.0, rough)
+    m._set(bsdf, "specular", 0.15)
+    coords = _object_coords(nt)
+    patches = m._noise(nt, _mapped(nt, coords, (9.0, 9.0, 9.0)), 1.0, 3.0, 0.6)
+    if weave == "velvet":
+        m._set(bsdf, "sheen", 0.45)
+        tone = m._ramp(nt, patches.outputs["Fac"], m._scaled(color, 0.72), m._scaled(color, 1.12), 0.3, 0.7)
+        facing = nt.nodes.new("ShaderNodeLayerWeight")
+        facing.inputs["Blend"].default_value = 0.35
+        pile = m._map_range(nt, facing.outputs["Facing"], 0.0, 0.4, 0.5, 1.0)
+        nt.links.new(m._mix_color(nt, pile, tone, m._scaled(color, 1.45)), m._socket(bsdf, "base_color"))
+        nap = m._noise(nt, _mapped(nt, coords, (700.0, 700.0, 700.0)), 1.0, 2.0)
+        m._bump(nt, bsdf, m._math(nt, "ADD", nap.outputs["Fac"], m._math(nt, "MULTIPLY", patches.outputs["Fac"], 2.0)),
+                0.2, 0.0005)
+        return mat
+    m._set(bsdf, "sheen", float(spec.get("sheen", 0.4)))
+    # no regular thread lines: at a render's size they beat against the pixels. Wool is nubs (cells), linen
+    # is slubs (uneven threads running both ways), a plain weave is a fine even grain.
+    if weave == "wool":
+        cells = nt.nodes.new("ShaderNodeTexVoronoi")
+        cells.inputs["Scale"].default_value = 260.0
+        nt.links.new(coords, cells.inputs["Vector"])
+        fac = m._map_range(nt, cells.outputs["Distance"], 1.0, 0.0, 0.0, 0.6)
+        strength, distance = 0.7, 0.0012
+    elif weave == "linen":
+        a = m._noise(nt, _mapped(nt, coords, (22.0, 420.0, 420.0)), 1.0, 2.0)
+        b = m._noise(nt, _mapped(nt, coords, (420.0, 22.0, 22.0)), 1.0, 2.0)
+        fac = m._math(nt, "MULTIPLY", m._math(nt, "ADD", a.outputs["Fac"], b.outputs["Fac"]), 0.5)
+        strength, distance = 0.55, 0.0008
+    else:
+        fine = m._noise(nt, _mapped(nt, coords, (800.0, 800.0, 800.0)), 1.0, 2.0)
+        fac = fine.outputs["Fac"]
+        strength, distance = 0.2, 0.0004
+    tone = m._ramp(nt, patches.outputs["Fac"], m._scaled(color, 0.84), m._scaled(color, 1.1), 0.3, 0.7)
+    thread = m._ramp(nt, fac, m._scaled(color, 0.7), m._scaled(color, 1.12), 0.3, 0.75)
+    nt.links.new(m._mix_color(nt, m._math(nt, "ADD", 0.5, 0.0), tone, thread), m._socket(bsdf, "base_color"))
+    m._bump(nt, bsdf, fac, strength, distance)
+    return mat
+
+
+def aged_leather(spec):
+    """Leather with its pebbled grain, lighter where it is rubbed and darker down in the tufts and folds."""
+    color = tuple(spec.get("color") or (0.32, 0.18, 0.1))
+    mat = m.leather(color=color, roughness=float(spec.get("roughness", 0.5)), grain_scale=240.0, name="leather")
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    base = m._socket(bsdf, "base_color")
+    current = base.links[0].from_socket
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    fold = m._map_range(nt, geo.outputs["Pointiness"], 1.0, 0.0, 0.44, 0.5)   # hollows only; flat faces read 0.5
+    rub = m._map_range(nt, geo.outputs["Pointiness"], 0.0, 1.0, 0.5, 0.58)
+    lin = m._linear(color)
+    dark = m._mix_color(nt, fold, current, m._scaled(lin, 0.45))
+    nt.links.new(m._mix_color(nt, m._math(nt, "MULTIPLY", rub, 0.5), dark, m._scaled(lin, 1.5)), base)
+    return mat
+
+
+def worn_metal(spec):
+    """Brass or steel fittings that have been handled: polished, with duller, darker patches."""
+    color = m._linear(tuple(spec.get("color") or (0.78, 0.6, 0.3)))
+    rough = float(spec.get("roughness", 0.2))
+    mat, nt, bsdf = m._new("worn_metal", color, 1.0, rough)
+    coords = _object_coords(nt)
+    wear = m._noise(nt, _mapped(nt, coords, (90.0, 90.0, 90.0)), 1.0, 4.0, 0.65)
+    nt.links.new(m._ramp(nt, wear.outputs["Fac"], m._scaled(color, 0.6), color, 0.35, 0.65), m._socket(bsdf, "base_color"))
+    nt.links.new(m._map_range(nt, wear.outputs["Fac"], rough + 0.28, rough, 0.35, 0.65), m._socket(bsdf, "roughness"))
+    brush = m._noise(nt, _mapped(nt, coords, (30.0, 30.0, 1500.0)), 1.0, 1.0)
+    m._bump(nt, bsdf, brush.outputs["Fac"], 0.08, 0.0002)
+    return mat
+
+
+prop.MATERIALS.update({"board_wood": board_wood, "upholstery": upholstery, "aged_leather": aged_leather,
+                       "worn_metal": worn_metal})

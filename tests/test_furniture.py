@@ -26,7 +26,7 @@ def path():
 def test_the_path_joins_the_furniture_family_and_comes_after_the_catalogue():
     p = path()
     assert p.family == "furniture" and p.sheet_key == "furniture" and not p.before_library
-    assert families.budget("furniture") == tf.TRIANGLES == 8000
+    assert families.budget("furniture") == tf.TRIANGLES == 12000
     for text in ("a wooden chair", "a buttoned Victorian sofa", "a garden chair", "an oak dining table", "a wardrobe",
                  "a chest of drawers", "a kitchen cabinet", "a bookcase", "a king bed"):
         assert path_registry.for_text(text, early=False) is p, text
@@ -153,6 +153,41 @@ def test_a_victorian_sofa_is_buttoned_piped_and_on_castors():
     assert all(a.get("roll") for a in lay["parts"]["arms"]["pieces"])
     assert sum(1 for p in lay["parts"]["legs"]["pieces"] if p["slot"] == "brass") == 8  # four castors, cup and wheel
     assert tf.describe(sheet) == "a Victorian sofa, buttoned, 2 m wide"
+
+
+def test_buttons_sit_on_a_true_diamond_grid():
+    du, dz = 0.16, 0.1
+    pts = tf._diamond(-0.75, 0.75, 0.0, 0.4, du, dz)
+    rows = sorted({round(z, 4) for _, z in pts})
+    assert len(rows) == 5
+    for r, z in enumerate(rows):  # every other row is shifted by exactly half a button
+        xs = sorted(x for x, zz in pts if abs(zz - z) < 1e-6)
+        assert all(abs((b - a) - du) < 1e-9 for a, b in zip(xs, xs[1:]))
+        assert abs((xs[0] / (du / 2)) % 2 - (r % 2)) < 1e-6
+    # an inner button's four neighbours lie on its diagonals: the folds make diamonds, not zigzags
+    inner = next(p for p in pts if abs(p[0]) < 1e-9 and abs(p[1] - 0.2) < 1e-9)
+    near = [q for q in pts if q != inner and abs(q[0] - inner[0]) <= du / 2 + 1e-9 and abs(q[1] - inner[1]) <= dz + 1e-9]
+    assert sorted((round(q[0] - inner[0], 3), round(q[1] - inner[1], 3)) for q in near) ==         [(-0.08, -0.1), (-0.08, 0.1), (0.08, -0.1), (0.08, 0.1)]
+
+
+def test_a_buttoned_back_has_folds_pillows_and_a_crease_angle():
+    sheet, _ = tf.clean(json.loads((FIXTURES / "furniture_victorian_sofa.json").read_text()))
+    lay = tf.layout(sheet)
+    tufts = lay["parts"]["back"]["pieces"][0]["tufts"]
+    assert tufts["depth"] >= 0.03 and tufts["puff"] >= 0.015 and tufts["pitch"] == [0.16, 0.1]
+    assert lay["smooth"] == {"back": 55.0}  # pillows shade smooth, folds stay creases
+    assert '"smooth":{"back":55.0}' in tf.scripts(sheet)["assembly.py"]
+
+
+def test_each_style_has_its_own_wood_and_cloth():
+    kinds = {}
+    for style in tf.STYLES:
+        paint = tf.paint(tf.clean({"type": "sofa", "style": style})[0])
+        assert paint["wood_x"]["kind"] == "board_wood" and paint["wood_x"]["axis"] == "X" and paint["wood_z"]["axis"] == "Z"
+        kinds[style] = paint["fabric"].get("weave") or paint["fabric"]["kind"]
+    assert kinds == {"scandinavian": "wool", "industrial": "aged_leather", "victorian": "velvet", "rustic": "linen",
+                     "modern": "plain", "japanese": "linen"}
+    assert tf.FINISH["rustic"]["pores"] > tf.FINISH["modern"]["pores"]
 
 
 def _report(lay):

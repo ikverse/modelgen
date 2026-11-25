@@ -204,6 +204,7 @@ class Model:
         self.joins = []
         self.facts = {}
         self.roles = {}
+        self.smooth = {}  # part -> the angle in degrees under which its edges shade smooth (buttoned upholstery)
 
     def add(self, part, *pieces, role=None):
         self.parts.setdefault(part, []).extend(pieces)
@@ -221,7 +222,7 @@ class Model:
         names = [n for n, p in self.parts.items() if p]
         joins = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]]  # one object: its parts are all joined
         return {"parts": {n: {"pieces": self.parts[n]} for n in names}, "joins": joins,
-                "facts": self.facts, "roles": self.roles, "paint": paint}
+                "facts": self.facts, "roles": self.roles, "paint": paint, "smooth": self.smooth}
 
 
 def _json(obj):
@@ -274,7 +275,8 @@ def write_scripts(lay, what, noun, module="prop"):
     code = {}
     for name, p in lay["parts"].items():
         code[f"parts/{name}.py"] = PART.format(what=what, noun=noun, module=module, spec=_json({"name": name, **p}))
-    code["assembly.py"] = ASSEMBLY.format(what=title, module=module, spec=_json({"joins": lay["joins"]}))
+    code["assembly.py"] = ASSEMBLY.format(what=title, module=module,
+                                          spec=_json({"joins": lay["joins"], "smooth": lay.get("smooth") or {}}))
     code["materials.py"] = MATERIALS.format(what=title, module=module, spec=_json(lay["paint"]))
     return code
 

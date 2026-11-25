@@ -45,6 +45,7 @@ PATH = SheetPath(
     checks=tf.checks,
     size=tf.size,
     kinds=tf.kinds,
-    family_entry={"words": r"settees?|loveseats?|chests? of drawers|bedside tables?|kitchen units?|kitchen cabinets?|"
+    family_entry={"budget": tf.TRIANGLES,
+                  "words": r"settees?|loveseats?|chests? of drawers|bedside tables?|kitchen units?|kitchen cabinets?|"
                            r"bookshel(f|ves)"},
 )
