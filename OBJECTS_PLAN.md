@@ -733,7 +733,7 @@ git-ignored `library` folder, which this worktree does not have.
   on the people rig (today both still come from the creature path's old pieces, which are poor).
 - Route B: designed heads for bird, bovine and feline; two-legged, serpent and blob plans still use
   the first build's tubes for the body (only their reptile and beast heads are the new ones).
-- Route C (robots, golems, toys): still the first build's plates.
+- Route C (robots, golems, toys): still the first build's plates (rebuilt in the fifth round, below).
 - Statues: a "horse statue" or a "robot dog" does not reach the creature path, because the router
   takes the last family word ("statue", "dog"). It needs a per-path match in the frame.
 
@@ -777,6 +777,22 @@ git-ignored `library` folder, which this worktree does not have.
   edges, overlap shadow, relief and stains. Judged on renders. Still wrong: its eyes are a living
   person's, and there are no loose strip ends.
 - Not re-run: the people path's Blender tests; exports of these two were not opened.
+
+**Fifth round, robots and golems, route C (2026-11-25)** (`samples_robot_golem.jpg`)
+- The first build's robot came out as scattered pieces and failed four checks (its plates were never
+  scaled with the rest). Rebuilt in `tools/creature_hard.py`; the old plate code is gone.
+- Robot (finish `hard`): painted armour shells with bevels and panel lines over a dark frame, a ball or
+  a hinge at every joint, a helmet with a dark visor and lit eyes, a chest light, hands with separate
+  fingers, flat feet. Parts: body, frame, accent, core, eyes. Paint with grime in the recesses and
+  worn edges. Passes every check, 8,900 triangles.
+- Golem (new finish `rock`; `stone` stays the statue): boulders cut with flat faces, one or more to a
+  bone, the right side the mirror of the left, a glowing core in the gaps; rock with cracks, pale
+  edges, moss and dust on top. Passes every check, 3,300 triangles.
+- Every piece hangs on one bone, so nothing stretches in the clips.
+- Still wrong: the robot is plain and toy-like (clean paint, the wear hardly shows, no cables or
+  pistons); the golem's joints are plain glowing balls and its rocks are all of one roundish kind.
+- Not judged: the robot dog (same pieces, built by the generic link), plush toys (untouched). Exports
+  of these two were not opened.
 
 **What Phase 3 must join**
 1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a

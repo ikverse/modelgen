@@ -155,3 +155,38 @@ def test_dragon_builds_and_passes_its_checks(tmp_path):
     found = kit_samples.run_sheet(paths.get("creature"), raw, tmp_path / "dragon", "creature_dragon")
     assert found["error"] is None, found["error"]
     assert found["ok"], found["failing"]
+
+
+# --- route C: robots and golems by designed pieces ----------------------------------------------
+
+@pytest.mark.parametrize("kind, finish, parts", [("robot", "hard", {"body", "frame", "accent", "core", "eyes"}),
+                                                 ("golem", "rock", {"body", "core", "eyes"})])
+def test_a_robot_and_a_golem_are_designed_pieces_each_on_one_bone(kind, finish, parts):
+    sheet, _ = creature.clean({"type": kind})
+    assert sheet["finish"] == finish and sheet["measures"]["tail"] == 0
+    lay = creature.layout(sheet)
+    assert set(lay["parts"]) == parts
+    bones = {b["name"] for b in lay["bones"] if b["deform"]}
+    assert all(p["bone"] in bones for p in lay["prims"])
+    assert not any(p["kind"] == "box" for p in lay["prims"])
+    assert abs(lay["facts"]["crown"][2] - sheet["size"]) < 1e-3          # the crown is the standing height
+    tris = sum(creature.prim_triangles(p, lay["ring"], lay["facts"]["ref"]) for p in lay["prims"])
+    assert tris < lay["budget"]
+
+
+def test_a_golem_is_the_same_on_both_sides():
+    sheet, _ = creature.clean({"type": "golem", "seed": 9})
+    lay = creature.layout(sheet)
+    left = [p for p in lay["prims"] if p["bone"].endswith("_l")]
+    right = [p for p in lay["prims"] if p["bone"].endswith("_r")]
+    assert left and len(left) == len(right)
+    for a, b in zip(left, right):
+        assert a.get("seed") == b.get("seed")
+        pa, pb = (a.get("pts") or [a["at"]]), (b.get("pts") or [b["at"]])
+        assert all(abs(x[0] + y[0]) < 1e-6 and abs(x[1] - y[1]) < 1e-6 for x, y in zip(pa, pb))
+    assert all(p.get("sym") for p in lay["prims"] if p["kind"] == "rock" and not p["bone"].endswith(("_l", "_r")))
+
+
+def test_the_same_golem_sheet_gives_the_same_golem():
+    sheet, _ = creature.clean({"type": "golem", "seed": 9})
+    assert creature.layout(sheet) == creature.layout(sheet)

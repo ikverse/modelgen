@@ -21,17 +21,20 @@ import re
 
 from ..paths import SheetError
 from . import creature_forms as cf
+from . import creature_hard as ch
 
 PLANS = ("biped", "quadruped", "serpent", "blob")
 PLAN_WORDS = {"biped": "two legs", "quadruped": "four legs", "serpent": "serpent", "blob": "blob"}
-FINISHES = ("skin", "scales", "fur", "plush", "hard", "bone", "wrapped", "stone", "bronze")
+FINISHES = ("skin", "scales", "fur", "plush", "hard", "rock", "bone", "wrapped", "stone", "bronze")
 FINISH_WORDS = {"skin": "smooth skin", "scales": "scaled skin", "fur": "a shaggy coat: tufts along the neck, back, "
                 "cheeks, forearms and tail, fur drawn on the skin", "plush": "soft plush, a toy", "hard":
-                "hard plates with bevels and panel lines, each tied to one bone (a robot, a golem, a toy)",
+                "painted armour shells with bevels and panel lines over a dark frame, a joint at every bone (a robot)",
+                "rock": "rock boulders round a glowing core, one or more to a bone (a golem)",
                 "bone": "bare bones (a skeleton)", "wrapped": "wrapped in bandages (a mummy)",
                 "stone": "a stone statue on a plinth, no skeleton", "bronze": "a bronze statue on a plinth, no skeleton"}
 STATUE = ("stone", "bronze")
-RIGID = ("hard", "bone")
+RIGID = ("hard", "bone", "rock")
+PIECES = ("hard", "rock")      # built by creature_hard
 HEADS = ("beast", "reptile", "bird", "round", "insect", "skull")
 WINGS = ("none", "bat", "feather", "insect")
 HORNS = ("straight", "curved", "swept", "ram")
@@ -120,8 +123,9 @@ PRESETS = {
               "tail_tip": "spade", "claws": True, "measures": {"tail": 0.9, "girth": 0.25, "limb": 0.048, "hunch": 10},
               "colours": {"main": "#7a1f1a", "belly": "#5a1612", "accent": "#1a1412", "eyes": "#ffcc33",
                           "membrane": "#4a1410"}},
-    "golem": {"plan": "biped", "finish": "hard", "size": 3.0, "head": {"shape": "round", "snout": 0.0},
-              "measures": {"girth": 0.34, "limb": 0.08, "arms": 0.5, "head": 0.11, "neck": 0.02, "torso": 0.33},
+    "golem": {"plan": "biped", "finish": "rock", "size": 3.0, "head": {"shape": "round", "snout": 0.0},
+              "measures": {"girth": 0.36, "limb": 0.075, "arms": 0.52, "head": 0.165, "neck": 0.015, "torso": 0.36,
+                           "tail": 0.0, "hunch": 7},
               "colours": {"main": "#77736a", "belly": "#5f5b54", "accent": "#3fb0d0", "eyes": "#5ad1ff"}},
     "mummy": {"plan": "biped", "finish": "wrapped", "size": 1.75, "head": {"shape": "round", "snout": 0.05},
               "measures": {"girth": 0.19, "limb": 0.037},
@@ -154,7 +158,8 @@ PRESETS = {
                   "measures": {"body_length": 1.3, "neck": 0.25, "head": 0.32, "tail": 0.25, "girth": 0.45, "limb": 0.07},
                   "colours": {"main": "#d8dadc", "belly": "#2a2c30", "accent": "#ffb020", "eyes": "#5ad1ff"}},
     "robot": {"plan": "biped", "finish": "hard", "size": 1.6, "head": {"shape": "round", "snout": 0.0},
-              "measures": {"girth": 0.26, "limb": 0.05, "head": 0.15},
+              "measures": {"girth": 0.27, "limb": 0.046, "head": 0.125, "neck": 0.03, "torso": 0.31, "arms": 0.44,
+                           "tail": 0.0, "hunch": 0},
               "colours": {"main": "#c8ccd0", "belly": "#3a3e44", "accent": "#ff7a20", "eyes": "#5ad1ff"}},
     "toy": {"plan": "biped", "finish": "plush", "style": "stylised", "size": 0.4, "head": {"shape": "round", "ears": "round"},
             "measures": {"girth": 0.3, "limb": 0.07, "head": 0.26, "arms": 0.36},
@@ -366,7 +371,7 @@ def clean(raw):
             "jaw_open": _r(_number(h_in.get("jaw_open"), "creature.head.jaw_open", (0.0, 0.0, 35.0), assumed, default=0.0)),
             "ears": _choice(h_in.get("ears"), "creature.head.ears", EARS, "none"),
             "crest": _choice(h_in.get("crest"), "creature.head.crest", CRESTS, "none"),
-            "teeth": bool(h_in.get("teeth", hs.get("teeth", False))) and out["finish"] not in ("plush", "hard")}
+            "teeth": bool(h_in.get("teeth", hs.get("teeth", False))) and out["finish"] not in ("plush", "hard", "rock")}
     e_in = h_in.get("eyes") or {}
     if not isinstance(e_in, dict):
         raise CreatureError("creature.head.eyes must be {count, size, glow}")
@@ -376,7 +381,7 @@ def clean(raw):
         assumed.append(f"eyes: {count} (eyes come in pairs, or one alone)")
     head["eyes"] = {"count": count, "size": _r(_number(e_in.get("size"), "creature.head.eyes.size",
                                                         (0.05, hs["eyes"], 0.6), assumed, default=hs["eyes"])),
-                    "glow": bool(e_in.get("glow", out["finish"] in ("hard", "bone")))}
+                    "glow": bool(e_in.get("glow", out["finish"] in ("hard", "bone", "rock")))}
     o_in = h_in.get("horns") or {}
     if not isinstance(o_in, dict):
         raise CreatureError("creature.head.horns must be {count, kind, length}")
@@ -528,6 +533,8 @@ def _head(g, base, F, U, rc, bone_parent, side_scale=1.0):
     if S[0] < 0:
         S = mul(S, -1)
     stylised = s["style"] == "stylised"
+    if s["finish"] in PIECES:
+        return ch.head(g, base, F, U, rc, bone_parent)
     if shape in cf.HEADS and g.s["finish"] not in RIGID:
         made = cf.designed_head(g, base, F, U, rc, bone_parent, add, mul, norm, cross)
         _head_extras(g, made["at"](0.24, 0, 0.32), F, U, S, rc * 0.92, h)
@@ -653,7 +660,7 @@ def _head_extras(g, C, F, U, S, rc, h):
                 g.cone(b0, add(b0, mul(d, rc * (1.0 - 0.2 * k))), rc * 0.25, "horns", "head", flat=0.15, up=U, segs=3)
 
 def _rigid_head(g, C, F, U, S, rc, sl, hinge, jaw_end):
-    """A hard or bone head: a bevelled shell (a robot's helmet, a skull), a separate jaw piece."""
+    """A bone head: a skull, a separate jaw piece."""
     if g.s["finish"] == "bone":   # a skull: the rounded cranium, the face under its front, a U-shaped jaw
         g.tube([add(C, mul(F, -rc * 0.95)), add(C, mul(F, -rc * 0.45)), C, add(C, mul(F, rc * 0.5)), add(C, mul(F, rc * 0.85))],
                [rc * 0.5, rc * 0.88, rc * 0.95, rc * 0.82, rc * 0.48], "body", "head", flat=1.08, up=U)
@@ -669,11 +676,6 @@ def _rigid_head(g, C, F, U, S, rc, sl, hinge, jaw_end):
                            mul(U, -rc * (0.55 + 0.45 * math.cos(th)))))
         g.tube(pts, [rc * 0.12] * len(pts), "body", "jaw", flat=1.6, up=U)
         g.prims[-1]["ring"] = 8
-    else:
-        g.prims.append({"kind": "box", "part": "body", "bone": "head", "a": add(C, mul(F, -rc * 0.9)),
-                        "b": add(C, mul(F, rc * 0.9 + sl * 0.5)), "r": rc * 0.95, "flat": 1.05, "up": U, "sides": 8})
-        g.prims.append({"kind": "box", "part": "body", "bone": "jaw", "a": add(hinge, mul(F, rc * 0.1)),
-                        "b": jaw_end, "r": rc * 0.38, "flat": 0.55, "up": U, "sides": 8})
 
 
 def _limb_end(g, bone, F, r, toes=3):
@@ -1237,8 +1239,11 @@ def _blob(g):
 
 
 def _rigid_pieces(g):
-    """Hard plates or bare bones: every deforming bone gets its own piece, tied to it alone."""
+    """Armour shells, rocks or bare bones: every deforming bone gets its own pieces, tied to it alone."""
     s = g.s
+    if s["finish"] in PIECES:
+        ch.pieces(g)
+        return
     bone_finish = s["finish"] == "bone"
     for b in g.bones:
         if not b["deform"] or b["role"] in ("head", "jaw", "wing_finger", "wing_upper", "wing_fore"):
@@ -1261,12 +1266,6 @@ def _rigid_pieces(g):
                 g.tube([a, lerp(a, c, 0.1), lerp(a, c, 0.5), lerp(a, c, 0.9), c],
                        [rr * 0.42, rr * 0.27, rr * 0.22, rr * 0.27, rr * 0.4], "body", b["name"])
                 g.prims[-1]["ring"] = 10
-        else:
-            g.prims.append({"kind": "box", "part": "body", "bone": b["name"], "a": a, "b": c,
-                            "r": (r0 + r1) / 2 * 0.96, "r0": r0 * 0.96, "r1": r1 * 0.96, "flat": b["flat"],
-                            "sides": 8, "groove": g.detail == "full"})
-            if b["parent"] and g.by.get(b["parent"], {}).get("deform") and b["role"] not in ("spine", "neck"):
-                g.sphere(a, r0 * 0.92, "body", b["name"])
 
 
 def _cage(b):
@@ -1549,8 +1548,8 @@ def prim_triangles(p, ring, ref):
         return len(p["rings"]) * len(p["rings"][0]) * 2
     if k == "cut":
         return 0
-    if k == "box":
-        return int(p.get("sides", 8)) * (8 if p.get("groove") else 4) * 2 + 4 * int(p.get("sides", 8))
+    if k == "rock":
+        return 320 if p.get("fine", 2) >= 2 else 80
     return 12
 
 
@@ -1581,7 +1580,8 @@ def plan_entries(sheet):
     about = {"body": "the body: tubes round the bone graph merged into one skin" if sheet["finish"] not in RIGID else
              "the body: one piece per bone, each tied to its bone", "eyes": "the eyes", "horns":
              "horns, claws, spines and the tail's tip", "teeth": "the teeth", "wings": "the wings: arm, fingers and membrane",
-             "plinth": "the statue's plinth"}
+             "plinth": "the statue's plinth", "frame": "the dark frame and the joints", "accent":
+             "the plates in the accent colour", "core": "what glows: the core between the rocks, a chest light"}
     return [{"name": p, "description": f"{about.get(p, p)}, built by the creature path from its sheet"} for p in lay["parts"]]
 
 

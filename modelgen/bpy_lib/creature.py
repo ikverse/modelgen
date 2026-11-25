@@ -16,6 +16,7 @@ plinth. Here:
 
 import json
 import math
+import random
 
 import bmesh
 import bpy
@@ -27,7 +28,8 @@ from . import helpers as h
 from . import materials as m
 
 STATUE = ("stone", "bronze")
-RIGID = ("hard", "bone")
+RIGID = ("hard", "bone", "rock")
+PIECES = ("hard", "rock")      # designed pieces, one bone each (tools/creature_hard.py)
 IDLE_FRAMES = 72
 WALK_FRAMES = 32
 FLY_FRAMES = 24
@@ -204,22 +206,67 @@ def sphere(bm, at, r, segs=16, group=None, deform=None):
     return made["verts"]
 
 
-def plate(bm, p, ring, group, deform):
-    """A hard piece on one bone: an eight-sided bevelled shell from its head to its tail, a panel
-    groove round its middle, chamfered ends."""
-    a, b = _V(p["a"]), _V(p["b"])
-    r0, r1 = float(p.get("r0", p["r"])), float(p.get("r1", p["r"]))
-    L = (b - a).length
-    if L < 1e-6:
-        return
-    d = (b - a).normalized()
-    sides = int(p.get("sides", 8))
-    stations = [(0.0, 0.72), (0.07, 1.0), (0.46, 1.0), (0.48, 0.92), (0.52, 0.92), (0.54, 1.0), (0.93, 1.0), (1.0, 0.72)] \
-        if p.get("groove") else [(0.0, 0.72), (0.07, 1.0), (0.93, 1.0), (1.0, 0.72)]
-    pts = [a + d * (L * t) for t, _ in stations]
-    radii = [(r0 + (r1 - r0) * t) * k for t, k in stations]
-    flats = [float(p.get("flat", 1.0))] * len(pts)
-    tube(bm, pts, radii, flats, ring=sides, round_ends=(False, False), up=p.get("up"), dense=1, group=group, deform=deform)
+_ICO_MIRROR = {}
+
+
+def _ico_mirror(fine):
+    """Which of an icosphere's own axes it is the same across (0 or 1), found once."""
+    if fine not in _ICO_MIRROR:
+        tmp = bmesh.new()
+        bmesh.ops.create_icosphere(tmp, subdivisions=fine, radius=1.0)
+        have = {tuple(round(c, 3) for c in v.co) for v in tmp.verts}
+        _ICO_MIRROR[fine] = 0 if all((-x, y, z) in have for x, y, z in have) else 1
+        tmp.free()
+    return _ICO_MIRROR[fine]
+
+
+def rock(bm, p, group, deform):
+    """A boulder: a ball cut by flat faces at random (the same every time from its seed), then set to
+    its half-sizes. `sym`: alike on the left and the right; `cuts`: faces that must be there."""
+    c = _V(p["pts"][0])
+    axes = [_V(q) - c for q in p["pts"][1:4]]
+    fine = 2 if int(p.get("fine", 2)) >= 2 else 1
+    rnd = random.Random(int(p.get("seed", 1)))
+    tmp = bmesh.new()
+    bmesh.ops.create_icosphere(tmp, subdivisions=fine, radius=1.0)
+    fixed = [(Vector(q[:3]).normalized(), float(q[3])) for q in p.get("cuts") or []]
+    planes = list(fixed)
+    mirror = _ico_mirror(fine)
+    sym = bool(p.get("sym"))
+    order = (0, 1, 2)
+    if sym and mirror == 1:        # the ball mirrors across its own Y: the piece's left-to-right goes there
+        order = (1, 0, 2)
+        planes = [(Vector((n.y, n.x, n.z)), d) for n, d in planes]
+        fixed = list(planes)
+    want = (9 if fine >= 2 else 6) + len(fixed)
+    for _ in range(80):
+        if len(planes) >= want:
+            break
+        n = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
+        if any(n.dot(f_) > 0.7 for f_, _d in fixed):
+            continue
+        d = rnd.uniform(0.56, 0.86)
+        planes.append((n, d))
+        if sym:
+            m_ = n.copy()
+            m_[mirror] = -m_[mirror]
+            planes.append((m_, d))
+    for _ in range(2):
+        for v in tmp.verts:
+            for n, d in planes:
+                over = v.co.dot(n) - d
+                if over > 0:
+                    v.co -= n * over
+    made = {}
+    for v in tmp.verts:
+        u = (v.co[order.index(0)], v.co[order.index(1)], v.co[order.index(2)]) if order != (0, 1, 2) else tuple(v.co)
+        nv = bm.verts.new(c + axes[0] * u[0] + axes[1] * u[1] + axes[2] * u[2])
+        if group is not None and deform is not None:
+            nv[deform][group] = 1.0
+        made[v.index] = nv
+    for f_ in tmp.faces:
+        bm.faces.new([made[v.index] for v in f_.verts])
+    tmp.free()
 
 
 def membrane(bm, grid, thickness, bones, deform, groups, shift=0.0):
@@ -354,14 +401,16 @@ def build_part(part, lay):
                    deform=deform)
         elif k == "loft":
             loft(bm, p["rings"], group=g, deform=deform)
-        elif k == "box":
-            plate(bm, p, ring, g, deform)
+        elif k == "rock":
+            rock(bm, p, g, deform)
         elif k == "membrane":
             bones = {n: segs_of[n] for n in p["bones"] if n in segs_of}
             membrane(bm, p["grid"], p["thickness"], bones, deform, gi, shift=p["thickness"] * 0.3 * (panels % 3))
             panels += 1
         elif k == "plinth":
             plinth(bm, p)
+    if finish in PIECES:      # every piece a closed solid of its own, its faces turned outwards
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     obj = _new_obj(part, bm)
     # name the deform layer's groups after the bones
     for n in names:
@@ -415,7 +464,7 @@ def build_part(part, lay):
             obj.vertex_groups.remove(obj.vertex_groups["thin_more"])
         keep_skin(obj)
     for poly in obj.data.polygons:
-        poly.use_smooth = finish != "hard" or part != "body"
+        poly.use_smooth = True
     obj[h.NO_BEVEL_KEY] = 1 if part != "plinth" else 0
     if part == "plinth":
         del obj[h.NO_BEVEL_KEY]
@@ -931,19 +980,20 @@ def _islands(obj):
     return len({find(i) for i in range(len(me.vertices))})
 
 
-def _piece_gaps(obj, lay):
-    """Hard or bone pieces: each bone's piece must reach its parent's piece."""
-    groups = {g.index: g.name for g in obj.vertex_groups}
+def _piece_gaps(objs, lay):
+    """Hard, rock or bone pieces: each bone's pieces (shells and joints alike) must reach its parent's."""
     box = {}
-    for v in obj.data.vertices:
-        g = max(v.groups, key=lambda g: g.weight, default=None)
-        if g is None:
-            continue
-        n = groups[g.group]
-        lo, hi = box.setdefault(n, [v.co.copy(), v.co.copy()])
-        for i in range(3):
-            lo[i] = min(lo[i], v.co[i])
-            hi[i] = max(hi[i], v.co[i])
+    for obj in objs:
+        groups = {g.index: g.name for g in obj.vertex_groups}
+        for v in obj.data.vertices:
+            g = max(v.groups, key=lambda g: g.weight, default=None)
+            if g is None:
+                continue
+            n = groups[g.group]
+            lo, hi = box.setdefault(n, [v.co.copy(), v.co.copy()])
+            for i in range(3):
+                lo[i] = min(lo[i], v.co[i])
+                hi[i] = max(hi[i], v.co[i])
     tol = 0.01 * lay["facts"]["ref"]
     gaps = []
     for b in lay["bones"]:
@@ -1016,7 +1066,13 @@ def assemble(parts, lay, report_path):
         o.data.update()
     report = {"ref": lay["facts"]["ref"], "warnings": []}
     statue = lay["finish"] in STATUE
-    if lay["finish"] != "hard":   # living skin, horn and bone are shaded smooth all over: no crisp edges
+    if lay["finish"] in PIECES:   # armour and rock: smooth faces, crisp bevels and cut edges
+        sharp = math.radians(40 if lay["finish"] == "hard" else 28)
+        for n, o in objs.items():
+            if n != "plinth" and hasattr(o.data, "set_sharp_from_angle"):
+                o.data.shade_smooth()
+                o.data.set_sharp_from_angle(angle=math.pi if n == "eyes" else sharp)
+    else:                         # living skin, horn and bone are shaded smooth all over: no crisp edges
         for o in meshes:
             if hasattr(o.data, "set_sharp_from_angle"):
                 o.data.shade_smooth()
@@ -1059,7 +1115,8 @@ def assemble(parts, lay, report_path):
     if body is not None:
         report["body_islands"] = _islands(body) if lay["finish"] not in RIGID else None
         if lay["finish"] in RIGID:
-            report["piece_gaps"] = _piece_gaps(body, lay)
+            report["piece_gaps"] = _piece_gaps([body] if lay["finish"] not in PIECES else
+                                               [o for n, o in objs.items() if n != "plinth"], lay)
         report["key"] = _key_dimension(lay, body, shown)
         if lay["plan"] in ("biped", "quadruped") and not statue:
             report["feet_gap"] = _feet_gap(body, lay)
@@ -1082,6 +1139,113 @@ def _rgb(hexa):
     return tuple(int(hexa[i:i + 2], 16) / 255 for i in (1, 3, 5))
 
 
+def _edges(nt, geo, radius, soft=0.1):
+    """1 along a crisp edge, 0 on the open face: where a rounded-off normal leaves the true one. (Pointiness
+    cannot tell them apart on pieces this coarse: every vertex of a low ring is a corner to it.)"""
+    bevel = nt.nodes.new("ShaderNodeBevel")
+    bevel.samples = 6
+    bevel.inputs["Radius"].default_value = radius
+    d = nt.nodes.new("ShaderNodeVectorMath")
+    d.operation = "DOT_PRODUCT"
+    m._link(nt, bevel.outputs["Normal"], d.inputs[0])
+    m._link(nt, geo.outputs["Normal"], d.inputs[1])
+    return m._map_range(nt, d.outputs["Value"], 1.0, 0.0, 1.0 - soft, 0.997)
+
+
+def _armour(c, name, ref, metal=(0.55, 0.55, 0.57), gloss=0.4):
+    """A robot's paint: an even coat a little uneven in tone, grime gathered in the recesses and the
+    panel lines, bare metal showing where the edges have worn, fine scratches in its gloss."""
+    lin = m._linear(c)
+    mat, nt, bsdf = m._new(name, lin, 0.0, gloss)
+    k = 1.0 / max(0.2, ref)
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    tone = m._noise(nt, m._coords(nt, (1.5 * k,) * 3), 1.0, 3.0)
+    col = m._mix_color(nt, m._map_range(nt, tone.outputs["Fac"], 0.0, 1.0, 0.35, 0.65), m._scaled(lin, 0.88), m._scaled(lin, 1.1))
+    ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    ao.inputs["Distance"].default_value = 0.16 * ref
+    ao.samples = 8
+    dirt = m._noise(nt, m._coords(nt, (6.0 * k,) * 3), 1.0, 5.0, 0.7)
+    grime = m._math(nt, "MULTIPLY", m._map_range(nt, ao.outputs["AO"], 1.0, 0.0, 0.62, 0.985),
+                    m._map_range(nt, dirt.outputs["Fac"], 0.35, 1.0, 0.3, 0.65))
+    col = m._mix_color(nt, grime, col, m._linear((0.1, 0.085, 0.07)))
+    chips = m._noise(nt, m._coords(nt, (28.0 * k,) * 3), 1.0, 5.0, 0.7)
+    worn = m._math(nt, "MULTIPLY", _edges(nt, geo, 0.02 * ref),
+                   m._map_range(nt, chips.outputs["Fac"], 0.0, 1.0, 0.3, 0.5))
+    worn = m._math(nt, "MINIMUM", m._math(nt, "MULTIPLY", worn, 2.6), 1.0)
+    m._link(nt, m._mix_color(nt, worn, col, m._linear(metal)), m._socket(bsdf, "base_color"))
+    m._link(nt, worn, m._socket(bsdf, "metallic"))
+    scratch = m._noise(nt, m._coords(nt, (60.0 * k, 60.0 * k, 4.0 * k)), 1.0, 4.0, 0.6)
+    rough = m._math(nt, "ADD", m._map_range(nt, scratch.outputs["Fac"], gloss - 0.06, gloss + 0.12, 0.3, 0.7),
+                    m._math(nt, "MULTIPLY", grime, 0.3))
+    m._link(nt, rough, m._socket(bsdf, "roughness"))
+    m._bump(nt, bsdf, m._math(nt, "ADD", m._math(nt, "MULTIPLY", chips.outputs["Fac"], 0.3), scratch.outputs["Fac"]), 0.12,
+            0.002 * ref)
+    return mat
+
+
+def _frame_metal(c, name, ref):
+    """A robot's inner frame and joints: dark machined metal, brighter where it rubs."""
+    lin = m._linear(c)
+    mat, nt, bsdf = m._new(name, lin, 0.9, 0.42)
+    k = 1.0 / max(0.2, ref)
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    turn = m._noise(nt, m._coords(nt, (8.0 * k, 8.0 * k, 90.0 * k)), 1.0, 3.0)
+    rub = m._math(nt, "MULTIPLY", _edges(nt, geo, 0.012 * ref), 0.7)
+    m._link(nt, m._mix_color(nt, rub, m._mix_color(nt, turn.outputs["Fac"], m._scaled(lin, 0.8), m._scaled(lin, 1.25)),
+                             m._scaled(lin, 3.0)), m._socket(bsdf, "base_color"))
+    m._link(nt, m._map_range(nt, turn.outputs["Fac"], 0.32, 0.55), m._socket(bsdf, "roughness"))
+    m._bump(nt, bsdf, turn.outputs["Fac"], 0.2, 0.001 * ref)
+    return mat
+
+
+def _rock(c, name, ref):
+    """A golem's stone: patches of tone, faint layers, dark cracks sunk into it, edges knocked pale,
+    moss and dust on the faces that look up."""
+    lin = m._linear(c)
+    mat, nt, bsdf = m._new(name, lin, 0.0, 0.9)
+    k = 1.0 / max(0.2, ref)
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    patches = m._noise(nt, m._coords(nt, (1.3 * k,) * 3), 1.0, 5.0, 0.6)
+    col = m._mix_color(nt, m._map_range(nt, patches.outputs["Fac"], 0.0, 1.0, 0.3, 0.7), m._scaled(lin, 0.7), m._scaled(lin, 1.22))
+    layers = m._noise(nt, m._coords(nt, (0.6 * k, 0.6 * k, 7.0 * k)), 1.0, 3.0)
+    col = m._mix_color(nt, m._map_range(nt, layers.outputs["Fac"], 0.0, 0.4, 0.45, 0.6), col, m._scaled(lin, 0.55))
+    # cracks: the edges of a cell pattern pushed about by noise, so they wander
+    coords = m._coords(nt, (2.4 * k,) * 3)
+    wander = m._noise(nt, coords, 1.6, 3.0)
+    push = nt.nodes.new("ShaderNodeVectorMath")
+    push.operation = "ADD"
+    m._link(nt, coords, push.inputs[0])
+    m._link(nt, wander.outputs["Color"], push.inputs[1])
+    cells = nt.nodes.new("ShaderNodeTexVoronoi")
+    cells.feature = "DISTANCE_TO_EDGE"
+    cells.inputs["Scale"].default_value = 1.0
+    m._link(nt, push.outputs[0], cells.inputs["Vector"])
+    crack = m._map_range(nt, cells.outputs["Distance"], 1.0, 0.0, 0.0, 0.03)                 # 1 in a crack
+    fine_cells = nt.nodes.new("ShaderNodeTexVoronoi")
+    fine_cells.feature = "DISTANCE_TO_EDGE"
+    fine_cells.inputs["Scale"].default_value = 3.2
+    m._link(nt, push.outputs[0], fine_cells.inputs["Vector"])
+    hair = m._math(nt, "MULTIPLY", m._map_range(nt, fine_cells.outputs["Distance"], 1.0, 0.0, 0.0, 0.03),
+                   m._map_range(nt, patches.outputs["Fac"], 0.0, 1.0, 0.5, 0.62))               # hairline cracks, in patches
+    crack = m._math(nt, "MAXIMUM", crack, m._math(nt, "MULTIPLY", hair, 0.7))
+    pale = m._math(nt, "MULTIPLY", _edges(nt, geo, 0.03 * ref, soft=0.2), 0.6)
+    col = m._mix_color(nt, pale, col, m._scaled(lin, 1.6))
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    m._link(nt, geo.outputs["Normal"], sep.inputs["Vector"])
+    up = m._map_range(nt, sep.outputs["Z"], 0.0, 1.0, 0.45, 0.85)
+    growth = m._noise(nt, m._coords(nt, (2.2 * k,) * 3), 1.0, 5.0, 0.7)
+    moss = m._math(nt, "MULTIPLY", up, m._map_range(nt, growth.outputs["Fac"], 0.0, 1.0, 0.46, 0.6))
+    col = m._mix_color(nt, m._math(nt, "MULTIPLY", up, 0.25), col, m._scaled(lin, 1.35))        # dust
+    col = m._mix_color(nt, m._math(nt, "MULTIPLY", moss, 0.85), col, m._linear((0.2, 0.27, 0.1)))
+    col = m._mix_color(nt, m._math(nt, "MULTIPLY", crack, 0.9), col, m._scaled(lin, 0.1))
+    m._link(nt, col, m._socket(bsdf, "base_color"))
+    grain = m._noise(nt, m._coords(nt, (30.0 * k,) * 3), 1.0, 4.0, 0.65)
+    height = m._math(nt, "ADD", m._math(nt, "MULTIPLY", patches.outputs["Fac"], 0.6), m._math(nt, "MULTIPLY", grain.outputs["Fac"], 0.35))
+    height = m._math(nt, "SUBTRACT", m._math(nt, "ADD", height, m._math(nt, "MULTIPLY", moss, 0.25)), m._math(nt, "MULTIPLY", crack, 1.6))
+    m._bump(nt, bsdf, height, 0.8, 0.02 * ref)
+    return mat
+
+
 def _surface(look, colour, name, ref_scale=1.0):
     fin = look["finish"]
     c = _rgb(colour)
@@ -1095,7 +1259,9 @@ def _surface(look, colour, name, ref_scale=1.0):
         m._link(nt, patina, m._socket(bsdf, "base_color"))
         return mat
     if fin == "hard":
-        return m.painted(c, roughness=0.38, wear=0.12, name=name)
+        return _armour(c, name, ref_scale)
+    if fin == "rock":
+        return _rock(c, name, ref_scale)
     if fin == "plush":
         mat, nt, bsdf = m._new(name, m._linear(c), 0.0, 0.95)
         m._set(bsdf, "sheen", 1.0)
@@ -1222,14 +1388,14 @@ def paint(parts, look):
         for obj in objs:
             if name == "body":
                 mat = _surface(look, col["main"], "creature_skin", ref)
-                if col["belly"] != col["main"] and fin not in STATUE:
+                if col["belly"] != col["main"] and fin not in STATUE and fin not in PIECES:
                     _belly(mat, col["belly"], ref, plates=fin == "scales")
                 m.assign(obj, mat)
             elif name == "eyes":
                 if fin in STATUE:
                     m.assign(obj, _surface(look, col["main"], "creature_eyes", ref))
-                elif look.get("glow"):
-                    m.assign(obj, m.screen(_rgb(col["eyes"]), glow=2.0, name="creature_eyes"))
+                elif look.get("glow") or fin in PIECES:
+                    m.assign(obj, m.screen(_rgb(col["eyes"]), glow=4.0 if fin in PIECES else 2.0, name="creature_eyes"))
                 else:
                     m.assign(obj, _eye(col["eyes"], slit=look["plan"] != "blob"))
             elif name in ("horns", "teeth"):
@@ -1249,5 +1415,11 @@ def paint(parts, look):
                     m.assign(obj, _surface({**look, "finish": "skin"}, col["membrane"], "creature_wings", ref))
             elif name == "plinth":
                 m.assign(obj, m.stone((0.42, 0.4, 0.37), roughness=0.85, name="plinth"))
+            elif name == "frame":
+                m.assign(obj, _frame_metal(_rgb(col["belly"]), "creature_frame", ref))
+            elif name == "accent":
+                m.assign(obj, _armour(_rgb(col["accent"]), "creature_accent", ref))
+            elif name == "core":
+                m.assign(obj, m.screen(_rgb(col["accent"] if fin == "rock" else col["eyes"]), glow=5.0, name="creature_core"))
             else:
                 m.assign(obj, _surface(look, col["main"], f"creature_{name}", ref))
