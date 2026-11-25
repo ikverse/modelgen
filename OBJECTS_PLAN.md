@@ -829,6 +829,22 @@ git-ignored `library` folder, which this worktree does not have.
 - Still wrong: the fur is now even and plain (soft, but little depth), the ears are stiff cones,
   human legs, no expressions. The dragon was rebuilt and still passes.
 
+**Closing checks (2026-11-25)**
+- Built as a job would, in the tests' empty working folder: an ordinary human (unchanged, passes),
+  the mummy and the skeleton (pass; skin as pictures, one skeleton, the clip in every game file),
+  the golem (rock as colour and bump pictures, Idle and Walk, 3,300 triangles).
+- The 13 people and creature Blender tests: 12 pass. The knee-dress walk test fails (19 points
+  through, limit 14) and fails identically on main, so it is not from this branch.
+- **Found and fixed:** the robot's paint went out as one plain colour, because its grime used an
+  occlusion node the export will not bake; grime and streaks are now drawn from the edges and the
+  upright faces, and the paint, the accent and the frame export as colour and bump pictures.
+- **Found and fixed:** the werewolf failed the clothes check at 24% in every pose because its fur and
+  head were read as garments; they are now marked as pieces.
+- **Still failing:** the werewolf's clothes check in one pose, knee up, at 6%: the thigh shows through
+  the shorts. Not fixed.
+- Seen, not fixed: the mummy's game file still carries eyebrows and eyelashes; the robot's game file
+  is 11 MB and the golem's 7 MB.
+
 **What Phase 3 must join**
 1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a
    robot dog" reach the creature path and a vague "figure" does not.

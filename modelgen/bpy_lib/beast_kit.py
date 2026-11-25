@@ -22,6 +22,7 @@ from . import creature as cr
 from . import helpers
 
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
+PIECE_KEY = "mg_piece"      # character_body.PIECE_KEY (that module imports this one)
 
 
 def _placed(prims, base, rc):
@@ -269,6 +270,7 @@ def build(made, look):
         mod.object = rig
         obj[helpers.PART_KEY] = name
         obj[helpers.NO_BEVEL_KEY] = True
+        obj[PIECE_KEY] = name       # not clothes: the clothes check must not read fur or the head as a garment
         if name in ("wolf_eyes", "wolf_teeth"):
             obj["mg_keep_detail"] = 1
     return out
