@@ -8,8 +8,11 @@ and railing of a playground); `scripts` writes one part per ground piece and one
 copied across the scene (bpy_lib.terrain, nature, street); the assembly places the copies and
 writes path_report.json; `checks` judges the 12 checks of the plan from it.
 
-Buildings are placed with paths.build("building", ...): stand-in boxes until the building path
-is installed, real buildings at background detail when it is (Phase 3 joins their parts).
+Buildings are real buildings from the building path at background detail, and an item may be a
+model of another path (a vehicle, a piece of furniture, a prop): each is built by its own path's
+scripts (paths.build), its own assembly and materials run for it, and the scene stands it on its
+pad. A building given only a size is a house fitted to it. Where a path is not installed, a box of
+the size stands in.
 """
 
 import hashlib
@@ -36,6 +39,8 @@ DENSITY = {"tree": (0.02, 3.0), "bush": (0.05, 8.0), "rock": (0.05, 5.0), "bould
 EVERY = {"lamp": (10.0, 15.0), "street_lamp": (20.0, 30.0), "bench": (15.0, 60.0), "bin": (15.0, 80.0),
          "bollard": (1.5, 20.0), "sign": (30.0, 200.0), "hydrant": (50.0, 150.0), "picnic_table": (15.0, 80.0)}
 PLAY = ("swing", "slide", "seesaw", "climbing_frame")
+MODEL_PATHS = ("vehicle", "furniture", "prop")  # the other paths whose models a scene may place as items
+MAX_MODELS = 6
 TRIANGLES = 60000
 
 
@@ -219,25 +224,30 @@ def clean(raw):
         assumed.append("grass clumps, a few bushes and rocks on the open ground")
     sheet["scatter"] = open_sc
 
-    buildings = []
-    for i, b in enumerate(raw.get("buildings") or []):
-        bs = b.get("sheet") or {}
-        sz = b.get("size") or bs.get("size") or [8, 10, 7]
-        if isinstance(sz, dict):
-            sz = [sz.get("width"), sz.get("depth"), sz.get("height")]
-        try:
-            sz = [round(min(60.0, max(3.0, float(v))), 2) for v in sz][:3]
-        except (TypeError, ValueError):
-            raise SheetError(f"building {i + 1}: size is [width, depth, height] in metres")
-        if len(sz) != 3:
-            raise SheetError(f"building {i + 1}: size is [width, depth, height] in metres")
-        buildings.append({"at": _point(b.get("at"), f"building {i + 1} at", W, D, 3.0),
-                          "rotation_deg": round(float(b.get("rotation_deg") or 0.0), 2), "size": sz,
-                          "sheet": {**bs, "size": sz}})
+    # buildings, then the models of other paths (a cleaned sheet lists both here, each with its path)
+    # One building style for the scene's houses (the scene's one style): the sheet's, else the one the
+    # building path picks for the scene's seed. A building with its own sheet may say otherwise.
+    house_style = str(raw.get("building_style") or "").strip().lower().replace(" ", "_") or None
+    if raw.get("buildings") and house_style is None:
+        house_style = _house_style(sheet["seed"])
+        if house_style:
+            assumed.append(f"the houses in one style: {house_style.replace('_', ' ')}")
+    if house_style:
+        sheet["building_style"] = house_style
+    buildings = [_placed(b, str(b.get("path") or "building"), f"building {i + 1}", W, D, sheet["seed"] + i,
+                         house_style)
+                 for i, b in enumerate(raw.get("buildings") or [])]
+    for i, it in enumerate(raw.get("items") or []):
+        if isinstance(it, dict) and it.get("path"):
+            buildings.append(_placed(it, str(it["path"]).strip().lower(), f"item {i + 1}", W, D, sheet["seed"] + i))
+    if sum(1 for b in buildings if b["path"] != "building") > MAX_MODELS:
+        raise SheetError(f"at most {MAX_MODELS} items from other paths (vehicles, furniture, props) in one scene")
     sheet["buildings"] = buildings
 
     items = []
     for i, it in enumerate(raw.get("items") or []):
+        if it.get("path"):
+            continue  # a model of another path: placed with the buildings, above
         ik = str(it.get("kind") or "").strip().lower().replace(" ", "_")
         if ik == "bridge":
             continue  # bridges are put where routes cross rivers, below
@@ -307,6 +317,70 @@ def clean(raw):
     if raw.get("play_colours"):
         sheet["play_colours"] = raw["play_colours"]
     return sheet, assumed
+
+
+def _house_style(seed):
+    """The style the building path gives a plain house for this seed, or None without that path."""
+    from . import enabled, get
+    path = get("building")
+    if path is None or not enabled(path):
+        return None
+    try:
+        return path.clean({"type": "house", "seed": int(seed)})[0].get("style")
+    except SheetError:
+        return None
+
+
+def _placed(b, path_name, field, W, D, seed, house_style=None):
+    """One building, or one model of another path, as the scene places it: {at, rotation_deg, size,
+    sheet, path}. Its sheet is cleaned by its own path and its size is the size that path will build.
+    A building given only a size becomes a house fitted to it."""
+    from . import enabled, get
+    if not isinstance(b, dict):
+        raise SheetError(f"{field} must be an object")
+    if path_name != "building" and path_name not in MODEL_PATHS:
+        raise SheetError(f"{field}: path must be one of {', '.join(MODEL_PATHS)} (or give a street piece's kind)")
+    bs = dict(b.get("sheet") or {})
+    sz = b.get("size") or bs.get("size") or ([8, 10, 7] if path_name == "building" else None)
+    if isinstance(sz, dict):
+        sz = [sz.get("width"), sz.get("depth"), sz.get("height")]
+    if sz is not None:
+        try:
+            sz = [round(min(60.0, max(0.05, float(v))), 2) for v in sz][:3]
+        except (TypeError, ValueError):
+            sz = []
+        if len(sz) != 3:
+            raise SheetError(f"{field}: size is [width, depth, height] in metres")
+    path = get(path_name)
+    if path is not None and not enabled(path):
+        path = None
+    if path is None and path_name != "building":
+        raise SheetError(f"{field}: the {path_name} path is not installed or is turned off")
+    if path is not None:
+        if path_name == "building":
+            sz = [max(3.0, v) for v in sz]
+            if not bs.get("type"):  # only a size: a plain house of that footprint, in the scene's house style
+                bs = {"type": "house", "plan": "rect", "width": sz[0], "depth": sz[1],
+                      "storeys": int(max(1, min(3, round((sz[2] - 2.5) / 3.0)))), "seed": int(seed), **bs}
+            if house_style and not bs.get("style"):
+                bs["style"] = house_style
+            bs.pop("size", None)
+        elif not bs:
+            raise SheetError(f"{field}: give the {path_name}'s own sheet in `sheet`")
+        try:
+            bs, _ = path.clean(bs)
+        except SheetError as exc:
+            raise SheetError(f"{field} ({path_name} sheet): {exc}")
+        built = path.size(bs) if path.size else None
+        if built:
+            sz = [round(float(v), 2) for v in built]
+        if not sz:
+            raise SheetError(f"{field}: size is [width, depth, height] in metres")
+    else:
+        sz = [max(3.0, v) for v in sz]
+        bs = {**bs, "size": sz}  # no building path: a box of this size stands in
+    return {"at": _point(b.get("at"), f"{field} at", W, D, 3.0 if path_name == "building" else 1.0),
+            "rotation_deg": round(float(b.get("rotation_deg") or 0.0), 2), "size": sz, "sheet": bs, "path": path_name}
 
 
 def _playground(z, items, fences, assumed, street, terrain):
@@ -396,7 +470,7 @@ SHEET = json.loads({sheet})
 
 
 def apply(parts):
-    terrain.apply_materials(SHEET, parts)
+    terrain.apply_materials(SHEET, parts, __file__)
 '''
 
 
@@ -423,19 +497,30 @@ def pieces(sheet):
 def scripts(sheet, detail="full"):
     from . import build as other_path
     s = dict(sheet, detail=detail)
+    code, placed = {}, []
+    for i, b in enumerate(s.get("buildings") or []):
+        # another path's model: its part files under this slot's names, its own assembly and materials
+        # kept beside the scene's (placed/<slot>/), which run them and then stand the model on its pad
+        slot = f"building_{i}"
+        kind = b.get("path") or "building"
+        # a building in a scene is one of many, seen from afar: the building path's far level
+        made = other_path(kind, b["sheet"], "far" if kind == "building" else "background", part=slot)
+        names = {}
+        for rel in sorted(r for r in made if r.startswith("parts/")):
+            stem = Path(rel).stem
+            names[stem] = slot if stem == slot else f"{slot}_{stem}"
+            code[f"parts/{names[stem]}.py"] = made[rel]
+        for own in ("assembly.py", "materials.py"):
+            if made.get(own):
+                code[f"placed/{slot}/{own}"] = made[own]
+        placed.append(dict(b, parts=names))
+    if placed:
+        s["buildings"] = placed
     text = repr(json.dumps(s, sort_keys=True))
-    code = {}
     for name, mod, fn, named in pieces(s):
         code[f"parts/{name}.py"] = PART.format(mod=mod, fn=fn, sheet=text, arg=f", {name!r}" if named else "")
         if named:  # build_piece(name, sheet)
             code[f"parts/{name}.py"] = code[f"parts/{name}.py"].replace(f"{fn}(SHEET, {name!r})", f"{fn}({name!r}, SHEET)")
-    for i, b in enumerate(s.get("buildings") or []):
-        made = other_path("building", b["sheet"], "background", part=f"building_{i}")
-        files = sorted(rel for rel in made if rel.startswith("parts/"))
-        for rel in files:
-            stem = Path(rel).stem
-            name = f"building_{i}" if len(files) == 1 else f"building_{i}_{stem}"
-            code[f"parts/{name}.py"] = made[rel]
     code["assembly.py"] = ASSEMBLY.format(sheet=text)
     code["materials.py"] = MATERIALS.format(sheet=text)
     return code
@@ -445,9 +530,14 @@ def plan_entries(sheet):
     out = []
     for name, mod, _, _ in pieces(dict(sheet, detail="full")):
         out.append({"name": name, "description": f"built by the environment path ({mod}) from the scene's sheet"})
+    code = scripts(sheet, "background")
     for i, b in enumerate(sheet.get("buildings") or []):
-        out.append({"name": f"building_{i}", "description": "a building at background detail (a stand-in box until "
-                                                           "the building path is installed)"})
+        kind = b.get("path") or "building"
+        for rel in sorted(code):
+            name = Path(rel).stem
+            if rel.startswith("parts/") and (name == f"building_{i}" or name.startswith(f"building_{i}_")):
+                out.append({"name": name, "description": f"a {kind} from the {kind} path, at background detail, "
+                                                         "placed by the scene"})
     return out
 
 
@@ -597,7 +687,9 @@ def _render_stats(folder):
     """Brightness, contrast, colour strength and clipped share of the opening view, or None."""
     if not folder:
         return None
-    files = sorted(Path(folder).glob("renders/*three_quarter*.png")) + sorted(Path(folder).glob("renders/*.png"))
+    # the opening view: the sample command's three-quarter view, a job's first turntable picture
+    files = (sorted(Path(folder).glob("renders/*three_quarter*.png")) + sorted(Path(folder).glob("renders/turntable*.png"))
+             + sorted(Path(folder).glob("renders/*.png")))
     if not files:
         return None
     try:
@@ -637,8 +729,14 @@ def schema():
                     "density": "per 100 m2: trees 0.02 to 3 (a wood about 1), bushes 0.05 to 8, rocks 0.05 to 5, "
                                "grass 0.5 to 40, flowers 0.3 to 30",
                     "where": "zone.scatter for a zone, top-level scatter for the open ground"},
-        "buildings": "[{at: [x, y], rotation_deg, size: [w, d, h] m, sheet: a building sheet}]: background detail",
-        "items": {"kinds": sorted(street.SIZES), "each": "{kind, at: [x, y], rotation_deg}: front faces -Y"},
+        "building_style": "the one style of the scene's houses (a building style: mediterranean, timber_frame, "
+                          "georgian...); left out, the seed picks one",
+        "buildings": "[{at: [x, y], rotation_deg, size: [w, d, h] m, sheet}]: a real building at background detail. "
+                     "With only a size it is a house of that footprint; give `sheet` (the building path's sheet: "
+                     "type, style, width, depth, storeys...) for a church, a shop, a barn or a chosen style",
+        "items": {"kinds": sorted(street.SIZES), "each": "{kind, at: [x, y], rotation_deg}: front faces -Y",
+                  "from_other_paths": "{path: vehicle, furniture or prop, sheet: that path's sheet, at: [x, y], "
+                                      f"rotation_deg}}: a bus on the road, a crate by the well; at most {MAX_MODELS}"},
         "furniture": {"kinds": {k: f"every {v[0]:g} to {v[1]:g} m" for k, v in EVERY.items()},
                       "each": "{kind, route: a route's number from 0 or null for all, every m, side: left, right, "
                               "both or alternate}"},
@@ -661,7 +759,13 @@ GUIDE = """- Lay the scene out as the real place is: routes first, then where bu
 - A playground is a zone of kind playground (it gets its soft surface, its swing, slide, seesaw and
   climbing frame and a railing round it unless you place them); give a footpath into it and benches.
 - A village on a hillside: terrain hills with a high side, the river along the low side, a lane
-  winding up across the slope, houses beside the lane facing it, gardens and trees between them."""
+  winding up across the slope, houses beside the lane facing it, gardens and trees between them.
+- Buildings are real buildings seen from afar. Give each its size and, when the place calls for it, a
+  short building sheet (type and style; the code fills the rest): one style for a village's houses, the
+  church or the shop as its own type. Turn each to face its lane (`rotation_deg`; the front faces -Y).
+- A vehicle, a piece of furniture or a prop from its own path may stand in the scene as an item with
+  `path` and that path's `sheet` (a few words are enough: `{"type": "city_bus"}`): a vehicle on a road or
+  a car park, never on a footpath or in water. Use them sparingly, at most six."""
 
 REVIEW = """- Judge it as a real place seen from a low drone: do the trees read as their species (branched
   crowns of many leaf masses, never a ball on a stick), does every prop stand on the ground, is the
@@ -675,7 +779,14 @@ def describe(sheet):
     what = ", ".join(zones) if zones else "open ground"
     water = " with a river" if sheet["water"]["rivers"] else (" with a lake" if sheet["water"]["lakes"] else "")
     return (f"a {sheet['style']} {sheet['size'][0]:g} x {sheet['size'][1]:g} m scene on {t} ground{water}: {what}"
-            + (f", {len(sheet['buildings'])} buildings" if sheet.get("buildings") else ""))
+            + "".join(_count(sheet, p) for p in ("building",) + MODEL_PATHS))
+
+
+def _count(sheet, path_name):
+    n = sum(1 for b in sheet.get("buildings") or [] if (b.get("path") or "building") == path_name)
+    word = "piece of furniture" if path_name == "furniture" else path_name
+    many = "pieces of furniture" if path_name == "furniture" else f"{path_name}s"
+    return f", {n} {word if n == 1 else many}" if n else ""
 
 
 def kinds():

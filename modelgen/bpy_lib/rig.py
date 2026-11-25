@@ -1614,6 +1614,17 @@ def _bake_groups(objs, names):
     return [g["objs"] for g in groups]
 
 
+def _one_per_mesh(objs):
+    """The first object of each mesh, in order."""
+    seen, out = set(), []
+    for o in objs:
+        key = o.data.name_full
+        if key not in seen:
+            seen.add(key)
+            out.append(o)
+    return out
+
+
 def _bake_uv(objs):
     """The group's own layout for the baked pictures: one Smart UV Project over all its objects at
     once, so their islands share the picture without overlapping. The model's other UV maps stay as
@@ -1644,8 +1655,17 @@ def _bake_size(objs):
     for o in objs:
         scale = o.matrix_world.to_scale()
         area += sum(p.area for p in o.data.polygons) * abs(scale.x * scale.y * scale.z) ** (2.0 / 3.0)
+    if bpy.context.scene.get(OUTDOOR_KEY) is not None:
+        # a scene: dozens of groups, each seen from afar. Only the ground is one large surface seen
+        # whole; a wood's trees or a row of houses get 1024, a rock or a bench 512
+        if any((o.get(helpers.PART_KEY) or o.name) == "ground" for o in objs):
+            return 2048
+        return 1024 if area >= SCENE_LARGE_M2 else 512
     size = 512 if area < 0.01 else 1024 if area < 1.0 else 2048
     return min(size, 1024) if bpy.context.scene.get(COMPACT_BAKE) else size
+
+
+SCENE_LARGE_M2 = 400.0  # a scene's group with this much surface (all its copies together) gets 1024 px pictures
 
 
 def _output(mat):
@@ -1931,13 +1951,17 @@ def _bake_channels():
             need = {m: c for m, c in ((m, _needs(m)) for m in mats) if c}
             if not need:
                 continue
+            size = _bake_size(group)
+            label = group[0].name if len(group) == 1 else f"{group[0].name}_group"
+            # copies of a part share one mesh, so its layout and its pictures: one of them is baked
+            # (a scene's 450 grass clumps are five meshes)
+            group = _one_per_mesh(group)
             for x in scene.objects:
                 x.select_set(x in group)
             view_layer.objects.active = group[0]
-            label = group[0].name if len(group) == 1 else f"{group[0].name}_group"
             try:
                 _bake_uv(group)
-                result = _bake_group(group, label, need, _bake_size(group))
+                result = _bake_group(group, label, need, size)
                 for m in need:
                     done[m.name] = ("pictures", result[m.name])
                 report[label] = sorted({ch for c in need.values() for ch in c})

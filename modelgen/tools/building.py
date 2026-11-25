@@ -1243,7 +1243,10 @@ class Layout:
         """step: how far detail is cut to keep within the triangle limit, 0 (none) to 7. The back is
         cut first, then the sides, then the street front; domes, minarets and spires last."""
         self.sheet = sheet
-        self.full = detail != "background"
+        self.full = detail not in ("background", "far")
+        # far: one of many buildings in a scene, seen from a drone's height. Its walls are plain, its
+        # windows and doors flat dark panels on them (no reveal, frame or sill), a third of the triangles.
+        self.far = detail == "far"
         self.step = step
         self.lod = self._lod(0)
         self.kind, self.style = sheet["type"], sheet["style"]
@@ -1576,9 +1579,12 @@ class Layout:
             openings += self._attic(m, S, fac, gable)
         holes = [{"u0": o["u0"], "u1": o["u1"], "z0": o["z0"], "z1": o["z1"]} for o in openings
                  if o["kind"] not in ("baywin", "balcony_only")]
-        self.slab("walls", S, z0, z1, m.t, 0.0, "w", holes=holes, tops=tops)
+        self.slab("walls", S, z0, z1, m.t, 0.0, "w", holes=[] if self.far else holes, tops=tops)
         for op in openings:
-            self.fit(m, S, op)
+            if self.far:
+                self.far_panel(S, op)
+            else:
+                self.fit(m, S, op)
         if gable:
             self._gable_dressing(m, S, gable)
         runs = self.runs(S, m.floor_bottom(len(m.floors) - 1) + m.floors[-1] * 0.5)
@@ -1918,6 +1924,16 @@ class Layout:
             self.bay_window(m, S, op)
         elif k == "balcony_only":
             self.balcony(m, S, op)
+
+    def far_panel(self, S, op):
+        """An opening of a far building: a flat panel on the plain wall, dark glass for a window, the
+        door's colour for a door."""
+        k = op["kind"]
+        if k in ("baywin", "balcony_only"):
+            return
+        door = k in ("door", "shopdoor", "garage", "dock")
+        self.fbox("doors" if door else "windows", S, op["u0"], op["u1"], -E, 0.015, op["z0"], op["z1"],
+                  ("metal" if k == "dock" else "door") if door else self._glass_slot())
 
     def window(self, m, S, op, kind):
         det = self.det
@@ -3446,7 +3462,7 @@ def _meshes(parts):
 @lru_cache(maxsize=32)
 def _built(sheet_json, detail):
     sheet = json.loads(sheet_json)
-    limit = TRIANGLES * (0.99 if detail != "background" else 0.3)
+    limit = TRIANGLES * (0.99 if detail not in ("background", "far") else 0.3)
     for step in range(0, 10):
         lay = Layout(sheet, detail, step).run()
         meshes = _meshes(lay.parts)

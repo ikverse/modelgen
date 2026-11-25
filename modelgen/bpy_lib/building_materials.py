@@ -99,8 +99,24 @@ def grid_glass(color, bars, cell_w, cell_h, bar, name="grid_glass"):
     return mat
 
 
+MADE_KEY = "mg_building_surface"  # on a material: what it was made for, so a second building reuses it
+
+
 def of(kind, hexcol, surface):
-    """The material for one surface: kind is the sheet's material word, hexcol its colour."""
+    """The material for one surface: kind is the sheet's material word, hexcol its colour. Asked for
+    again with the same three (a second house of a scene's village), the same material is given: one
+    material, one set of baked pictures."""
+    import bpy
+    key = f"{surface}|{kind}|{str(hexcol).lower()}"
+    for mat in bpy.data.materials:
+        if mat.get(MADE_KEY) == key:
+            return mat
+    mat = _make(kind, hexcol, surface)
+    mat[MADE_KEY] = key
+    return mat
+
+
+def _make(kind, hexcol, surface):
     c = _rgb(hexcol)
     name = f"{surface}_{kind}"
     if surface == "glass":

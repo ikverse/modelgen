@@ -319,6 +319,28 @@
     -11
    ],
    "rotation_deg": 180
+  },
+  {
+   "path": "vehicle",
+   "sheet": {
+    "type": "farm_tractor"
+   },
+   "at": [
+    8,
+    0
+   ],
+   "rotation_deg": -14
+  },
+  {
+   "path": "prop",
+   "sheet": {
+    "type": "crate"
+   },
+   "at": [
+    1.2,
+    -8.6
+   ],
+   "rotation_deg": 25
   }
  ],
  "fences": [

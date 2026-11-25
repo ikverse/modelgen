@@ -1132,13 +1132,14 @@ async def _run_sheet(project, path, sheet, assumed, notes="", custom=(), rounds=
         return failed(info.get("traceback") or info.get("error") or "Blender failed")
     measure = result.outputs.get("measure") or {}
     report = sheet_paths.read_report(folder)
-    found = checks.path_checks(path, sheet, measure, report, spec)
     files.write("measure.json", _json(measure))
     _phase(project, f"Rendering the {path.noun}", step="render", version=n)
     (rendered, _, sheets), game = await asyncio.gather(
         _render(project, n, folder / "model.blend", folder / "renders", views=families.views(path.family),
                 studio=families.studio(path.family)),
         _game_export(folder, project, spec))
+    # after the renders: a path's check may read them (a scene's washed-out check)
+    found = checks.path_checks(path, sheet, measure, report, spec)
     if game:
         found["game"] = game
         found["triangles"] = (game.get("triangles") or {}).get("game") or found.get("triangles")
