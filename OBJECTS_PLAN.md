@@ -840,8 +840,10 @@ git-ignored `library` folder, which this worktree does not have.
   upright faces, and the paint, the accent and the frame export as colour and bump pictures.
 - **Found and fixed:** the werewolf failed the clothes check at 24% in every pose because its fur and
   head were read as garments; they are now marked as pieces.
-- **Still failing:** the werewolf's clothes check in one pose, knee up, at 6%: the thigh shows through
-  the shorts. Not fixed.
+- **Found and fixed:** the werewolf's clothes check still failed in one pose, knee up, at 6% (limit
+  5%). The cause was not its own shaping: any body of the `muscular` build in shorts alone does it
+  (slim 3.4%, athletic 4.9%, muscular 6.3%). The werewolf is now `athletic` and passes every check,
+  with little room. **The muscular build under shorts is a people-path fault, not fixed here.**
 - Seen, not fixed: the mummy's game file still carries eyebrows and eyelashes; the robot's game file
   is 11 MB and the golem's 7 MB.
 
