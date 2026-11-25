@@ -44,7 +44,8 @@ def test_every_family_has_a_budget_and_its_rules_name_only_kit_functions_that_ex
     assert "k.vessel" in families.rules("container", "plan")
     assert "forms.lathe" in families.rules("general", "plan") and families.rules("container", "nothing") == ""
     assert families.views("building") and families.views("vehicle")
-    assert not families.studio("vehicle") and not families.studio("scene")  # a long vehicle washes out in the car studio
+    assert not families.studio("vehicle")  # a long vehicle washes out in the car studio
+    assert families.studio("scene") == "outdoor"  # a scene is shown in daylight: a sun and a sky, no backdrop
 
 
 def test_the_kit_reference_shows_only_the_familys_functions():
@@ -266,6 +267,61 @@ def test_the_game_export_keeps_to_the_limit_and_writes_lower_detail_versions(tmp
     for key in ("game", "LOD1", "LOD2", "collision"):
         assert Path(game["files"][key]).stat().st_size > 500
     assert abs(game["size"][2] - 0.212) < 0.01  # real-world scale kept
+
+
+def test_the_triangle_report_counts_a_mesh_shared_by_copies_once():
+    tree = {"part": "tree", "triangles": 900, "mesh": "tree"}
+    measure = {"parts": [dict(tree, object=f"tree.{i:03d}") for i in range(40)]
+               + [{"object": "ground", "part": "ground", "triangles": 2000, "mesh": "ground"},
+                  {"object": "old", "part": "old", "triangles": 100}, {"object": "old2", "part": "old2", "triangles": 100}]}
+    found = checks.triangle_report(measure, {"object": "a park", "family": "scene", "use": "game"})
+    assert found["triangles"] == 900 + 2000 + 200 and not found["over_budget"]  # parts with no mesh named: each its own
+
+
+COPIES = '''from bpy_lib import forms, helpers as h
+
+
+def build_post():
+    return forms.lathe([(0.0, 0.0), (0.2, 0.0), (0.22, 0.4), (0.12, 1.0), (0.16, 1.6), (0.0, 1.7)], segments=48)
+
+
+def build_slab():
+    return h.box((8.0, 2.0, 0.1), anchor="bottom", name="slab")
+
+
+def assemble(parts):
+    post = parts["post"]
+    post.location = (-3.0, 0.0, 0.1)
+    forms.copies(post, [{"at": (-3.0 + i, 0.0, 0.1), "rotation_deg": 20 * i} for i in range(1, 7)])
+'''
+
+
+@pytest.mark.blender
+def test_the_game_export_reduces_a_shared_mesh_once_and_keeps_it_shared(tmp_path):
+    import json
+    import struct
+    file = tmp_path / "copies.py"
+    file.write_text(COPIES, encoding="utf-8")
+    blend = tmp_path / "model.blend"
+    steps = [blender.part_step(p, file, func=f"build_{p}") for p in ("post", "slab")]
+    steps += [blender.assembly_step(file), {"kind": "save", "path": str(blend)}, blender.measure_step()]
+    built = blender.run_job(steps, timeout=300)
+    assert built.ok, built.traceback or built.stdout[-2000:]
+    parts = built.outputs["measure"]["parts"]
+    posts = [p for p in parts if p["part"] == "post"]
+    assert len(posts) == 7 and len({p["mesh"] for p in posts}) == 1
+    one = posts[0]["triangles"]
+    assert checks.triangle_report(built.outputs["measure"], {"use": "render"})["triangles"] < 2 * one
+    result = blender.run_job([blender.game_step(tmp_path / "game", "posts", 250, (0.5,))], open_blend=blend)
+    assert result.ok, result.traceback or result.stdout[-2000:]
+    game = result.outputs["game"]
+    tris = game["triangles"]
+    assert tris["built"] < 2 * one and tris["game"] <= 270 and game["reduced"]  # seven posts count as one
+    raw = Path(game["files"]["game"]).read_bytes()
+    size = struct.unpack("<I", raw[12:16])[0]
+    doc = json.loads(raw[20:20 + size])
+    with_mesh = [n for n in doc["nodes"] if "mesh" in n]
+    assert len(with_mesh) == 8 and len(doc["meshes"]) == 2  # the seven posts still share one mesh in the file
 
 
 # --- what holds a model to its quality: the critic, the builder, the architect ------------

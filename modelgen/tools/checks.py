@@ -77,9 +77,15 @@ def evaluate(measure, spec, tolerance=None):
 
 def triangle_report(measure, spec):
     """How many triangles the model has, and for a game asset its family's limit: {"triangles",
-    "triangle_budget", "over_budget"}. The game export is reduced to the limit by itself; a model far
-    over it loses detail there, so the critic is told."""
-    triangles = sum(int(p.get("triangles") or 0) for p in (measure or {}).get("parts", []))
+    "triangle_budget", "over_budget"}. A mesh shared by copies of a part counts once, as in the game
+    export. The game export is reduced to the limit by itself; a model far over it loses detail
+    there, so the critic is told."""
+    seen, triangles = set(), 0
+    for i, p in enumerate((measure or {}).get("parts", [])):
+        mesh = p.get("mesh") or ("object", i)
+        if mesh not in seen:
+            seen.add(mesh)
+            triangles += int(p.get("triangles") or 0)
     out = {"triangles": triangles}
     if str((spec or {}).get("use") or "").lower() == "game":
         limit = families.budget(families.of(spec))

@@ -2,7 +2,8 @@
 that is never saved again: everything here changes the scene only for the files it writes.
 
     <name>_game.glb        the asset: within the triangle limit, pivot at the centre of its base,
-                           real-world scale (metres), parts named after the plan, motion included
+                           real-world scale (metres), parts named after the plan, motion included;
+                           copies of a part share one mesh, which counts once toward the limit
     <name>_LOD1.glb, ...   lower-detail versions (half and a fifth of the triangles by default)
     <name>_collision.glb   one box the size of the model, for a simple collider
     <name>_collision_parts.glb   one box per large part (UCX_<name>_NN), when two or more are large
@@ -27,14 +28,18 @@ def _triangles(obj):
     return len(me.loop_triangles)
 
 
+def _by_mesh(objs):
+    """The objects grouped by the mesh they use, in their own order: copies of a part (a scene's
+    trees, a bus's wheels) share one mesh, which a game engine also loads once."""
+    groups = {}
+    for obj in objs:
+        groups.setdefault(obj.data.name_full, []).append(obj)
+    return list(groups.values())
+
+
 def _total(objs):
-    return sum(_triangles(o) for o in objs)
-
-
-def _own_mesh(obj):
-    """Copies of a part share one mesh; give this object its own before changing it."""
-    if obj.data.users > 1:
-        obj.data = obj.data.copy()
+    """The triangles of the model's meshes, a mesh shared by copies counted once."""
+    return sum(_triangles(users[0]) for users in _by_mesh(objs))
 
 
 def _weld(obj, distance=1e-5):
@@ -98,20 +103,30 @@ def _restore_keys(obj, saved):
 
 
 def _reduce(objs, target, keys=None):
-    """Collapse edges until the objects together have about `target` triangles. Small objects are
-    left alone and the rest share the cut evenly, so a button keeps its shape while a dense body
-    gives up the most. Shape keys saved in `keys` (_save_keys) are put back. Returns the triangle
-    count reached."""
+    """Collapse edges until the model's meshes together have about `target` triangles. Small meshes
+    are left alone and the rest share the cut evenly, so a button keeps its shape while a dense body
+    gives up the most. A mesh shared by copies is counted once, reduced once, and stays shared.
+    Shape keys saved in `keys` (_save_keys) are put back. Returns the triangle count reached."""
+    keys = keys or {}
     total = _total(objs)
     if total <= target:
         return total
-    small = [o for o in objs if _triangles(o) < KEEP_BELOW or o.get("mg_keep_detail")]  # eyes, lashes: never thinned
-    kept = sum(_triangles(o) for o in small)
-    big = [o for o in objs if o not in small]
-    spare = max(1, sum(_triangles(o) for o in big))
+    groups = []
+    for users in _by_mesh(objs):
+        if len(users) > 1 and any(o in keys for o in users):  # shape keys are an object's own: no sharing
+            for o in users[1:]:
+                o.data = o.data.copy()
+            groups += [[o] for o in users]
+        else:
+            groups.append(users)
+    small = [g for g in groups if _triangles(g[0]) < KEEP_BELOW or any(o.get("mg_keep_detail") for o in g)]  # eyes, lashes: never thinned
+    kept = sum(_triangles(g[0]) for g in small)
+    big = [g for g in groups if g not in small]
+    spare = max(1, sum(_triangles(g[0]) for g in big))
     ratio = max(0.02, min(1.0, (target - kept) / spare))
-    for obj in big:
-        _own_mesh(obj)
+    for users in big:
+        obj = users[0]
+        old = obj.data
         _weld(obj)
         mod = obj.modifiers.new("mg_lod", "DECIMATE")
         mod.decimate_type = "COLLAPSE"
@@ -119,8 +134,12 @@ def _reduce(objs, target, keys=None):
         mod.use_collapse_triangulate = True
         if obj.data.shape_keys is not None:  # the reduced mesh is the rest shape, keys put back below
             obj.shape_key_clear()
-        helpers.apply_modifiers(obj)
-        _restore_keys(obj, keys or {})
+        helpers.apply_modifiers(obj)  # obj has a new mesh now; its copies take it too
+        _restore_keys(obj, keys)
+        for other in users[1:]:
+            other.data = obj.data
+        if len(users) > 1 and old.users == 0:
+            bpy.data.meshes.remove(old)
     return _total(objs)
 
 

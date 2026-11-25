@@ -134,3 +134,18 @@ def test_height_image_is_16_bit_at_513():
     sheet, _ = env.clean(_fixture("playground"))
     h, c, step = terrain.height_image(dict(sheet, detail="full"))
     assert h.dtype == np.uint16 and h.shape == (513, 513) and c.shape == (513, 513, 3) and step > 0
+
+
+def test_a_scene_is_lit_by_the_rigs_outdoor_studio_not_by_stand_in_objects():
+    from modelgen import families
+    assert families.studio("scene") == "outdoor"
+    source = Path(terrain.__file__).read_text(encoding="utf-8")
+    assert "_mg_backdrop" not in source and "_mg_key" not in source  # the rig owns the sun and has no backdrop outdoors
+
+
+@pytest.mark.blender
+def test_the_playground_builds_and_passes_every_check_in_daylight(tmp_path):
+    from modelgen.tools import kit_samples
+    made = kit_samples.run_sheet(env.PATH, _fixture("playground"), tmp_path / "playground")
+    assert made["error"] is None and made["ok"], made.get("error") or made["failing"]
+    assert made["images"] and all(Path(p).is_file() for p in made["images"])

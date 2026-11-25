@@ -1065,58 +1065,14 @@ def _drop(placed, bvh):
 # --- Blender: light ---------------------------------------------------------------------------
 
 def outdoor_light(sheet):
-    """Daylight for a scene: a sun 42 degrees up from the front left and a blue sky that pales to
-    the horizon, in place of the studio's grey backdrop and soft lamps (which flatten a scene and
-    wash its colours out). The rig keeps a light named _mg_key and an object named _mg_backdrop as
-    the studio's own, so it adds neither of its own."""
-    import bpy
-    elevation = float(sheet.get("sun_elevation_deg", 42.0))
-    azimuth = float(sheet.get("sun_azimuth_deg", -100.0))
-    sun = bpy.data.objects.get("_mg_key")
-    if sun is None:
-        data = bpy.data.lights.new("_mg_key", "SUN")
-        sun = bpy.data.objects.new("_mg_key", data)
-        bpy.context.scene.collection.objects.link(sun)
-    sun.data.energy = 8.5
-    sun.data.angle = math.radians(1.2)
-    sun.data.color = (1.0, 0.96, 0.9)
-    el, az = math.radians(elevation), math.radians(azimuth)
-    # the light points from the sun toward the scene: from azimuth az (0 = in front, on -Y)
-    direction = (-math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), -math.sin(el))
-    from mathutils import Vector
-    sun.rotation_euler = Vector(direction).to_track_quat("-Z", "Y").to_euler()
-    if "_mg_backdrop" not in bpy.data.objects:
-        hold = bpy.data.objects.new("_mg_backdrop", None)  # no backdrop: the sky is the background
-        bpy.context.scene.collection.objects.link(hold)
-    world = bpy.data.worlds.get("_mg_sky") or bpy.data.worlds.new("_mg_sky")
-    bpy.context.scene.world = world
-    world.use_nodes = True
-    nt = world.node_tree
-    nt.nodes.clear()
-    coord = nt.nodes.new("ShaderNodeTexCoord")
-    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    ramp = nt.nodes.new("ShaderNodeValToRGB")
-    bg = nt.nodes.new("ShaderNodeBackground")
-    out = nt.nodes.new("ShaderNodeOutputWorld")
-    # in a world shader "Normal" points back toward the camera, so the sky's height is -Normal.z
-    nt.links.new(coord.outputs["Normal"], sep.inputs[0])
-    mapr = nt.nodes.new("ShaderNodeMapRange")
-    mapr.inputs["From Min"].default_value = 1.0
-    mapr.inputs["From Max"].default_value = -1.0
-    nt.links.new(sep.outputs["Z"], mapr.inputs["Value"])
-    nt.links.new(mapr.outputs["Result"], ramp.inputs["Fac"])
-    stops = [(0.0, (0.62, 0.7, 0.8)), (0.49, (0.72, 0.8, 0.9)), (0.505, (0.78, 0.86, 0.95)),
-             (0.62, (0.5, 0.68, 0.92)), (1.0, (0.24, 0.43, 0.82))]
-    els = ramp.color_ramp.elements
-    while len(els) < len(stops):
-        els.new(0.5)
-    for e, (pos, col) in zip(els, stops):
-        e.position = pos
-        e.color = (*[float(v) for v in _srgb_to_linear(col)], 1.0)
-    nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
-    bg.inputs["Strength"].default_value = 2.2
-    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
-    return sun
+    """Daylight for a scene: a sun 42 degrees up from the front left and a blue sky, the rig's
+    outdoor studio (rig.add_outdoor_light). The scene is marked, so every later render of the saved
+    model is lit the same way."""
+    from . import rig
+    elevation = float(sheet.get("sun_elevation_deg", rig.SUN_DEFAULT[0]))
+    azimuth = float(sheet.get("sun_azimuth_deg", rig.SUN_DEFAULT[1]))
+    rig.mark_outdoor(elevation, azimuth)
+    return rig.add_outdoor_light(elevation, azimuth)
 
 
 # --- Blender: the report ----------------------------------------------------------------------

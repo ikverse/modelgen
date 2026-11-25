@@ -239,8 +239,35 @@ def _cut(target, cutters, slot=None):
     if not target.data.materials:  # a plain helper-built target: its own faces become the slot "body"
         _set_slots(target, ["body"])
     _same_slots(cutter, target, slot)
-    h.boolean(target, cutter)
-    return h.merge_by_distance(target, 1e-6)
+    # The exact solver now and then returns nothing at all for a sound target (a second recess on
+    # one side of a k.vehicle_body did): the target is then put back and the next solver tried, so a
+    # cut never hands back an empty part.
+    before = target.data.copy()
+    try:
+        for solver in CUT_SOLVERS:
+            mod = target.modifiers.new("boolean", "BOOLEAN")
+            mod.operation = "DIFFERENCE"
+            mod.object = cutter
+            try:
+                mod.solver = solver
+            except (AttributeError, TypeError):  # a Blender without this solver
+                target.modifiers.remove(mod)
+                continue
+            cutter.hide_render = True
+            h.apply_modifiers(target)
+            if len(target.data.polygons):
+                return h.merge_by_distance(target, 1e-6)
+            emptied = target.data
+            target.data = before.copy()
+            bpy.data.meshes.remove(emptied)
+        raise ValueError(f"the cut into {target.name!r} (slot {slot or 'default'}) left nothing of it with every "
+                         "solver: check that the cutter lies inside the part's face")
+    finally:
+        bpy.data.meshes.remove(before)
+        bpy.data.objects.remove(cutter, do_unlink=True)
+
+
+CUT_SOLVERS = ("EXACT", "MANIFOLD", "FLOAT")
 
 
 _ICO = []
@@ -1255,9 +1282,12 @@ def wheel(radius, width, rim_ratio=0.62, style="disc", spokes=5, dual=False, hub
     if style == "steel":
         bm = bmesh.new()
         nuts = max(5, int(spokes) + 1)
+        # the disc's surface at the nuts' circle (0.50 of the rim radius), on the profile's slope from
+        # (0.84, face - dish) to (0.36, face - 0.75 dish): each nut sits 1 cm into it at every wheel size
+        seat = face - dish * (1.0 - 0.25 * (0.84 - 0.50) / (0.84 - 0.36))
         for i in range(nuts):
             a = 2 * math.pi * i / nuts
-            c = (rr * 0.50 * math.cos(a), rr * 0.50 * math.sin(a), face - dish * 0.72)
+            c = (rr * 0.50 * math.cos(a), rr * 0.50 * math.sin(a), seat)
             _add_revolved(bm, [(0.0, -0.01), (rr * 0.05, -0.01), (rr * 0.05, 0.02), (0.0, 0.02)], 8, 1, offset=c)
         pieces.append(_new_object(bm, "nuts", ["tyre", "rim"], no_bevel=True))
     obj = h.join(pieces, name)

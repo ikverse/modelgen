@@ -488,6 +488,8 @@ def _measure(dg, objs, floor_tolerance, contact_tolerance):
             "verts": len(verts),
             "faces": len(polys),
             "triangles": sum(len(p) - 2 for p in polys),
+            # copies of a part share one mesh (a scene's trees): the triangle count takes it once
+            "mesh": obj.data.name_full if obj.type == "MESH" and not obj.modifiers else obj.name,
             "asset": bool(obj.get("mg_asset")),  # a ready-made model placed as a part: not held to the gates
             "islands": len(own),
             "non_manifold_edges": sum(1 for n in edge_faces.values() if n != 2) + loose,

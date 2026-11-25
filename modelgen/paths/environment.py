@@ -689,4 +689,5 @@ PATH = SheetPath(
     clean=clean, scripts=scripts, describe=describe, schema=schema, designer="scene_designer", guide=GUIDE,
     rubric="rubric_scene.yaml", plan_entries=plan_entries, checks=checks, review=REVIEW, kinds=kinds,
     family_entry={"words": r"forests?|woods|woodlands?|meadows?|hillsides?|riversides?|beach(es)?|terrains?|"
-                           r"valleys?|savannas?", "budget": TRIANGLES})
+                           r"valleys?|savannas?", "budget": TRIANGLES,
+                  "studio": "outdoor"})  # daylight: a sun and a sky (bpy_lib.rig), no grey backdrop
