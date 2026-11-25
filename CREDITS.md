@@ -13,6 +13,9 @@ They are credited here anyway, with thanks.
 | Quaternius Ultimate Animated Animal Pack | `assets_cc0\animals\quaternius_animals\` | https://quaternius.com/packs/ultimateanimatedanimals.html | CC0 1.0 |
 | Quaternius Farm Animal Pack | `assets_cc0\animals\quaternius_farm\` | https://quaternius.com/packs/farmanimal.html | CC0 1.0 |
 | Quaternius Animated Fish Pack | `assets_cc0\animals\quaternius_fish\` | https://quaternius.com/packs/animatedfish.html | CC0 1.0 |
+| Quaternius Universal Animation Library (Standard) | `assets_cc0\animations\quaternius_ual\` | https://quaternius.com | CC0 1.0 |
+| MakeHuman body data, as packaged by the Anny body model | `assets_cc0\anny_body\` | the MakeHuman community | CC0 1.0 (see `anny_body\LICENSE.md`) |
+| MakeHuman face units (expressions and mouth shapes) | `assets_cc0\face_units\` | the MakeHuman community | CC0 1.0 (see `face_units\LICENSE`) |
 | Quaternius Animated Dinosaur Pack | `assets_cc0\animals\quaternius_dinosaurs\` | https://quaternius.com/packs/animateddinosaurs.html | CC0 1.0 (files from https://poly.pizza/u/Quaternius; see `animals\License.txt`) |
 
 CC0 covers the models themselves only, not trademarks of anything a model depicts. The car
@@ -20,3 +23,7 @@ generator uses these cars as starting shapes and never copies a brand's badge or
 
 The 3D viewer uses three.js (https://threejs.org, MIT license; its license file ships with it in
 `modelgen\web\vendor\node_modules\three\LICENSE`).
+
+The sheet paths added in 1.4.0 (buildings, scenes, vehicles, creatures, furniture, props, devices)
+ship no downloaded models, textures or pictures: every shape and material is made by ModelGen's own
+code, and the tree species, building styles and vehicle types are tables of plain numbers.

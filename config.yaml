@@ -88,6 +88,26 @@ characters:
   # build, outfit, style) for the critic to judge against; once per project.
   research: true
 
+# The sheet paths (modelgen\paths): kinds of object that code builds whole from a sheet of choices and
+# real numbers a designer agent fills, with no build team (about 3 agent runs a model instead of 12).
+# false turns a path off: its requests then go to the ready-made catalogue and the agent team, as
+# before. GET /v1/kinds lists what each path's sheet takes.
+paths:
+  building: true          # houses, shops, towers, churches, mosques, castles, lighthouses, windmills
+  environment: true       # a scene on its own ground: a park, a playground, a village (sheet key: scene)
+  vehicle: true           # buses, trucks, bikes, diggers, tractors, locomotives; never cars (cars: above)
+  creature: true          # dragons, monsters, golems, robots, statues of beasts; tried before the catalogue
+  furniture: true         # chairs, tables, beds, sofas, shelves, cabinets
+  prop: true              # swords, shields, crates, barrels, chests, signs, cones, hydrants
+  device: true            # phones, tablets, laptops, TVs, consoles, cameras, speakers, remotes
+  # After each version the critic scores it from the pictures and lists changes as sheet changes.
+  # false: only the measured checks judge it. Never for a /v1 job unless it sends review: true.
+  review: true
+  # Versions one request makes by itself: the designer makes the critic's changes and the next
+  # version is built, until one passes (loop.pass_score), this many are built, or a round scores no
+  # higher than the one before. Never for /v1 jobs: the same sheet must give the same model there.
+  max_rounds: 2
+
 # The motion a moving model loops through (wheels turning, a bounce; smoke and steam are drawn by
 # the page at the animator's markers). The loop plays in the viewer and is carried in the GLB and FBX.
 motion:
@@ -129,6 +149,8 @@ caps:
   character_tailor:   {max_turns: 5, max_budget_usd: 0.25}   # chooses the character's clothes
   character_hair:     {max_turns: 5, max_budget_usd: 0.25}   # chooses the character's hair, brows and face
   animal_designer:    {max_turns: 6, max_budget_usd: 0.30}   # turns a request for a four-legged animal into its sheet
+  sheet_designer:     {max_turns: 12, max_budget_usd: 1.00}  # fills a sheet path's sheet (a building, a vehicle, a prop...)
+  scene_designer:     {max_turns: 12, max_budget_usd: 1.00}  # fills a scene's sheet
 
 updates:
   # An installed copy checks this GitHub repository's latest release (only its version is read).

@@ -9,6 +9,11 @@ changes nothing.
 
 import re
 
+# The plan / build / materials / review rules and the kit lists below are the agent team's. A sheet path
+# (modelgen/paths) builds its family's models from a sheet instead and reads only the triangle limit,
+# the views and the studio; its own family_entry is laid over this one. The team's rules stay for
+# three cases: a path switched off in config.yaml (paths: {building: false}), "build it from scratch
+# by the team", and the custom parts a sheet's designer hands to the builders.
 FAMILIES = {
     "container": {
         "what": "a hollow vessel: mug, cup, bowl, bottle, vase, jar, pot, bucket, glass, jug",

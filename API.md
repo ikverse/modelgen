@@ -43,6 +43,10 @@ Errors come back as `{"detail": "what is wrong"}` with status 400 (a bad request
      minutes with no agents (`part_tools`; see Mechanisms);
    - a person (a baby, a girl, an old man, a nerd...) is built as a rigged, animated game character
      from a character sheet in a few minutes (`character`; see Characters);
+   - a building, a scene, a vehicle that is not a car, a creature, a piece of furniture, a prop or a
+     device is built whole by code from its sheet, which a designer agent fills from your words or
+     you send yourself (`building`, `environment`, `vehicle`, `creature`, `furniture`, `prop`,
+     `device`; see Sheet paths). An animal from the packs answers `animal`;
    - anything else is built by the agent team (`built`), roughly 20–60+ minutes per version.
 4. **Nobody is asked anything.** An agent that would ask a question decides itself. Reaching the
    job's `budget_usd`, or today's spending limit, stops the build instead of asking.
@@ -102,7 +106,7 @@ If this call fails, ModelGen is not running: fall back to something else. Do not
 | `references` | | up to 4 images: full file paths on this PC or http(s) links; they are copied in |
 | `request_key` | | your own id for this request; sending the same key again returns the same job |
 | `outputs` | `["game", "full"]` | which files you want (see Files) |
-| `species` | `human` | `human`, `elf`, `orc`, `zombie`, `alien` or `robot`: face, ears, skin and build on the same skeleton (a robot: rigid built plates per bone, no skin) |
+| `species` | `human` | `human`, `elf`, `orc`, `zombie`, `alien`, `robot`, `goblin`, `troll`, `ogre`, `dwarf`, `gnome`, `vampire`, `mummy`, `skeleton` or `werewolf`: face, ears, skin and build on the same skeleton (a robot: rigid built plates per bone, no skin) |
 | `style` | `realistic` | pictures: `realistic` (photo studio), `flat` (flat colours, dark outline) or `explainer` (each part one clean saturated colour, soft light, crisp outline: for learning videos) |
 | `camera` | `persp` | pictures: `persp` (15° above) or `ortho` (flat, side-on, no shadows) |
 | `angle` | `front` | motion pictures: `front`, `front34` or `side` |
@@ -111,7 +115,9 @@ If this call fails, ModelGen is not running: fall back to something else. Do not
 | `mechanism` | | a mechanical part or mechanism by its numbers (see Mechanisms); `object` may then be left out |
 | `design` | | a Village vector design to match in 3D, instead of `mechanism` (see From a Village design) |
 | `character` | | a person by their character sheet (see Characters); `object` may then be left out |
-| `review` | `false` | a character job only: `true` has the critic score it (its words and a score; never another version, so the same sheet still gives the same character) |
+| `building`, `scene`, `vehicle`, `creature`, `furniture`, `prop`, `device` | | one of these: the model by its sheet (see Sheet paths); `object` may then be left out |
+| `custom_parts` | | with one of those sheets: up to 4 pieces the sheet cannot make, each `{name, description, size: [w, d, h] m, at: [x, y, z] m, rotation_deg}`; the build team makes them |
+| `review` | `false` | a job that gives a sheet only (`character` or a sheet path's): `true` has the critic score it (its words and a score; never another version, so the same sheet still gives the same model) |
 | `reuse` | `true` | use a model made before when one fits |
 | `max_versions` | `2` | 1 to 5 |
 | `min_score` | `70` | 0 to 100: the score `passed` needs (the page shows it divided by 10) |
@@ -167,6 +173,8 @@ each output.
   defaults; also the styles, angles and the explainer palette.
 - `GET /v1/characters`: the fields of a character sheet, with units, ranges and defaults; the
   skeleton and the clips a character comes with.
+- `GET /v1/kinds`: every sheet path installed, each with its sheet's key, its `source`, its types
+  and styles, and the sheet's fields with units, ranges and choices.
 
 ## Characters (people)
 
@@ -246,6 +254,48 @@ Quaternius packs (CC0, `assets_cc0nimals`) with its own skeleton and clips, rec
 from the request, no agent cost. A four-legged animal no pack has is designed by the animal
 designer and built on a four-legged skeleton (walk and idle) when `animals.four_legged` is on
 (off by default, experimental); otherwise the build team makes it.
+
+## Sheet paths (buildings, scenes, vehicles, creatures, furniture, props, devices)
+
+Seven kinds of object are built whole by code from a **sheet**: a small JSON of choices and real
+numbers. Ask in words (`object`) and a designer agent fills the sheet; or send the sheet yourself
+under its key and no designer runs: the same sheet always gives the same model.
+
+| sheet key | `source` | what it makes | a short sheet |
+|---|---|---|---|
+| `building` | `building` | house, townhouse, shop, apartment_block, office_tower, warehouse, barn, church, mosque, castle, lighthouse, windmill, pagoda; 14 styles | `{"type": "house", "style": "georgian", "storeys": 3}` |
+| `scene` | `environment` | a scene on its own ground: terrain, water, routes, zones, plants, street pieces, buildings | `{"size": [80, 60], "terrain": {"kind": "rolling"}, "zones": [{"kind": "playground", "at": [0, 0], "size": [24, 18]}]}` |
+| `vehicle` | `vehicle` | 29 types that are not cars: city_bus, fire_engine, bicycle, excavator, farm_tractor, steam_locomotive, tram... | `{"type": "city_bus"}` |
+| `creature` | `creature` | dragon, wyvern, serpent, minotaur, golem, robot, robot_dog, toy, monster...; finishes from `scales` to `bronze` (a statue) | `{"type": "dragon", "size": 3.0}` |
+| `furniture` | `furniture` | chair, armchair, stool, table, desk, bed, sofa, shelf, cabinet, wardrobe, kitchen_unit; 6 styles | `{"type": "sofa", "style": "victorian", "upholstery": "buttoned"}` |
+| `prop` | `prop` | sword, axe, bow, shield, staff, crate, barrel, chest, oil_drum, pallet, sign, traffic_cone, hydrant | `{"type": "sword", "kind": "arming"}` |
+| `device` | `device` | phone, tablet, laptop, tv, monitor, console, camera, speaker, remote, handheld, box | `{"type": "phone", "finish": "graphite"}` |
+
+```json
+{"client": "village", "building": {"type": "church", "style": "georgian"}, "outputs": ["game"]}
+```
+
+- **Ask `GET /v1/kinds`** for every key's types, styles and fields with their units and ranges,
+  instead of hard-coding this table. A sheet needs only what you care about: everything left out is
+  filled from the type, the style and the sheet's `seed`, and listed back in the job's `assumed`.
+- **A sheet that cannot be built is refused with 400** and the field named (`building: type must be
+  one of: house, townhouse...`). Numbers outside the real range for the type are moved into it.
+- **The finished job** has `source` as in the table and `sheet: {path, key, sheet, custom_parts}`:
+  the sheet as it was built, every value filled in (`key` is the same for the same model). Send that
+  sheet again, changed, for a variant.
+- **`custom_parts`** go with a sheet: pieces its code cannot make (a weather vane, a figurehead).
+  They are the only part of such a job the agent team builds.
+- **`review: true`** has the critic score the model once (`sheet.review`: score, summary). A sheet
+  job is never given a second version by itself.
+- **A scene places other paths' models.** A building in `scene.buildings` may carry the building
+  path's sheet (`{"at": [x, y], "rotation_deg": 20, "sheet": {"type": "church"}}`; with only a `size`
+  it is a plain house, and `building_style` names the one style of the scene's houses). An item may
+  be `{"path": "vehicle" | "furniture" | "prop", "sheet": {...}, "at": [x, y], "rotation_deg"}`, at
+  most six a scene. Buildings in a scene are far versions (plain walls, flat windows).
+- Creatures of two legs that are people-shaped (a goblin, a troll, a mummy, a skeleton, a werewolf)
+  are **characters**: send them as `character` with `species` (see Characters).
+- In the game files, copies of a part share one mesh, patterns are baked into packed pictures, and
+  a scene's ground keeps its colours as vertex colours (`COLOR_0`).
 
 ## Mechanisms (gears and other mechanical parts)
 
