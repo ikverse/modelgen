@@ -599,6 +599,57 @@ console, camera, speaker. Then the phone is run once, since the kit has never be
 
 **Hardest cases to test**: a buttoned Victorian sofa; a current phone.
 
+### Stage 5 as built (session 2E, 2026-11-25)
+
+Three paths, all after the ready-made catalogue, all built by `bpy_lib/prop.py` (pieces: rounded box,
+cylinder, lathe, loft, prism, tube, ball, any kit function) in one Blender run:
+
+- **`furniture`** (`paths/furniture.py`, `tools/furniture.py`, upholstery in `bpy_lib/furniture.py`):
+  11 types, 6 styles, 114 type-and-style sheets lay out. Joins the `furniture` family (limit 8,000).
+  The buttoned Victorian sofa passes every check at about 7,700 triangles.
+- **`prop`** (`paths/prop.py`, `tools/prop.py`): 13 types with their kinds, in its own new family
+  `prop` (limit 5,000). A sword's balance point is measured from the built parts' volumes.
+- **`device`** (`paths/device.py`; new kit functions `k.port`, `k.screen`, `k.camera_island`,
+  `k.key_grid`, `k.hinge`, `k.speaker_holes`): phone, tablet, laptop, TV, monitor, console, handheld,
+  camera, speaker, remote, and a `box` device (router, radio, calculator, clock, keyboard, microwave,
+  toaster, printer). The phone passes every check at about 4,000 triangles.
+
+Samples: `samples_furniture.jpg`, `samples_prop.jpg`, `samples_device.jpg` (hardest cases). Every other
+type was also built once in Blender and passes its checks.
+
+Where it differs from the change list:
+- A `handheld` device type was added: "handheld console" is one of the device family's words.
+- Buttoning is on the sofa's back only (and a bed's or chair's back); buttoned arms would pass 8,000
+  triangles. The buttons pull a square-ish grid of tufts rather than sharp diamond pleats.
+- The phone's `corner_pill` layout with three lenses is the closest to phones on sale (several makers
+  use a vertical row in a pill); `twin_stack` and `offset_block` are further from any one maker.
+- Tests outside 2E's files had to follow the new `prop` family and `general` rules:
+  `tests/test_objects.py`, `tests/test_characters.py` (a sword, a staff and a chest are props now, so
+  the words decide and no sorter is asked) and `tests/test_mechanical.py` (one line).
+
+### What Phase 3 must join
+
+1. **Agent files**: no `furniture_designer.md` or `prop_designer.md` was added (the three paths use
+   `sheet_designer` with their guides). If they are added, their names go into `tests/test_runner.py`.
+2. **Real jobs**: the phone (the device kit's first job), then the Victorian sofa and the arming sword,
+   one at a time; then a bench spec for each.
+3. **"barrel"** still goes to the `container` family (its word wins the tie); the prop path has a
+   barrel type. Take `barrels?` out of the container entry's words.
+4. **"a table lamp"** routes to furniture as a table (the furniture entry has no word for lamps). A
+   lamp type, or a word that keeps lamps general, is needed.
+5. **No hand-on**: once a path's family matches, its designer runs; a path cannot pass a request on.
+   That is why headphones, earbuds, controllers, gamepads and watches left the device words (they go
+   to the team). A `SheetPath.accepts(text)` hook in the frame would be the clean fix.
+6. **The team's builders are not shown `bpy_lib.forms`**: the new `general` rules name its functions
+   with their arguments, but the builder prompt only carries the helpers' reference
+   (`tools/agent_tools.py`, a frame file). Add a forms reference there.
+7. **Scenes**: `paths.build("furniture" | "prop" | "device", sheet, "background")` works but gives the
+   full model; a cheaper background level is not built. Everything stands on z = 0, centred, front -Y.
+8. **Retire**: the `furniture` family's old `plan` / `build` texts once custom parts no longer read
+   them; `tests/fixtures/kit_device.py` can gain the new kit functions.
+9. **Docs**: the `furniture`, `prop` and `device` sheet keys, their types and options for API.md and
+   VILLAGE_GUIDE.md; `config.yaml` switches `paths: {furniture, prop, device}`.
+
 ---
 
 ## Sources

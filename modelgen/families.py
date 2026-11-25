@@ -49,21 +49,30 @@ FAMILIES = {
             "construction: ask for the body to be rebuilt as one vessel, not for numbers to be nudged."),
     },
     "device": {
-        "what": "a cased electronic or mechanical device: phone, console, remote, controller, speaker, radio, "
-                "camera, monitor, laptop, clock, calculator",
-        "words": r"phones?|smartphones?|consoles?|game ?boys?|remotes?|controllers?|gamepads?|speakers?|radios?|"
-                 r"cameras?|monitors?|tvs?|televisions?|laptops?|tablets?|calculators?|watch(es)?|clocks?|routers?|"
-                 r"keyboards?|headphones?|earbuds?|chargers?|walkie[- ]talkies?|microwaves?|toasters?|printers?",
+        "what": "a cased electronic device: phone, tablet, laptop, TV, monitor, console, handheld, camera, speaker, "
+                "remote, router, radio, calculator, clock, keyboard, microwave, toaster, printer",
+        # headphones, earbuds, controllers, gamepads and watches are not slabs: the device sheet cannot make
+        # them, so they are left to the general family and the team
+        "words": r"phones?|smartphones?|consoles?|game ?boys?|handhelds?|remotes?|speakers?|radios?|"
+                 r"cameras?|monitors?|tvs?|televisions?|laptops?|tablets?|calculators?|clocks?|routers?|"
+                 r"keyboards?|chargers?|walkie[- ]talkies?|microwaves?|toasters?|printers?",
         "budget": 6000,
-        "kit": ["device_shell", "pocket", "plate", "round_button", "dpad", "slots"],
+        "kit": ["device_shell", "pocket", "plate", "round_button", "dpad", "slots", "port", "screen", "camera_island",
+                "key_grid", "hinge", "speaker_holes"],
         "plan": (
             "- The case is ONE part built with `k.device_shell`, even when the real case is two moulded halves: "
             "the join is its `seam` groove. Never plan a front shell and a back shell as two parts; they never "
             "line up. Every recess is cut into that part by its builder: the screen well, a well under each "
-            "button, ports, the battery or cartridge bay (`k.pocket`), speaker slots (`k.slots`).\n"
+            "button, the battery or cartridge bay (`k.pocket`), speaker slots (`k.slots`), and every connector at "
+            "its real size with `k.port` (USB-C is 8.34 x 2.56 mm; never guess a port's size).\n"
             "- Separate parts are only what is separate on the real thing, each sitting in its pocket with a "
-            "0.2 to 0.4 mm gap: the screen bezel and glass (`k.plate`), buttons (`k.round_button`, `k.dpad`), "
-            "wheels, a cartridge, lens rings.\n"
+            "0.2 to 0.4 mm gap: the screen bezel (`k.plate`) and the display (`k.screen`, with a punch hole when "
+            "the front camera looks through it), buttons (`k.round_button`, `k.dpad`), a keyboard or keypad "
+            "(`k.key_grid`), a camera island with its lenses (`k.camera_island`), a lid's hinge (`k.hinge`), wheels, "
+            "a cartridge. A fine speaker grille is a texture (`k.speaker_holes` on its material), not hundreds of "
+            "holes.\n"
+            "- Never copy a maker's signature: no logo or lettering, no three-lens square corner island, no camera "
+            "bar across the back, no big round island in the middle, no screen notch.\n"
             "- Write every position ONCE, in the plan, as (cx, cz) on the face it sits on with its size, in the "
             "case's `details` and in the part's own entry, so the pocket and the piece that sits in it agree.\n"
             "- Give the back and the sides their details too: screws, a label recess, a battery door, ports, "
@@ -306,7 +315,29 @@ FAMILIES = {
             "sitting in each other's gaps all through the motion strip, never cutting into or floating off their "
             "mate (the mesh check measures this). Then speeds and directions, then proportions, then the look."),
     },
-    "general": {"what": "anything else", "words": "", "budget": 12000, "kit": []},
+    "general": {
+        "what": "anything else", "words": "", "budget": 12000, "kit": [],
+        "plan": (
+            "- Plan each part as ONE of the moves that build reliably, and name the move in its entry:\n"
+            "  turn a profile (anything round about an axis: a knob, a lamp base, a bell, a wheel): `forms.lathe` "
+            "with its (radius, z) profile;\n"
+            "  extrude an outline (anything flat with one thickness: a bracket, a key, a plate, a sign): `h.extrude` "
+            "of the closed outline;\n"
+            "  sweep along a path (tubes, rails, handles, cables, frames): `forms.tube` along its points;\n"
+            "  loft through sections (a body whose section changes: a handle, a hull, a shoe, a horn): "
+            "`forms.loft_stations`, every section with the same point count;\n"
+            "  repeat in a row or a ring (slats, spokes, teeth, bolts): build one, then `h.array` or "
+            "`h.radial_array`, or `forms.copies`;\n"
+            "  inset a panel (a door in a case, a screen, a label recess): `k.pocket` into the solid, then the "
+            "panel as its own thin part in the pocket.\n"
+            "- A part that needs two moves is two parts that touch. Do not plan free sculpting, and do not plan a "
+            "boolean where one of the moves above gives the shape.\n"
+            "- Give every part its real size from the real object, and say which parts touch which."),
+        "build": (
+            "- Build with the move your plan entry names (from bpy_lib import forms; kits as k): `forms.lathe`, "
+            "`h.extrude`, `forms.tube`, `forms.loft_stations`, `h.array` / `h.radial_array` / `forms.copies`, "
+            "`k.pocket`. Each gives a closed solid that cannot tear; keep booleans for real holes only."),
+    },
 }
 
 _OWN = {name: dict(f) for name, f in FAMILIES.items()}  # the entries before any path added to them

@@ -239,7 +239,7 @@ def test_a_mechanical_word_beats_the_car_generator_and_other_families(text):
 
 def test_cars_and_vehicles_are_left_as_they_were():
     assert at.looks_like_car("red sedan") and families.guess("school bus") == "vehicle"
-    assert families.guess("fire hydrant") == "general"
+    assert families.guess("fire hydrant") == "prop"
 
 
 def test_a_mechanical_request_skips_the_ready_made_catalogue(monkeypatch):
