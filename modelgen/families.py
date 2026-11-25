@@ -351,7 +351,20 @@ def _compile():
 
 
 _compile()
-_GUESS_SCENE = dict(_GUESS)["scene"]  # "a park with people" is a scene, not a person
+
+# What may follow a scene word when it names the place itself: "a park with a church", "a farm, at
+# dusk", "a playground for kids". Any other word after it makes it describe a thing ("a farm
+# tractor", "a garden shed", "a park bench"), and the thing's own words decide.
+_SCENE_LINK = re.compile(r"^\s*($|[,.;:!?()\-–—]|(with|and|next to|near|beside|by|full of|for|in|on|at|of|where|"
+                         r"that|which|around|along|surrounded by|under|behind)\b)", re.IGNORECASE)
+
+
+def scene_word(text):
+    """Whether the text asks for a scene: a scene word that names the place itself, at the end of
+    the object or followed by a link word ("a car park", "a park with people"), not one that only
+    describes a thing ("a farm tractor", "a street lamp")."""
+    text = str(text or "")
+    return any(_SCENE_LINK.match(text[m.end():]) for m in dict(_GUESS)["scene"].finditer(text))
 
 
 def add_path(path):
@@ -501,7 +514,7 @@ def animal_word(text):
     text = str(text or "")
     if not _ANIMAL_RX.search(text) or _NOT_LIVE.search(text) or _ANIMAL_THING.search(text):
         return False
-    if person_word(_ANIMAL_RX.sub(" ", text)) or _GUESS_SCENE.search(text):
+    if person_word(_ANIMAL_RX.sub(" ", text)) or scene_word(text):
         return False
     family = guess(text)
     return family in ("character", "general", "person")
@@ -523,21 +536,26 @@ def mechanical_word(text):
 
 def guess(text):
     """The family an object's name points to, or "general". The family whose word comes last in
-    the text wins ("school bus" is a vehicle, "bus station" a building), a scene word beats all, and
-    a word that names a mechanical part outright beats every other family ("truck gearbox")."""
+    the text wins ("school bus" is a vehicle, "bus station" a building), a scene word that names the
+    place itself beats all ("a park with benches"; scene_word), and a word that names a mechanical
+    part outright beats every other family ("truck gearbox"). A scene word that only describes a
+    thing counts for nothing ("a farm tractor" is a vehicle, "a park bench" is general)."""
     text = str(text or "")
     if mechanical_word(text):
         return "mechanical"
-    if person_word(text) and not _GUESS_SCENE.search(text):
+    scene = scene_word(text)
+    if person_word(text) and not scene:
         return "person"
+    if scene:
+        return "scene"
     best, where = "general", -1
     for name in _ORDER:
+        if name == "scene":
+            continue
         rx = dict(_GUESS)[name]
         hits = [m.start() for m in rx.finditer(text)]
         if not hits:
             continue
-        if name == "scene":
-            return name
         if hits[-1] > where:
             best, where = name, hits[-1]
     return best

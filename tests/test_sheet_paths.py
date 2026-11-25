@@ -60,6 +60,33 @@ def test_a_path_adding_to_an_existing_family_keeps_its_words_and_rules():
     assert families.budget("building") == 20000 and families.guess("a stub box") == "general"
 
 
+@pytest.mark.parametrize("text, family", [
+    ("a farm tractor", "vehicle"), ("a garden shed", "building"), ("a garden chair", "furniture"),
+    ("a park bench", "general"), ("a street lamp", "general"), ("a market stall", "general"),
+    ("a playground slide", "general"), ("a car park", "scene"), ("a street with shops", "scene"),
+    ("a park with a church", "scene"), ("small kids playground park", "scene"), ("a farm, at dusk", "scene"),
+    ("a park with people", "scene"), ("a bus station", "building"), ("a yellow school bus", "vehicle"),
+])
+def test_a_scene_word_counts_only_when_it_names_the_place(text, family):
+    assert families.guess(text) == family
+
+
+def test_a_scene_word_in_front_of_an_animal_does_not_hide_it():
+    assert families.animal_word("a farm horse") and not families.animal_word("a farm with cows")
+
+
+def test_a_car_like_request_stays_with_the_car_builder(monkeypatch):
+    (path,) = path_registry.discover(FIXTURES / "paths")
+    path.family = "vehicle"  # a path that would take "van" by its family's words
+    path_registry.register(path)
+    try:
+        assert path_registry.for_text("a white van", early=False) is path
+        name = db.create_project("van", "a white van")["name"]
+        assert asyncio.run(pipeline._try_sheet_path(name, "a white van", None, False, early=False)) is None
+    finally:
+        path_registry.unregister(path.name)
+
+
 def test_a_sheet_is_cleaned_and_a_bad_one_names_its_field(stub):
     sheet, assumed = stub.clean({"width": 2})
     assert sheet["width"] == 2.0 and "depth 1.0 m" in assumed

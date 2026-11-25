@@ -1042,6 +1042,8 @@ async def _try_sheet_path(project, request, changes, next_version, early):
     text = request or proj.get("request") or ""
     if changes:
         text += f" {changes}"
+    if at.looks_like_car(text) or at.looks_like_car(proj.get("title")):
+        return None  # a car, an SUV or a van is the car builder's, never a sheet path's
     path = path_registry.for_text(text, early)
     if path is None and proj.get("title"):
         path = path_registry.for_text(proj["title"], early)
