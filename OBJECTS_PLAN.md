@@ -737,6 +737,22 @@ git-ignored `library` folder, which this worktree does not have.
 - Statues: a "horse statue" or a "robot dog" does not reach the creature path, because the router
   takes the last family word ("statue", "dog"). It needs a per-path match in the frame.
 
+**Second round (2026-11-25, after the user's "yes, continue")**
+- Troll and ogre shaped and judged on renders (`samples_troll_ogre.jpg`): the troll a small heavy-browed
+  head on huge shoulders with arms past the knees, stony warty skin, tusks; the ogre a wide jaw, a
+  belly, tusks. Their first settings pushed the head too far (a flat-cut skull, teeth through the
+  lips) and were pulled back. Dwarf, gnome and vampire got settings by the same rules but **were not
+  rendered**. All five sets are in `CREATURE_SHAPING` in `tools/character.py`.
+- Two-legged creatures with skin or scales now use designed forms: a torso through hip, waist,
+  ribcage and shoulder sections, arms with their masses and separate clawed fingers, the dragon's
+  legs, a tail carried behind. The werewolf was built (`samples_werewolf_first_pass.jpg`): it passes
+  every check and reads as a werewolf, but it is **a first pass, not at the dragon's standard**: a
+  flat chest, plain skin with no fur, and the walk still stretches the skin at the top of the thighs.
+- Skin weights are now smoothed over neighbouring vertices in code (Blender's own operator did
+  nothing in a background run); the dragon's clips no longer stretch.
+- Still not built: the mummy and the skeleton on the people rig, robots and golems (route C),
+  serpent and blob bodies by designed forms, heads for bird, bovine and feline.
+
 **What Phase 3 must join**
 1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a
    robot dog" reach the creature path and a vague "figure" does not.

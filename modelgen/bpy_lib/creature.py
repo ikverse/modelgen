@@ -514,16 +514,41 @@ def graph_weights(obj, bones, dz):
                 groups[n].add([v.index], x, "REPLACE")
 
 
-def _soften(obj, repeat=5):
+def _soften(obj, repeat=4, keep=0.4):
     """The weights smoothed over the skin's neighbours, so no edge sits across a hard change of bone
-    (where a leg leaves the body)."""
-    bpy.context.view_layer.objects.active = obj
-    for o in bpy.context.scene.objects:
-        o.select_set(o is obj)
-    try:
-        bpy.ops.object.vertex_group_smooth(group_select_mode="ALL", factor=0.5, repeat=repeat)
-    except (RuntimeError, TypeError):
-        pass
+    (where a leg leaves the body): each vertex keeps `keep` of its own weights and takes the rest
+    from the vertices it shares an edge with. Done here, vertex by vertex: Blender's own operator
+    needs a paint mode a background run does not have."""
+    me = obj.data
+    names = {g.index: g.name for g in obj.vertex_groups}
+    w = [{g.group: g.weight for g in v.groups if g.weight > 1e-4} for v in me.vertices]
+    near = [[] for _ in me.vertices]
+    for e in me.edges:
+        a, b = e.vertices
+        near[a].append(b)
+        near[b].append(a)
+    for _ in range(repeat):
+        out = []
+        for i, own in enumerate(w):
+            ns = near[i]
+            if not ns:
+                out.append(own)
+                continue
+            mix = {k: v * keep for k, v in own.items()}
+            share = (1.0 - keep) / len(ns)
+            for j in ns:
+                for k, v in w[j].items():
+                    mix[k] = mix.get(k, 0.0) + v * share
+            out.append(mix)
+        w = out
+    for g in obj.vertex_groups:
+        g.remove(range(len(me.vertices)))
+    for i, own in enumerate(w):
+        top = sorted(own.items(), key=lambda kv: -kv[1])[:4]
+        tot = sum(v for _, v in top) or 1.0
+        for k, v in top:
+            if v / tot > 1e-3:
+                obj.vertex_groups[names[k]].add([i], v / tot, "REPLACE")
 
 
 def skin(arm, parts, lay, dz):

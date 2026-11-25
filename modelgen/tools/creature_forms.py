@@ -248,3 +248,55 @@ def leg(g, joints, r, bone, fore=True, toes=4, splay=0.9):
         g.prims[-1]["ring"] = 8
         tips.append((tip, d))
     return tips
+
+
+# --- the trunk and arms of a two-legged creature -------------------------------------------------
+# rows: (half-width, depth behind the spine line, depth in front of it) in shoulder widths, from below
+# the hips up to the base of the neck: hips, a waist, a deep ribcage, shoulders.
+TORSO = [(0.30, 0.20, 0.22), (0.45, 0.31, 0.30), (0.37, 0.27, 0.29), (0.47, 0.34, 0.37), (0.53, 0.37, 0.41),
+         (0.42, 0.30, 0.28), (0.22, 0.20, 0.20)]
+
+
+def lofted_column(g, path, table, unit, part="body", bone=None):
+    """One surface through rings set up a standing (or leaning) path: each row (half-width, back,
+    front) in `unit`s; the back is +Y of the path."""
+    rings = []
+    n = len(path)
+    for i, p in enumerate(path):
+        a, b = path[max(0, i - 1)], path[min(n - 1, i + 1)]
+        t = _norm(_sub(b, a))
+        back = _norm(_cross(t, [1, 0, 0]))
+        if back[1] < 0:
+            back = _mul(back, -1)
+        w, rear, front = table[i]
+        rings.append(ring(p, [1, 0, 0], back, w * unit, rear * unit, front * unit, e_top=2.5, e_bottom=2.3))
+    g.loft(rings, part, bone)
+    return rings
+
+
+def arm(g, joints, r, bones, fingers=4):
+    """An arm with its masses from its joints [shoulder, elbow, wrist, hand end]: the shoulder's cap,
+    the upper arm's and the forearm's bellies, a knob at the elbow, a palm and separate fingers.
+    Returns the finger tips and their directions (where claws grow)."""
+    sh, el, wr, hand = joints
+    g.sphere(sh, r * 1.25, "body", bones[0])
+    g.tube([sh, _lerp(sh, el, 0.4), _lerp(sh, el, 0.8), el], [r * 1.05, r * 1.18, r * 0.9, r * 0.8], "body", bones[0],
+           flat=[1.0, 1.15, 1.05, 1.0])
+    g.sphere(el, r * 0.82, "body", bones[1])
+    g.tube([el, _lerp(el, wr, 0.3), _lerp(el, wr, 0.75), wr], [r * 0.8, r * 0.88, r * 0.6, r * 0.52], "body", bones[1],
+           flat=[1.0, 1.2, 1.1, 1.0])
+    d = _norm(_sub(hand, wr))
+    palm = _lerp(wr, hand, 0.55)
+    g.tube([wr, palm, hand], [r * 0.5, r * 0.6, r * 0.5], "body", bones[2], flat=[1.0, 1.7, 1.7])
+    across = _norm(_cross(d, [1, 0, 0])) if abs(d[0]) < 0.9 else [0, 1, 0]
+    tips = []
+    L = math.sqrt(_dot(_sub(hand, wr), _sub(hand, wr)))
+    for k in range(fingers):
+        off = (k - (fingers - 1) / 2) * r * 0.42
+        root = _add(palm, _mul(across, off))
+        knuckle = _add(_add(hand, _mul(across, off * 1.25)), _mul(d, L * 0.25))
+        tip = _add(_add(hand, _mul(across, off * 1.5)), _mul(d, L * 0.95))
+        g.tube([root, knuckle, tip], [r * 0.2, r * 0.19, r * 0.14], "body", bones[2])
+        g.prims[-1]["ring"] = 8
+        tips.append((tip, d))
+    return tips

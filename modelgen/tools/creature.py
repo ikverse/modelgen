@@ -914,8 +914,8 @@ def _biped(g):
             _limb_end(g, f"hand_{side}", norm(sub(hand, wrist)), ra * 0.38)
     # the tail
     if m["tail"] > 0.02:
-        tail_down = max(5.0, 62.0 - hunch)
-        start = add([0, pelvis_r * 0.35, hip_z + 0.01], [0, 0, 0])
+        tail_down = max(5.0, 30.0 - hunch)          # carried out behind, clear of the legs
+        start = [0, pelvis_r * 0.55, hip_z + pelvis_r * 0.25]
         d = [0, math.cos(math.radians(tail_down)), -math.sin(math.radians(tail_down))]
         _tail(g, start, d, m["tail"], pelvis_r * 0.55, "pelvis", -0.1 if hunch > 30 else 0.2)
     # wings from the upper back
@@ -924,8 +924,40 @@ def _biped(g):
     if m["arms"] == 0:
         root_w = add(shoulder_c, [girth * 0.4, 0.02, -0.02])
     _wings(g, root_w, H, "spine_03", [pelvis_r * 0.7, pelvis_r * 0.2, hip_z])
-    # the smooth tubes
-    if s["finish"] not in RIGID:
+    designed = s["finish"] in ("skin", "scales", "stone", "bronze") and not sty
+    if designed:
+        # the trunk: hips, a waist, a deep ribcage and shoulders along the (leaning) spine
+        spine = [g.by[n] for n in ("pelvis", "spine_01", "spine_02", "spine_03")]
+        path = [add(spine[0]["head"], mul(norm(sub(spine[0]["head"], spine[0]["tail"])), girth * 0.3))] + \
+            [spine[0]["head"]] + [b["tail"] for b in spine]
+        path.insert(5, lerp(spine[3]["head"], spine[3]["tail"], 0.45))
+        path.append(add(path[-1], mul(neck_dir, m["neck"] * 0.5)))
+        cf.lofted_column(g, path[:7], cf.TORSO, girth, bone="spine_02")
+        nb = g.by["neck_01"]
+        cf.lofted_column(g, [lerp(nb["head"], nb["tail"], -0.5), nb["head"], nb["tail"], add(nb["tail"], mul(neck_dir, rc * 0.4))],
+                         [(0.24, 0.22, 0.22), (0.2, 0.2, 0.19), (neck_r / girth, neck_r * 1.05 / girth, neck_r / girth),
+                          (neck_r * 0.9 / girth, neck_r / girth, neck_r * 0.9 / girth)], girth, bone="neck_01")
+        g.feet = []
+        for side, sg in (("l", 1), ("r", -1)):
+            th, ca, fo, ba = (g.by[f"{n}_{side}"] for n in ("thigh", "calf", "foot", "ball"))
+            tips = cf.leg(g, [th["head"], th["tail"], ca["tail"], fo["tail"]], limb, [th["name"], ca["name"], fo["name"]],
+                          fore=False, toes=4 if digi else 3)
+            g.feet += [(ba["name"], t, d, limb * 0.5, 1) for t, d in tips]
+            g.sphere([sg * hip_x * 0.55, girth * 0.16, hip_z + limb * 0.3], limb * 1.05, "body", "pelvis")           # the buttock
+            if m["arms"] > 0:
+                ua, la, ha = (g.by[f"{n}_{side}"] for n in ("upperarm", "lowerarm", "hand"))
+                tips = cf.arm(g, [ua["head"], ua["tail"], la["tail"], ha["tail"]], limb * 0.78,
+                              [ua["name"], la["name"], ha["name"]])
+                g.feet += [(ha["name"], t, d, limb * 0.3, 1) for t, d in tips]
+                cl = g.by[f"clavicle_{side}"]
+                g.tube([cl["head"], cl["tail"]], [girth * 0.2, limb * 0.8], "body", cl["name"])
+        tails = [g.by[b["name"]] for b in g.bones if b["role"] == "tail"]
+        if tails:
+            tpts = [lerp(tails[0]["head"], [0, 0, hip_z], 0.6), tails[0]["head"]] + [b["tail"] for b in tails]
+            rs = [tails[0]["r0"] * 1.3, tails[0]["r0"] * 1.1] + [b["r1"] for b in tails]
+            cf.lofted_spine(g, list(reversed(tpts)), [(r / girth, r * 1.08 / girth, -r / girth, 0.0) for r in reversed(rs)],
+                            girth, bone=tails[0]["name"], ridge=0.02)
+    elif s["finish"] not in RIGID:
         g.chain(["pelvis", "spine_01", "spine_02", "spine_03"], start=[0, 0, hip_z - pelvis_r * 0.55], start_r=pelvis_r * 0.7)
         g.chain(["neck_01"], round_ends=(True, False))
         for side in ("l", "r"):
