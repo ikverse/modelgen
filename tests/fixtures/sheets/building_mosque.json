@@ -1,0 +1,4 @@
+{"type": "mosque", "style": "islamic", "seed": 11, "width": 22, "depth": 20,
+ "landmarks": [{"kind": "dome", "on": "hall", "width": 11, "shape": "pointed"},
+               {"kind": "minaret", "on": "hall", "width": 3.0, "height": 20, "galleries": 1, "shape": "octagon"}],
+ "features": {"cresting": true}}

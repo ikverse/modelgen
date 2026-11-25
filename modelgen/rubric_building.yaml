@@ -1,0 +1,58 @@
+# How the critic scores a building built by the building path (modelgen/paths/building.py). Same scale
+# and rules as rubric.yaml: each criterion 0-10 from the renders, the weighted mean times ten is the
+# score out of 100, and a version passes at loop.pass_score with every hard gate passing. Judge it
+# against real buildings of its type and style, never against the version before.
+
+criteria:
+  - id: silhouette
+    name: Massing and roofline
+    weight: 3
+    guide: >
+      From every side the outline reads at once as the type in its style: the masses, the roof kind
+      and pitch, how wings meet, and the landmark the type is known by (a church's tower and spire, a
+      mosque's dome and minaret, a lighthouse's lantern, a windmill's sails). 10: unmistakable from any
+      side. 7: right, one view generic. 5: a box with a roof. 0: the wrong kind of building.
+  - id: proportions
+    name: Proportions and real sizes
+    weight: 3
+    guide: >
+      Storey heights, window size and spacing, pier widths, door height, roof pitch and overhang, and
+      the landmark's size against its body match real buildings of the type and style. 10: every one
+      as a real building. 7: one or two a little off. 5: several visibly off (windows too small or too
+      big, storeys squat). 0: badly distorted.
+  - id: parts
+    name: Facades and details
+    weight: 2
+    guide: >
+      Every side has its openings (a party wall excepted); windows have frames, glazing bars and sills
+      and sit back in a reveal; doors have frames and steps; the style's ornament is there (cornice,
+      string courses, quoins, pilasters, timbers, battlements). Nothing reads blank or primitive.
+      10: a facade an artist would sign off. 5: openings right, details missing or crude. 0: blank walls.
+  - id: surface
+    name: Clean build
+    weight: 2
+    guide: >
+      Flat walls shade flat, no gaps where pieces meet, no pieces pushed visibly through each other, no
+      flickering faces, and within the triangle limit. 10: clean. 5: visible seams or flicker in places.
+      0: broken surfaces. Over the triangle limit caps this at 6.
+  - id: materials
+    name: Materials and colour
+    weight: 1
+    guide: >
+      Each surface has its own material and the sheet's colour: brick reads as brick and slate as slate
+      at a distance, trim stands apart from the wall, glass is dark and opaque. Judge colour, roughness
+      and metal-or-not only. 10: every surface right. 5: right hues, surfaces blur together. 0: wrong.
+
+gates:
+  - id: watertight
+    name: Watertight
+    guide: Every part is a closed solid with no open (non-manifold) edges.
+  - id: no_floaters
+    name: No floating pieces
+    guide: Every piece connects to the floor through touching parts.
+  - id: correct_size
+    name: Correct size
+    guide: The overall bounding box matches the spec's dimensions within the tolerance.
+  - id: on_floor
+    name: On the floor
+    guide: The lowest point of the model is at Z = 0.
