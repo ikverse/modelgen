@@ -753,6 +753,20 @@ git-ignored `library` folder, which this worktree does not have.
 - Still not built: the mummy and the skeleton on the people rig, robots and golems (route C),
   serpent and blob bodies by designed forms, heads for bird, bovine and feline.
 
+**Third round, the werewolf (2026-11-25)** (`samples_werewolf.jpg`)
+- A new finish, `fur`: strands drawn on the skin in lighter and darker locks, a darker back; a mane
+  ridge down the neck and spine, a ruff from each cheek, a fringe on the forearms.
+- A neck the head stands on, shoulder blades, narrow hips and a deep chest (a male beast's wedge).
+- **Two mistakes made and removed.** Chest muscles added as two rounded forms read as breasts (the
+  user asked why): they are gone and the rule is written in the code, the chest is the torso's own
+  sections. Thin fused fur tufts left slivers and open edges and looked like spikes: replaced by the
+  thicker mane, ruff and fringe.
+- The fusing step now keeps only the one outer skin (it left sealed pockets and clipped ear tips as
+  crumbs) and mends pinched edges; the dragon was rebuilt and still passes.
+- The werewolf passes every check. Still wrong: the body is faceted at this triangle count, the tail
+  is a stiff club, the fur barely shows from a distance, and the walk stretches the skin 9.6x at the
+  top of the thighs (a warning, not a failed check).
+
 **What Phase 3 must join**
 1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a
    robot dog" reach the creature path and a vague "figure" does not.

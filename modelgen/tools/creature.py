@@ -24,8 +24,9 @@ from . import creature_forms as cf
 
 PLANS = ("biped", "quadruped", "serpent", "blob")
 PLAN_WORDS = {"biped": "two legs", "quadruped": "four legs", "serpent": "serpent", "blob": "blob"}
-FINISHES = ("skin", "scales", "plush", "hard", "bone", "wrapped", "stone", "bronze")
-FINISH_WORDS = {"skin": "smooth skin", "scales": "scaled skin", "plush": "soft plush, a toy", "hard":
+FINISHES = ("skin", "scales", "fur", "plush", "hard", "bone", "wrapped", "stone", "bronze")
+FINISH_WORDS = {"skin": "smooth skin", "scales": "scaled skin", "fur": "a shaggy coat: tufts along the neck, back, "
+                "cheeks, forearms and tail, fur drawn on the skin", "plush": "soft plush, a toy", "hard":
                 "hard plates with bevels and panel lines, each tied to one bone (a robot, a golem, a toy)",
                 "bone": "bare bones (a skeleton)", "wrapped": "wrapped in bandages (a mummy)",
                 "stone": "a stone statue on a plinth, no skeleton", "bronze": "a bronze statue on a plinth, no skeleton"}
@@ -104,9 +105,10 @@ PRESETS = {
                     "colours": {"main": "#21505a", "belly": "#a9c2a6", "accent": "#7fb0a8", "eyes": "#f0d040"}},
     "serpent": {"plan": "serpent", "finish": "scales", "size": 5.0, "head": {"shape": "reptile"},
                 "colours": {"main": "#3b4a26", "belly": "#c9b77a", "accent": "#d9cfb4", "eyes": "#e0b020"}},
-    "werewolf": {"plan": "biped", "stance": "digitigrade", "finish": "skin", "size": 2.2,
+    "werewolf": {"plan": "biped", "stance": "digitigrade", "finish": "fur", "size": 2.2,
                  "head": {"shape": "beast", "ears": "pointed", "jaw_open": 6}, "claws": True,
-                 "measures": {"tail": 0.35, "hunch": 22, "girth": 0.27, "limb": 0.05, "arms": 0.5, "head": 0.13},
+                 "measures": {"tail": 0.4, "hunch": 18, "girth": 0.27, "limb": 0.05, "arms": 0.5, "head": 0.13,
+                              "neck": 0.075},
                  "colours": {"main": "#4e4338", "belly": "#7a6c5c", "accent": "#d8d0c0", "eyes": "#f0c020"}},
     "minotaur": {"plan": "biped", "finish": "skin", "size": 2.5,
                  "head": {"shape": "beast", "ears": "round", "horns": {"count": 2, "kind": "curved", "length": 1.3}},
@@ -841,6 +843,31 @@ def _tail(g, start, direction, ln, r0, parent, droop):
     return names
 
 
+def _fur(g, girth, limb, rc):
+    """A shaggy coat's outline, in forms thick enough to fuse cleanly into the skin: a mane standing
+    along the back of the neck and down the spine, a ruff hanging from each cheek, a fringe down the
+    back of each forearm. (Thin separate tufts were tried: fused, they left slivers and open edges.)"""
+    line = [(p, r, bone) for p, r, bone, kind in g.dorsal if kind in ("neck", "back")]
+    line.sort(key=lambda d: -d[0][2])                       # from the neck down
+    if len(line) >= 2:
+        pts = [add(p, [0, r * 0.75, 0]) for p, r, _ in line]
+        n = len(pts)
+        rs = [girth * (0.17 - 0.09 * i / (n - 1)) for i in range(n)]
+        g.tube(pts, rs, "body", line[0][2], flat=1.5, up=[0, 1, 0])
+    c = g.facts.get("head_centre")
+    if c:
+        for sg in (1, -1):
+            top = add(c, [sg * rc * 0.72, rc * 0.25, -rc * 0.1])
+            g.tube([top, add(top, [sg * rc * 0.12, rc * 0.3, -rc * 0.55]), add(top, [sg * rc * 0.02, rc * 0.45, -rc * 1.1])],
+                   [rc * 0.34, rc * 0.36, rc * 0.14], "body", "head", flat=0.7, up=[0, 1, 0])
+    for b in g.bones:
+        if b["role"] == "arm_lower":
+            a0, a1 = lerp(b["head"], b["tail"], 0.1), lerp(b["head"], b["tail"], 0.85)
+            back = [0, b["r0"] * 0.75, 0]
+            g.tube([add(a0, back), add(lerp(a0, a1, 0.5), mul(back, 1.5)), add(a1, mul(back, 0.6))],
+                   [b["r0"] * 0.55, b["r0"] * 0.6, b["r0"] * 0.25], "body", b["name"], flat=0.6, up=[1, 0, 0])
+
+
 def _biped(g):
     s, m = g.s, g.s["measures"]
     H = 1.0
@@ -917,18 +944,19 @@ def _biped(g):
         tail_down = max(5.0, 30.0 - hunch)          # carried out behind, clear of the legs
         start = [0, pelvis_r * 0.55, hip_z + pelvis_r * 0.25]
         d = [0, math.cos(math.radians(tail_down)), -math.sin(math.radians(tail_down))]
-        _tail(g, start, d, m["tail"], pelvis_r * 0.55, "pelvis", -0.1 if hunch > 30 else 0.2)
+        _tail(g, start, d, m["tail"], pelvis_r * (0.62 if s["finish"] == "fur" else 0.55), "pelvis",
+              -0.1 if hunch > 30 else 0.2)
     # wings from the upper back
     back3 = g.by["spine_03"]
     root_w = add(lerp(back3["head"], back3["tail"], 0.75), [girth * 0.18, girth * 0.3, 0])
     if m["arms"] == 0:
         root_w = add(shoulder_c, [girth * 0.4, 0.02, -0.02])
     _wings(g, root_w, H, "spine_03", [pelvis_r * 0.7, pelvis_r * 0.2, hip_z])
-    designed = s["finish"] in ("skin", "scales", "stone", "bronze") and not sty
+    designed = s["finish"] in ("skin", "scales", "fur", "stone", "bronze") and not sty
     if designed:
         # the trunk: hips, a waist, a deep ribcage and shoulders along the (leaning) spine
         spine = [g.by[n] for n in ("pelvis", "spine_01", "spine_02", "spine_03")]
-        path = [add(spine[0]["head"], mul(norm(sub(spine[0]["head"], spine[0]["tail"])), girth * 0.3))] + \
+        path = [add(spine[0]["head"], mul(norm(sub(spine[0]["head"], spine[0]["tail"])), girth * 0.16))] + \
             [spine[0]["head"]] + [b["tail"] for b in spine]
         path.insert(5, lerp(spine[3]["head"], spine[3]["tail"], 0.45))
         path.append(add(path[-1], mul(neck_dir, m["neck"] * 0.5)))
@@ -938,6 +966,17 @@ def _biped(g):
                          [(0.24, 0.22, 0.22), (0.2, 0.2, 0.19), (neck_r / girth, neck_r * 1.05 / girth, neck_r / girth),
                           (neck_r * 0.9 / girth, neck_r / girth, neck_r * 0.9 / girth)], girth, bone="neck_01")
         g.feet = []
+        chest = lerp(spine[3]["head"], spine[3]["tail"], 0.45)
+        fwd = norm(cross([1, 0, 0], norm(sub(spine[3]["tail"], spine[3]["head"]))))     # out of the chest
+        if fwd[1] > 0:
+            fwd = mul(fwd, -1)
+        # No separate chest muscles: two rounded forms on the front of a ribcage read as breasts. The chest's
+        # depth and breadth are the torso's own sections (creature_forms.TORSO); only the shoulder blades
+        # are added, on the back.
+        for sg in (1, -1):
+            blade = add(add(chest, [sg * girth * 0.22, 0, girth * 0.1]), mul(fwd, -girth * 0.2))
+            g.tube([add(blade, [0, 0, -girth * 0.12]), add(blade, [sg * girth * 0.06, 0, girth * 0.1])],
+                   [girth * 0.13, girth * 0.15], "body", "spine_03", flat=0.7, up=fwd)
         for side, sg in (("l", 1), ("r", -1)):
             th, ca, fo, ba = (g.by[f"{n}_{side}"] for n in ("thigh", "calf", "foot", "ball"))
             tips = cf.leg(g, [th["head"], th["tail"], ca["tail"], fo["tail"]], limb, [th["name"], ca["name"], fo["name"]],
@@ -957,6 +996,8 @@ def _biped(g):
             rs = [tails[0]["r0"] * 1.3, tails[0]["r0"] * 1.1] + [b["r1"] for b in tails]
             cf.lofted_spine(g, list(reversed(tpts)), [(r / girth, r * 1.08 / girth, -r / girth, 0.0) for r in reversed(rs)],
                             girth, bone=tails[0]["name"], ridge=0.02)
+        if s["finish"] == "fur":
+            _fur(g, girth, limb, rc)
     elif s["finish"] not in RIGID:
         g.chain(["pelvis", "spine_01", "spine_02", "spine_03"], start=[0, 0, hip_z - pelvis_r * 0.55], start_r=pelvis_r * 0.7)
         g.chain(["neck_01"], round_ends=(True, False))

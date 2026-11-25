@@ -253,8 +253,10 @@ def leg(g, joints, r, bone, fore=True, toes=4, splay=0.9):
 # --- the trunk and arms of a two-legged creature -------------------------------------------------
 # rows: (half-width, depth behind the spine line, depth in front of it) in shoulder widths, from below
 # the hips up to the base of the neck: hips, a waist, a deep ribcage, shoulders.
-TORSO = [(0.30, 0.20, 0.22), (0.45, 0.31, 0.30), (0.37, 0.27, 0.29), (0.47, 0.34, 0.37), (0.53, 0.37, 0.41),
-         (0.42, 0.30, 0.28), (0.22, 0.20, 0.20)]
+TORSO = [(0.20, 0.14, 0.14), (0.37, 0.29, 0.26), (0.35, 0.27, 0.27), (0.46, 0.35, 0.38), (0.56, 0.38, 0.40),
+         (0.46, 0.31, 0.27), (0.22, 0.20, 0.20)]
+# narrow hips, a straight waist, a deep barrel of a ribcage, the widest point at the chest: a male
+# beast's wedge, with one unbroken chest (never two rounded forms on it)
 
 
 def lofted_column(g, path, table, unit, part="body", bone=None):
@@ -269,7 +271,7 @@ def lofted_column(g, path, table, unit, part="body", bone=None):
         if back[1] < 0:
             back = _mul(back, -1)
         w, rear, front = table[i]
-        rings.append(ring(p, [1, 0, 0], back, w * unit, rear * unit, front * unit, e_top=2.5, e_bottom=2.3))
+        rings.append(ring(p, [1, 0, 0], back, w * unit, rear * unit, front * unit, e_top=2.15, e_bottom=2.1))
     g.loft(rings, part, bone)
     return rings
 

@@ -147,6 +147,54 @@ def carve(obj, cuts):
         bpy.data.objects.remove(cutter, do_unlink=True)
 
 
+def keep_skin(obj):
+    """Only the one outer skin is kept: fusing forms leaves sealed pockets inside (between a tail's
+    root and the hips) and can clip a thin tip off as a crumb; each is its own small shell."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.verts.ensure_lookup_table()
+    seen, shells = set(), []
+    for v in bm.verts:
+        if v.index in seen:
+            continue
+        stack, shell = [v], []
+        seen.add(v.index)
+        while stack:
+            x = stack.pop()
+            shell.append(x)
+            for e in x.link_edges:
+                o = e.other_vert(x)
+                if o.index not in seen:
+                    seen.add(o.index)
+                    stack.append(o)
+        shells.append(shell)
+    changed = len(shells) > 1
+    if changed:
+        shells.sort(key=len, reverse=True)
+        bmesh.ops.delete(bm, geom=[v for sh in shells[1:] for v in sh], context="VERTS")
+    # an edge three faces share, or one face alone has (a pinch left by a cut or by thinning): the faces
+    # round it are taken out and the hole closed, so the skin is one closed solid
+    for _ in range(3):
+        bad = [e for e in bm.edges if not e.is_manifold]
+        if not bad:
+            break
+        faces = {f_ for e in bad for v in e.verts for f_ in v.link_faces}
+        bmesh.ops.delete(bm, geom=list(faces), context="FACES")
+        rim = [e for e in bm.edges if e.is_boundary]
+        if rim:
+            bmesh.ops.holes_fill(bm, edges=rim, sides=64)
+        bmesh.ops.triangulate(bm, faces=[f_ for f_ in bm.faces if len(f_.verts) > 4])
+        changed = True
+    if changed:
+        loose = [v for v in bm.verts if not v.link_faces]
+        if loose:
+            bmesh.ops.delete(bm, geom=loose, context="VERTS")
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    bm.free()
+
+
 def sphere(bm, at, r, segs=16, group=None, deform=None):
     made = bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=max(6, segs // 2), radius=r,
                                      matrix=Matrix.Translation(_V(at)))
@@ -340,6 +388,7 @@ def build_part(part, lay):
         sm = obj.modifiers.new("smooth", "LAPLACIANSMOOTH")
         sm.iterations, sm.lambda_factor, sm.use_volume_preserve = 8, 0.6 if finish != "plush" else 1.4, True
         h.apply_modifiers(obj)
+        keep_skin(obj)
         carve(obj, [p for p in prims if p["kind"] == "cut"])
         sm = obj.modifiers.new("smooth2", "LAPLACIANSMOOTH")
         sm.iterations, sm.lambda_factor, sm.use_volume_preserve = 2, 0.4, True
@@ -364,6 +413,7 @@ def build_part(part, lay):
             h.apply_modifiers(obj)
         if "thin_more" in obj.vertex_groups:
             obj.vertex_groups.remove(obj.vertex_groups["thin_more"])
+        keep_skin(obj)
     for poly in obj.data.polygons:
         poly.use_smooth = finish != "hard" or part != "body"
     obj[h.NO_BEVEL_KEY] = 1 if part != "plinth" else 0
@@ -514,7 +564,7 @@ def graph_weights(obj, bones, dz):
                 groups[n].add([v.index], x, "REPLACE")
 
 
-def _soften(obj, repeat=4, keep=0.4):
+def _soften(obj, repeat=7, keep=0.4):
     """The weights smoothed over the skin's neighbours, so no edge sits across a hard change of bone
     (where a leg leaves the body): each vertex keeps `keep` of its own weights and takes the rest
     from the vertices it shares an edge with. Done here, vertex by vertex: Blender's own operator
@@ -1061,6 +1111,26 @@ def _surface(look, colour, name, ref_scale=1.0):
         return mat
     mat, nt, bsdf = m._new(name, m._linear(c), 0.0, 0.42 if fin == "scales" else 0.62)
     lin = m._linear(c)
+    if fin == "fur":
+        # a coat drawn on the skin: fine strands running down the body, in locks of lighter and darker
+        # hair, the back darker; a soft sheen and no gloss
+        m._set(bsdf, "roughness", 0.85)
+        m._set(bsdf, "sheen", 0.6)
+        k = 1.0 / max(0.2, ref_scale)
+        strands = m._noise(nt, m._coords(nt, (420.0 * k, 420.0 * k, 22.0 * k)), 1.0, 3.0)
+        locks = m._noise(nt, m._coords(nt, (40.0 * k, 40.0 * k, 9.0 * k)), 1.0, 3.0)
+        height = m._math(nt, "ADD", strands.outputs["Fac"], m._math(nt, "MULTIPLY", locks.outputs["Fac"], 1.5))
+        m._bump(nt, bsdf, height, 0.7, 0.012 * ref_scale)
+        tone = m._mix_color(nt, m._map_range(nt, strands.outputs["Fac"], 0.0, 1.0, 0.3, 0.7), m._scaled(lin, 0.62),
+                            m._scaled(lin, 1.25))
+        tone = m._mix_color(nt, m._map_range(nt, locks.outputs["Fac"], 0.0, 0.5, 0.4, 0.65), tone, m._scaled(lin, 0.5))
+        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        m._link(nt, geo.outputs["Normal"], sep.inputs["Vector"])
+        back = m._map_range(nt, sep.outputs["Y"], 0.0, 0.5, 0.1, 0.9)             # the back of a standing beast faces +Y
+        tone = m._mix_color(nt, back, tone, m._scaled(lin, 0.45))
+        m._link(nt, tone, m._socket(bsdf, "base_color"))
+        return mat
     if fin == "scales":
         # two sizes of scale laid over each other; each scale domed, the seams between them dark and sunk
         coords = m._coords(nt)
