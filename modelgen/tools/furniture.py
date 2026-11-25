@@ -593,7 +593,7 @@ def _sofa(b, s):
         z_lo = -bh / 2 + seat_t + 0.08
         z_hi = bh / 2 - 0.05
         pts = _diamond(-inner_w / 2 + 0.06, inner_w / 2 - 0.06, z_lo, z_hi, du, dz)
-        b.smooth["back"] = 55.0
+        b.smooth["back"] = 75.0
         # grid lines through every button and halfway between the rows: each button pulls a vertex
         xs = sorted({round(u, 4) for u, _ in pts})
         zs = sorted({round(v + k * dz / 2, 4) for _, v in pts for k in (-1, 0, 1)})
@@ -670,12 +670,15 @@ def _bed(b, s):
         zc = rail_top - rail_h + hb_h / 2
         tufts = None
         if style == "victorian" or s["upholstery"] == "buttoned":
-            du = max(0.2, (W - 0.24) / 8)  # at most nine buttons across, however wide the bed
-            dz = du * 0.65
-            z_lo = -hb_h / 2 + 0.28
-            z_hi = min(hb_h / 2 - 0.1, z_lo + 3 * dz)  # at most four rows above the mattress
+            # buttoned from just above the mattress to near the top edge; the diamonds grow with the
+            # headboard (about 20 cm wide on a single, 26 cm on a tall king), as real ones do
+            z_lo = (top + 0.1) - (rail_top - rail_h) - hb_h / 2
+            z_hi = hb_h / 2 - 0.08
+            area = (W - 0.24) * max(0.1, z_hi - z_lo)
+            du = min(0.3, max(0.2, 0.2 * (area / 0.75) ** 0.5))
+            dz = du * 0.62
             pts = _diamond(-W / 2 + 0.12, W / 2 - 0.12, z_lo, z_hi, du, dz)
-            b.smooth["head"] = 55.0
+            b.smooth["head"] = 75.0
             tufts = {"face": "-y", "puff": 0.014, "points": [[tp._r(u), tp._r(v)] for u, v in pts], "depth": 0.03, "radius": 0.02,
                      "pitch": [tp._r(du), tp._r(dz)], "button": 0.008, "button_slot": "button"}
         b.add("head", {"kind": "soft", "size": [tp._r(W + 0.04), 0.1, tp._r(hb_h)], "centre": [0.0, tp._r(hb_y), tp._r(zc)],
@@ -699,20 +702,43 @@ def _bed(b, s):
         for sx in (-1, 1):
             board(b, "foot", (0.06, 0.06, fb_h), (sx * (W / 2 - 0.03), -L / 2 - 0.012, fb_h / 2), "z", role="foot")
         board(b, "foot", (W - 0.12, 0.025, fb_h - 0.12), (0, -L / 2 - 0.012, (fb_h - 0.12) / 2 + 0.08), "x")
-    # the mattress, the duvet over its foot end, the pillows at its head
+    # the mattress; a puffed duvet with soft folds, hanging over the sides (and the foot, when no
+    # footboard stands there), its top turned back in a band; full pillows leaning on the headboard
     mz = top - matt_h / 2
     b.add("bedding", {"kind": "soft", "size": [tp._r(Wm), tp._r(Lm), tp._r(matt_h)], "centre": [0.0, 0.01, tp._r(mz)], "r": 0.04,
-                      "step": [0.4, 0.4, 0.2], "swell": [0.0, 0.0, 0.01], "slot": "mattress",
-                      "piping": {"radius": 0.005, "slot": "mattress", "count": 24}})
-    duv_l = Lm * 0.68
-    b.add("bedding", {"kind": "soft", "size": [tp._r(Wm + 0.06), tp._r(duv_l), 0.07], "centre": [0.0, tp._r(-Lm / 2 + duv_l / 2 - 0.01),
-                      tp._r(top + 0.025)], "r": 0.034, "step": [0.3, 0.3, 0.1], "swell": [0.01, 0.0, 0.02], "slot": "linen"})
+                      "step": [0.5, 0.5, 0.2], "swell": [0.0, 0.0, 0.01], "slot": "mattress", "fine": False,
+                      "piping": {"radius": 0.005, "edges": [1], "slot": "mattress", "count": 24}})
+    footboard = style in ("victorian", "rustic")
+    hang = 0.17
+    duv_t = 0.075
+    cover = Lm * 0.66  # how much of the mattress the duvet covers, from the foot
+    over_foot = 0.0 if footboard else hang
+    duv_l = cover + over_foot
+    duv_y = -Lm / 2 + 0.01 + cover - duv_l / 2
+    b.add("bedding", {"kind": "soft", "size": [tp._r(Wm + 2 * hang), tp._r(duv_l), duv_t],
+                      "centre": [0.0, tp._r(duv_y), tp._r(top + duv_t / 2 - 0.004)], "r": 0.03,
+                      "step": [0.11, 0.11, 0.1], "swell": [0.0, 0.0, 0.03], "slot": "linen",
+                      "wrinkle": {"height": 0.016, "count": 7, "seed": s["seed"], "length": 1.0},
+                      "drape": {"x": tp._r(Wm / 2 + 0.004), "y_foot": None if footboard else tp._r(duv_l / 2 - over_foot + 0.004)}})
+    band_y = -Lm / 2 + 0.01 + cover - 0.15  # the sheet turned back over the duvet's top edge
+    b.add("bedding", {"kind": "soft", "size": [tp._r(Wm - 0.01), 0.32, 0.03],
+                      "centre": [0.0, tp._r(band_y), tp._r(top + duv_t + 0.014)], "r": 0.014, "step": [0.3, 0.3, 0.1],
+                      "swell": [0.0, 0.0, 0.012], "slot": "mattress", "fine": False})
     n_p = 1 if Wm < 1.2 else 2
-    pw = min(0.7, (Wm - 0.06) / n_p)
-    for i in range(n_p):
-        cx = -Wm / 2 + 0.03 + pw * (i + 0.5) if n_p > 1 else 0.0
-        b.add("bedding", {"kind": "soft", "size": [tp._r(pw - 0.03), 0.42, 0.12], "centre": [tp._r(cx), tp._r(Lm / 2 - 0.25), tp._r(top + 0.05)],
-                          "r": 0.05, "step": [0.2, 0.15, 0.1], "swell": [0.0, 0.0, 0.035], "slot": "linen", "lean": 10.0})
+    pw = min(0.72, (Wm - 0.06) / n_p)
+    head_face = hb_y - (0.05 if "head" in b.parts and b.parts["head"][0].get("kind") == "soft" else 0.03)
+    for row in range(2 if Wm >= 1.35 else 1):
+        lean = 22.0 if row == 0 else 12.0
+        ph, pt = (0.46, 0.16) if row == 0 else (0.4, 0.15)
+        shift = ph * math.tan(math.radians(lean))  # how far its top leans back from its foot
+        back = head_face - 0.012 if row == 0 else head_face - 0.012 - 0.46 * math.tan(math.radians(22.0)) - 0.13
+        for i in range(n_p):
+            cx = (i - (n_p - 1) / 2) * (pw + 0.02)
+            # a pillow stands on its long edge and leans back until its top rests on what is behind it
+            b.add("bedding", {"kind": "soft", "size": [tp._r(pw - 0.04 - 0.05 * row), pt, ph],
+                              "centre": [tp._r(cx), tp._r(back - shift - pt / 2), tp._r(top + ph / 2 - 0.012)],
+                              "r": 0.06, "step": [0.25, 0.1, 0.2], "swell": [0.0, 0.05, 0.0], "fine": False,
+                              "slot": "mattress" if row == 0 else "linen", "lean": lean})
     b.facts.update({"top_z": top})
     for p in ("legs", "head", "foot", "bedding"):
         b.join("frame", p)

@@ -16,6 +16,7 @@ along the top and bottom edges, and a show-wood rail along the top ridge.
 """
 
 import math
+import random
 
 import bmesh
 import bpy
@@ -29,11 +30,11 @@ from .prop import build_part, paint  # noqa: F401  (the scripts call kit.build_p
 AXIS = {"x": 0, "y": 1, "z": 2}
 
 
-def _coords(half, r, step, lines=()):
+def _coords(half, r, step, lines=(), fine=True):
     """Grid positions across one axis: dense at both rounded edges, about `step` apart between, and
     through every given line (the buttons' rows and columns, so each button has a vertex)."""
     r = min(r, half * 0.98)
-    edge = [-half, -half + r * 0.3, -half + r, half - r, half - r * 0.3, half]
+    edge = [-half, -half + r * 0.3, -half + r, half - r, half - r * 0.3, half] if fine else         [-half, -half + r * 0.55, half - r * 0.55, half]  # a coarser rounding, for a piece seen from afar
     inner = [v for v in lines if -half + r + 0.004 < v < half - r - 0.004]
     if inner:
         out = sorted(set(edge) | set(inner))
@@ -63,6 +64,16 @@ class _Shape:
         self.top = p.get("top")
         self.roll = p.get("roll")
         self.lean = math.radians(p.get("lean", 0.0))
+        self.fine = bool(p.get("fine", True))
+        self.wrinkle = p.get("wrinkle")
+        self.drape = p.get("drape")
+        self.waves = []
+        if self.wrinkle:  # a handful of soft folds, each a wave in its own direction, from the piece's seed
+            rng = random.Random(self.wrinkle.get("seed", 0))
+            for _ in range(int(self.wrinkle.get("count", 6))):
+                a = rng.uniform(0, math.pi)
+                length = rng.uniform(0.25, 0.7) * self.wrinkle.get("length", 1.0)
+                self.waves.append((math.cos(a), math.sin(a), 2 * math.pi / length, rng.uniform(0, 6.28), rng.uniform(0.4, 1.0)))
         self.lines = dict(p.get("lines") or {})
         self.segments = []  # (a, b, kind): a fold between two buttons, or a tail running out from an edge button
         self.reach = 0.0
@@ -71,6 +82,9 @@ class _Shape:
             o = [i for i in range(3) if i != a]
             pts = [tuple(v) for v in self.tufts["points"]]
             du, dv = self.tufts.get("pitch", (0.12, 0.12))
+            rows = sorted({round(v, 4) for _, v in pts})
+            if len(rows) > 1:  # the rows as they were laid out, which may not be exactly the pitch apart
+                dv = (rows[-1] - rows[0]) / (len(rows) - 1)
             # how far a pillow reaches from its fold: from a diamond's edge to its middle
             self.reach = (du / 2 * dv) / math.hypot(du / 2, dv)
             near = math.hypot(du / 2, dv) * 1.08
@@ -87,7 +101,10 @@ class _Shape:
                     self.segments.append(((u, v), (u, max(-lim, v - dv * 0.9)), "tail"))
             # grid lines through every button, the middle of every fold and the middle of every pillow
             us = sorted({round(u + k * du / 4, 4) for u, _ in pts for k in (-1, 0, 1)})
-            vs = sorted({round(v + k * dv / 2, 4) for _, v in pts for k in (-2, -1, 0, 1, 2)})
+            vs = sorted({round(v + k * dv / 2, 4) for v in rows for k in (-2, -1, 0, 1, 2)})
+            vs = [v for i, v in enumerate(vs) if i == 0 or v - vs[i - 1] > dv / 8 or v in rows]
+            vs = [v for i, v in enumerate(vs) if v in rows or i + 1 == len(vs) or vs[i + 1] not in rows
+                  or vs[i + 1] - v > dv / 8]  # a row's own line is never the one dropped
             self.lines["xyz"[o[0]]] = us
             self.lines["xyz"[o[1]]] = vs
 
@@ -146,6 +163,27 @@ class _Shape:
             if w > 1e-4:
                 o = [i for i in range(3) if i != a]
                 q[a] -= sign * self.tufts["depth"] * w * self.tuft_depth(q[o[0]], q[o[1]])
+        # soft folds across a cover: its top face rises and falls
+        if self.wrinkle:
+            up = max(0.0, q[2] / hz) ** 2
+            if up > 1e-4:
+                total = sum(w * math.sin(k * (q[0] * cx + q[1] * cy) + ph) for cx, cy, k, ph, w in self.waves)
+                q[2] += self.wrinkle["height"] * up * total / max(1.0, len(self.waves) ** 0.5)
+        # a cover hanging over the edges of what it lies on: past the edge it bends down round it
+        if self.drape:
+            zb = -hz
+            for axis, key, signs in ((0, "x", (-1.0, 1.0)), (1, "y_foot", (-1.0,))):
+                edge = self.drape.get(key)
+                if edge is None:
+                    continue
+                for sg in signs:
+                    over = sg * q[axis] - edge
+                    if over > 0:
+                        t = min(1.0, over / 0.07)
+                        ang = math.pi / 2 * t * t * (3 - 2 * t)
+                        rise = q[2] - zb
+                        q[axis] = sg * (edge + over * math.cos(ang) + rise * math.sin(ang))
+                        q[2] = zb - over * math.sin(ang) + rise * math.cos(ang)
         # the top edge rises toward the middle
         if self.top:
             rise = self.top["rise"]
@@ -171,11 +209,12 @@ def _grid_box(shape, steps):
     on a buttoned face: there each cell is split along its deeper diagonal, so every fold is a real
     edge of the mesh and stays a sharp crease."""
     lines = shape.lines
-    xs, ys, zs = (_coords(hh, shape.r, st, lines.get(ax, ())) for hh, st, ax in zip(shape.h, steps, "xyz"))
+    xs, ys, zs = (_coords(hh, shape.r, st, lines.get(ax, ()), shape.fine) for hh, st, ax in zip(shape.h, steps, "xyz"))
     grid = (xs, ys, zs)
     nx, ny, nz = len(xs) - 1, len(ys) - 1, len(zs) - 1
     bm = bmesh.new()
     verts = {}
+    folds = []  # the vertices that lie on a fold: a button or the run between two buttons
     tuft_axis = tuft_index = None
     if shape.tufts:
         tuft_axis = AXIS[shape.tufts["face"][-1]]
@@ -191,6 +230,7 @@ def _grid_box(shape, steps):
     def face(keys, axis):
         if axis == tuft_axis and keys[0][axis] == tuft_index:
             d = [shape.tuft_depth(grid[o[0]][key[o[0]]], grid[o[1]][key[o[1]]]) for key in keys]
+            folds.extend(v(key) for key, depth in zip(keys, d) if depth > 0.5)
             if max(d) > 1e-4 or min(d) < -1e-4:
                 if d[0] + d[2] >= d[1] + d[3]:
                     bm.faces.new((v(keys[0]), v(keys[1]), v(keys[2])))
@@ -213,6 +253,12 @@ def _grid_box(shape, steps):
         for i in range(nx):
             for j in range(ny):
                 face(((i, j, k), (i + 1, j, k), (i + 1, j + 1, k), (i, j + 1, k)), 2)
+    if folds:
+        layer = bm.loops.layers.color.new("mg_fold")
+        marked = set(folds)
+        for f in bm.faces:
+            for loop in f.loops:
+                loop[layer] = (1.0, 1.0, 1.0, 1.0) if loop.vert in marked else (0.0, 0.0, 0.0, 1.0)
     return prop.mesh_object(bm, "soft")
 
 
@@ -305,8 +351,9 @@ prop.BUILDERS["soft"] = soft
 
 
 def assemble(parts, layout, report_path=None):
-    """prop.assemble, then the buttoned parts shaded so that each pillow is one smooth swell and each
-    fold a hard crease: only edges bent more than the layout's angle for that part stay sharp."""
+    """prop.assemble, then the buttoned parts shaded so that each pillow is one round swell and each
+    fold a hard crease: an edge stays sharp when both its ends lie on a fold (mg_fold, written when the
+    cushion was built) or when it bends more than the layout's angle for that part (a board's corner)."""
     report = prop.assemble(parts, layout, report_path)
     for name, angle in (layout.get("smooth") or {}).items():
         obj = parts.get(name)
@@ -318,6 +365,22 @@ def assemble(parts, layout, report_path=None):
         me.shade_smooth()
         if hasattr(me, "set_sharp_from_angle"):
             me.set_sharp_from_angle(angle=math.radians(angle))
+        marks = me.color_attributes.get("mg_fold")
+        if marks is None:
+            continue
+        on_fold = [False] * len(me.vertices)
+        if marks.domain == "CORNER":
+            for loop in me.loops:
+                if marks.data[loop.index].color[0] > 0.5:
+                    on_fold[loop.vertex_index] = True
+        else:
+            for vert in me.vertices:
+                on_fold[vert.index] = marks.data[vert.index].color[0] > 0.5
+        sharp = me.attributes.get("sharp_edge") or me.attributes.new("sharp_edge", "BOOLEAN", "EDGE")
+        for edge in me.edges:
+            a, b = edge.vertices
+            if on_fold[a] and on_fold[b]:
+                sharp.data[edge.index].value = True
     return report
 
 

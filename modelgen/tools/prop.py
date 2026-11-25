@@ -349,8 +349,14 @@ def extent(lay):
                 take([c - r for c, r in zip(pc["centre"], pc["radii"])])
                 take([c + r for c, r in zip(pc["centre"], pc["radii"])])
             elif k == "soft":
-                take([c - s / 2 for c, s in zip(pc["centre"], pc["size"])])
-                take([c + s / 2 for c, s in zip(pc["centre"], pc["size"])])
+                half = [s / 2 for s in pc["size"]]
+                low = pc["centre"][2] - half[2]
+                drape = pc.get("drape") or {}
+                if drape.get("x") is not None:  # the cover hangs down past this edge: narrower, and lower
+                    low -= half[0] - drape["x"]
+                    half[0] = drape["x"] + pc["size"][2]
+                take([pc["centre"][0] - half[0], pc["centre"][1] - half[1], low])
+                take([c + s for c, s in zip(pc["centre"], half)])
             elif k == "kit" and pc.get("bounds"):
                 take(pc["bounds"][0])
                 take(pc["bounds"][1])

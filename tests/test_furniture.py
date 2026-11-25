@@ -175,8 +175,27 @@ def test_a_buttoned_back_has_folds_pillows_and_a_crease_angle():
     lay = tf.layout(sheet)
     tufts = lay["parts"]["back"]["pieces"][0]["tufts"]
     assert tufts["depth"] >= 0.03 and tufts["puff"] >= 0.015 and tufts["pitch"] == [0.16, 0.1]
-    assert lay["smooth"] == {"back": 55.0}  # pillows shade smooth, folds stay creases
-    assert '"smooth":{"back":55.0}' in tf.scripts(sheet)["assembly.py"]
+    assert lay["smooth"] == {"back": 75.0}  # pillows shade smooth; the folds are marked sharp on the mesh
+    assert '"smooth":{"back":75.0}' in tf.scripts(sheet)["assembly.py"]
+
+
+def test_a_buttoned_headboard_is_buttoned_to_the_top_and_the_bed_is_made():
+    small, _ = tf.clean({"type": "bed", "kind": "single", "style": "victorian", "height": 1.0})
+    big, _ = tf.clean({"type": "bed", "kind": "king", "style": "victorian", "height": 1.35})
+    pitches = []
+    for sheet in (small, big):
+        lay = tf.layout(sheet)
+        head = lay["parts"]["head"]["pieces"][0]
+        rows = sorted({v for _, v in head["tufts"]["points"]})
+        assert head["size"][2] / 2 - rows[-1] <= 0.09  # the top row is within 9 cm of the top edge
+        pitches.append(head["tufts"]["pitch"][0])
+        soft = [pc for pc in lay["parts"]["bedding"]["pieces"] if pc["kind"] == "soft"]
+        duvet = next(pc for pc in soft if pc.get("drape"))
+        assert duvet["wrinkle"]["height"] > 0 and duvet["size"][0] > sheet["width"] + 0.3  # it hangs over both sides
+        pillows = [pc for pc in soft if pc.get("lean")]
+        assert len(pillows) == (4 if sheet["width"] >= 1.35 else 1)
+        assert abs(sum(pc["centre"][0] for pc in pillows)) < 1e-6  # set evenly about the middle
+    assert pitches[0] == 0.2 and pitches[1] > 0.22  # bigger diamonds on the bigger headboard
 
 
 def test_each_style_has_its_own_wood_and_cloth():

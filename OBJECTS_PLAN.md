@@ -639,6 +639,10 @@ Where it differs from the change list:
   differ board by board (every piece carries a number, the colour attribute `mg_board`). Each style has
   its own wood contrast, pores and finish (`tools/furniture.py`, FINISH).
 - Renders and the `.blend` show the textures; the game file still carries one plain colour per surface.
+- **Beds (third pass)**: a buttoned headboard is buttoned from just above the mattress to near its top,
+  with diamonds that grow with the headboard; fold edges are marked on the mesh (`mg_fold`) so pillows
+  shade round and folds stay sharp; the duvet is puffed, wrinkled and hangs over the sides (and the
+  foot when no footboard stands there), with a turned-back sheet and one or two rows of pillows.
 
 ### What Phase 3 must join
 
