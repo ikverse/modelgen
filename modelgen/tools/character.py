@@ -13,6 +13,7 @@ reach Blender in the job.
 import functools
 import hashlib
 import json
+import math
 
 from .. import config
 
@@ -290,6 +291,26 @@ SPECIES["skeleton"] = {
     "look": {"hair": {"style": "bald", "colour": "#2b2a22"}, "outfit": []},
     "about": "a bare human skeleton: skull with eye sockets and teeth, spine, ribcage, hip bones, every long bone and "
              "finger bone, moving on the same rig"}
+SPECIES["werewolf"] = {
+    # a person's body made a beast's: the head is the creature path's designed wolf head on the head bone, the
+    # skin a coat of fur, with a ruff, a mane, a tail and claws (bpy_lib.beast_kit); the face sliders only
+    # thicken the neck the ruff sits on, the human head itself is hidden inside the wolf's skull
+    "face": {"neck-scale-horiz-decr-incr": 1.0, "measure-neck-circ-decr-incr": 1.0, "neck-trans-backward-forward": 1.0,
+             "measure-shoulder-dist-decr-incr": 1.0, "upperarm-shoulder-muscle-decr-incr": 1.0, "torso-vshape-decr-incr": 1.0,
+             "torso-scale-depth-decr-incr": 0.7, "measure-upperarm-length-decr-incr": 0.8,
+             "measure-lowerarm-length-decr-incr": 1.0, "hand-scale-decr-incr": 0.9, "upperarm-muscle-decr-incr": 0.9,
+             "lowerarm-muscle-decr-incr": 0.9, "foot-scale-decr-incr": 0.7},
+    "over": {"torso-vshape-decr-incr": 0.4, "measure-shoulder-dist-decr-incr": 0.3, "measure-lowerarm-length-decr-incr": 0.3},
+    "proportions": {"head": 0.9, "hands": 1.3, "legs": 0.95},
+    "skin": ("#4e4338", "#3b3531", "#5c4a39", "#2f2b29", "#6a5a48", "#57534e"),
+    "skin_look": {"fur": 1.0}, "build": "muscular", "adult_cm": 215.0, "height_range": (170.0, 280.0), "eyes": "#e0a820",
+    "beast": {"head": {"shape": "beast", "snout": 0.72, "jaw_open": 9, "ears": "pointed", "teeth": True,
+                       "eyes": {"count": 2, "size": 0.16}, "horns": {"count": 0}},
+              "cranium": 0.06, "tilt": 16, "lift": -0.15, "ahead": 0.0},
+    "look": {"hair": {"style": "bald", "colour": "#2b2a22"}, "brows": {"thickness": 0.0, "colour": "#4e4338"},
+             "outfit": [{"type": "shorts", "colour": "#3a3128"}]},
+    "about": "a wolf's head with an open jaw, teeth and pointed ears on a heavy-shouldered, long-armed body in a coat of "
+             "fur: a ruff round the neck, a mane down the back, a tail, claws on every finger and toe"}
 # What takes each of these past a person (added to the entries above): `over` adds to the species' own sliders
 # beyond the human -1..1, `features` draws the ears out, `skin_look` gives the hide. Each set was judged on a
 # render of the face and the whole body (troll and ogre 2026-11-25; dwarf, gnome and vampire set by the same
@@ -1026,7 +1047,25 @@ def look(sheet):
             "iris_deg": float(prof.get("iris_deg", 30)), "glint": bool(prof.get("glint", False)),
             "species": sheet.get("species") or "human", "skin_look": dict(kind.get("skin_look") or {}),
             "tusks": bool(kind.get("tusks")), "hide_body": bool(kind.get("hide_body")), "bones": bool(kind.get("bones")),
-            "pieces": list(sheet.get("pieces") or [])}
+            "pieces": list(sheet.get("pieces") or []), **({"beast": beast(sheet)} if kind.get("beast") else {})}
+
+
+def beast(sheet):
+    """A beast-headed species' own head for bpy_lib.beast_kit (None for the others): the creature path's
+    designed head laid out in cranium radii about the end of the neck, facing -Y and tilted down."""
+    spec = SPECIES.get(sheet.get("species") or "human", {}).get("beast")
+    if not spec:
+        return None
+    from . import creature
+    made, _ = creature.clean({"type": "monster", "finish": "fur", "head": dict(spec["head"]), "seed": sheet.get("seed", 1)})
+    g = creature.Graph(made, "full")
+    tilt = math.radians(float(spec.get("tilt", 0)))
+    F = [0.0, -math.cos(tilt), -math.sin(tilt)]
+    U = [0.0, -math.sin(tilt), math.cos(tilt)]
+    creature._head(g, [0.0, 0.0, 0.0], F, U, 1.0, None)
+    _bones, prims = g.result(1.0)
+    return {"prims": prims, "forward": F, "up": U, "cranium": spec["cranium"], "lift": spec.get("lift", 0.15),
+            "ahead": spec.get("ahead", 0.1), "seed": int(sheet.get("seed", 1) or 1) % 100000}
 
 
 def key(sheet):

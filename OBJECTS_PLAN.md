@@ -794,6 +794,24 @@ git-ignored `library` folder, which this worktree does not have.
 - Not judged: the robot dog (same pieces, built by the generic link), plush toys (untouched). Exports
   of these two were not opened.
 
+**Sixth round, the werewolf redesigned from scratch (2026-11-25)** (`samples_werewolf_people.jpg`)
+- The user asked for the werewolf's path to be redesigned. It is now a species of the people path
+  (route A), not a creature-path preset: the preset, its fur tufts and its fixture are removed, and
+  "a werewolf" routes as a person word.
+- The people body shaped heavy-shouldered and long-armed; the head is the creature path's designed
+  wolf head on the head bone (`tools/character.beast` lays it out, `bpy_lib/beast_kit.py` builds
+  it); the human head is drawn in to a stub inside the skull, so the skin stays whole.
+- A thick furred neck from the skull to the shoulders hides the join; a mane down the spine, a tail,
+  claws on every finger and toe. Fur is the skin (`creature.fur_material`, shared with the creature
+  path): clumps and strands, a darker back, a paler front, dark bare fingers and toes.
+- First tries that failed: separate locks all over the body and a ruff of big locks read as spines
+  and horns (the same mistake as the third round); they are gone.
+- Changed from the approved list: it wears shorts by default (the bare body showed anatomy), and
+  there is no forward lean (the body model has no slider for it).
+- Still wrong: the muzzle is long and toothy (nearer a crocodile than a wolf), the head's fur looks
+  smoother than the body's, the fur reads as bark close up, human legs. No face expressions (the
+  human face is hidden). The people Blender tests and the export were not run for it.
+
 **What Phase 3 must join**
 1. A per-path `match(text)` in the frame's router (`paths.for_text`), so "a dragon statue" and "a
    robot dog" reach the creature path and a vague "figure" does not.

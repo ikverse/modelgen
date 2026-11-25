@@ -241,7 +241,7 @@ FAMILIES = {
                  r"uncles?|aunts?|"
                  # species on the same body (tools.character.SPECIES)
                  # ("elf ears", "an alien spaceship" are things)
-                 r"el(f|ves)(?! ears?)|orcs?|zombies?|goblins?|hobgoblins?|trolls?|ogres?|ogress(es)?|(?<!garden )gnomes?|"
+                 r"el(f|ves)(?! ears?)|orcs?|zombies?|goblins?|hobgoblins?|werewol(f|ves)|wolf ?m[ae]n|lycans?|trolls?|ogres?|ogress(es)?|(?<!garden )gnomes?|"
                  r"dwar(f|ves|fs)(?! (planets?|stars?|galax(y|ies)|trees?|conifers?|pines?|shrubs?|plants?|"
                  r"hamsters?|rabbits?|bunn(y|ies)|goats?|fruit|varieties|variety|walls?))|"
                  r"vampires?(?! (bats?|squids?|fangs?|teeth))|mumm(y|ies)|"
@@ -409,8 +409,8 @@ _STYLED_CHARACTER = re.compile(r"\b(anime|manga|cartoon|toon|chibi|shonen|shoune
                                r"attack on titan)\b", re.IGNORECASE)
 # Humanoid creatures that are not a species of the character path (an elf, an orc, a zombie, a goblin,
 # a dwarf, a gnome, a troll, an ogre, a vampire, an alien and a humanoid robot are:
-# tools.character.SPECIES). A werewolf, a minotaur, a demon or a mummy is the creature path's.
-_HUMANOID_CREATURE = (r"werewol(f|ves)|demons?|angels?|fair(y|ies)|mermaids?|merm[ae]n|centaurs?|"
+# a mummy, a skeleton and a werewolf are: tools.character.SPECIES). A minotaur or a demon is the creature path's.
+_HUMANOID_CREATURE = (r"demons?|angels?|fair(y|ies)|mermaids?|merm[ae]n|centaurs?|"
                       r"minotaurs?|golems?|yetis?|cyclops(es)?|imps?|lizard ?m[ae]n|lizardfolk|gargoyles?")
 _NOT_A_PERSON = re.compile(r"\b((?<!humanoid )robots?|cyborgs?|mechs?|monsters?|creatures?|"
                            r"dragons?(?! ?ball)|dinosaurs?|animals?|dogs?|cats?|horses?|birds?|bears?|rabbits?|"

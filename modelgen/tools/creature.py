@@ -108,11 +108,6 @@ PRESETS = {
                     "colours": {"main": "#21505a", "belly": "#a9c2a6", "accent": "#7fb0a8", "eyes": "#f0d040"}},
     "serpent": {"plan": "serpent", "finish": "scales", "size": 5.0, "head": {"shape": "reptile"},
                 "colours": {"main": "#3b4a26", "belly": "#c9b77a", "accent": "#d9cfb4", "eyes": "#e0b020"}},
-    "werewolf": {"plan": "biped", "stance": "digitigrade", "finish": "fur", "size": 2.2,
-                 "head": {"shape": "beast", "ears": "pointed", "jaw_open": 6}, "claws": True,
-                 "measures": {"tail": 0.4, "hunch": 18, "girth": 0.27, "limb": 0.05, "arms": 0.5, "head": 0.13,
-                              "neck": 0.075},
-                 "colours": {"main": "#4e4338", "belly": "#7a6c5c", "accent": "#d8d0c0", "eyes": "#f0c020"}},
     "minotaur": {"plan": "biped", "finish": "skin", "size": 2.5,
                  "head": {"shape": "beast", "ears": "round", "horns": {"count": 2, "kind": "curved", "length": 1.3}},
                  "measures": {"tail": 0.3, "girth": 0.29, "limb": 0.055, "head": 0.13, "neck": 0.05},
@@ -297,7 +292,7 @@ def type_of(text):
     t = str(text or "").lower()
     words = [("sea_serpent", r"sea ?(serpent|monster|dragon)s?|leviathans?"), ("wyvern", r"wyverns?"),
              ("griffin", r"gr[iy]ff?[io]ns?|gryphons?|hippogriffs?"), ("drake", r"drakes?|wyrms?|salamanders?"),
-             ("dragon", r"dragons?"), ("werewolf", r"werewol(f|ves)|wolf ?m[ae]n|lycans?"),
+             ("dragon", r"dragons?"),
              ("minotaur", r"minotaurs?"), ("demon", r"demons?|devils?|imps?|fiends?|gargoyles?"),
              ("golem", r"golems?"), ("mummy", r"mumm(y|ies)"), ("skeleton", r"skeletons?|liches?"),
              ("slime", r"slimes?|blobs?|oozes?|jell(y|ies)"), ("kraken", r"krakens?|octopus monsters?|tentacle"),
@@ -845,31 +840,6 @@ def _tail(g, start, direction, ln, r0, parent, droop):
     return names
 
 
-def _fur(g, girth, limb, rc):
-    """A shaggy coat's outline, in forms thick enough to fuse cleanly into the skin: a mane standing
-    along the back of the neck and down the spine, a ruff hanging from each cheek, a fringe down the
-    back of each forearm. (Thin separate tufts were tried: fused, they left slivers and open edges.)"""
-    line = [(p, r, bone) for p, r, bone, kind in g.dorsal if kind in ("neck", "back")]
-    line.sort(key=lambda d: -d[0][2])                       # from the neck down
-    if len(line) >= 2:
-        pts = [add(p, [0, r * 0.75, 0]) for p, r, _ in line]
-        n = len(pts)
-        rs = [girth * (0.17 - 0.09 * i / (n - 1)) for i in range(n)]
-        g.tube(pts, rs, "body", line[0][2], flat=1.5, up=[0, 1, 0])
-    c = g.facts.get("head_centre")
-    if c:
-        for sg in (1, -1):
-            top = add(c, [sg * rc * 0.72, rc * 0.25, -rc * 0.1])
-            g.tube([top, add(top, [sg * rc * 0.12, rc * 0.3, -rc * 0.55]), add(top, [sg * rc * 0.02, rc * 0.45, -rc * 1.1])],
-                   [rc * 0.34, rc * 0.36, rc * 0.14], "body", "head", flat=0.7, up=[0, 1, 0])
-    for b in g.bones:
-        if b["role"] == "arm_lower":
-            a0, a1 = lerp(b["head"], b["tail"], 0.1), lerp(b["head"], b["tail"], 0.85)
-            back = [0, b["r0"] * 0.75, 0]
-            g.tube([add(a0, back), add(lerp(a0, a1, 0.5), mul(back, 1.5)), add(a1, mul(back, 0.6))],
-                   [b["r0"] * 0.55, b["r0"] * 0.6, b["r0"] * 0.25], "body", b["name"], flat=0.6, up=[1, 0, 0])
-
-
 def _biped(g):
     s, m = g.s, g.s["measures"]
     H = 1.0
@@ -998,8 +968,6 @@ def _biped(g):
             rs = [tails[0]["r0"] * 1.3, tails[0]["r0"] * 1.1] + [b["r1"] for b in tails]
             cf.lofted_spine(g, list(reversed(tpts)), [(r / girth, r * 1.08 / girth, -r / girth, 0.0) for r in reversed(rs)],
                             girth, bone=tails[0]["name"], ridge=0.02)
-        if s["finish"] == "fur":
-            _fur(g, girth, limb, rc)
     elif s["finish"] not in RIGID:
         g.chain(["pelvis", "spine_01", "spine_02", "spine_03"], start=[0, 0, hip_z - pelvis_r * 0.55], start_r=pelvis_r * 0.7)
         g.chain(["neck_01"], round_ends=(True, False))

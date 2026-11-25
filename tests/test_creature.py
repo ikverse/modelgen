@@ -107,7 +107,7 @@ def test_checks_read_the_report():
     ("a dragon", "creature"), ("a fire dragon", "creature"), ("a robot", "creature"), ("a bronze dragon", "creature"),
     # a likeness or a vague figure is not the creature path's: the brief and the team decide, as before
     ("a horse statue", None), ("a robot dog", None), ("a dancing figure for my game", None), ("a hero", None),
-    ("a skeleton warrior", "person"), ("a mummy", "person"), ("a werewolf", "creature"), ("a red wyvern", "creature"),
+    ("a skeleton warrior", "person"), ("a mummy", "person"), ("a werewolf", "person"), ("a red wyvern", "creature"),
     ("a farm tractor", "vehicle"), ("a dwarf planet", None), ("a garden gnome", None)])
 def test_routes(text, want):
     """The order the pipeline asks in: a person, then a real animal, then the creature path."""
@@ -190,3 +190,13 @@ def test_a_golem_is_the_same_on_both_sides():
 def test_the_same_golem_sheet_gives_the_same_golem():
     sheet, _ = creature.clean({"type": "golem", "seed": 9})
     assert creature.layout(sheet) == creature.layout(sheet)
+
+
+def test_a_werewolf_is_a_species_of_the_people_path_with_a_wolfs_head():
+    assert creature.type_of("a werewolf") is None and "werewolf" not in creature.PRESETS
+    sheet, _ = character.clean({"species": "werewolf"})
+    look = character.look(sheet)
+    beast = look["beast"]
+    assert look["skin_look"] == {"fur": 1.0} and {p["part"] for p in beast["prims"]} == {"body", "eyes", "teeth", "mouth"}
+    assert abs(sum(v * v for v in beast["forward"]) - 1) < 1e-9 and beast["forward"][1] < 0
+    assert "beast" not in character.look(character.clean({"species": "goblin"})[0])

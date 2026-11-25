@@ -12,7 +12,7 @@ the team decide as before (a figure may turn out to be a person).
 from ..paths import SheetPath
 from ..tools import creature as c
 
-GUIDE = """- Pick the `type` closest to the request (dragon, wyvern, werewolf, mummy, skeleton, robot_dog, slime...): it
+GUIDE = """- Pick the `type` closest to the request (dragon, wyvern, minotaur, golem, robot, slime...): it
   sets the body plan and the usual looks. Then change only what the request asks for: a fire dragon gets red
   colours, a skeleton knight keeps the skeleton type, a horse statue is `plan: quadruped` with `finish: bronze`.
 - `size` is one number in metres: the standing height on two legs, the shoulder height on four, the length of a
@@ -31,7 +31,7 @@ REVIEW = """- Judge the outline first: from the side the body plan must read at 
 - Every joint must be closed (no gap where a leg, a wing or the tail meets the body) and the feet on the ground."""
 
 WORDS = (r"dragons?(?! ?ball)|monsters?|creatures?|(?<!humanoid )robots?|mechs?|wyverns?|gr[iy]ff?[io]ns?|gryphons?|hippogriffs?|hydras?|krakens?|basilisks?|chimeras?|manticores?|"
-         r"beasts?|werewol(f|ves)|minotaurs?|demons?|devils?|imps?|fiends?|golems?|liches?|"
+         r"beasts?|minotaurs?|demons?|devils?|imps?|fiends?|golems?|liches?|"
          r"slimes?|oozes?|drakes?|wyrms?|sea serpents?|serpents?|"
          r"leviathans?|yetis?|cyclops(es)?|gargoyles?|hellhounds?|behemoths?|nagas?")
 

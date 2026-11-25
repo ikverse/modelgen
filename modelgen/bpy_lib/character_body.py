@@ -1288,6 +1288,16 @@ def build_character(step):
             from . import skeleton_kit
             for obj in skeleton_kit.build(made, look.get("skin") or "#e3dac6"):
                 pieces[obj.name] = obj
+        if look.get("beast"):  # a werewolf: a beast's head, fur and claws on the person's body (beast_kit)
+            from . import beast_kit
+            for name in ("eyes", "eyelashes"):
+                obj = made["parts"].pop(name, None)
+                if obj is not None:
+                    bpy.data.objects.remove(obj)
+            for name in [k for k in pieces if k.split(".")[0] in ("brows", "glasses", "tusks")
+                         or k.startswith(("hair", "ponytail", "bun"))]:
+                bpy.data.objects.remove(pieces.pop(name))
+            pieces.update(beast_kit.build(made, look))
         if look.get("hide_body"):  # a robot or a skeleton: its plates or bones alone, no skin, eyes or mouth
             for name in ("body", "eyes", "eyelashes"):
                 obj = made["parts"].pop(name, None)
@@ -1301,7 +1311,7 @@ def build_character(step):
             character_parts.toonify([o for o in bpy.context.scene.objects if o.type == "MESH" and o.get(helpers.PART_KEY)],
                                     made["rig"], look.get("outline", 0.004))
     mouth, expressions = {}, []
-    if step.get("expressions", True) and "body" in made["parts"]:  # teeth, tongue and the face's shape keys
+    if step.get("expressions", True) and "body" in made["parts"] and not look.get("beast"):  # teeth, tongue, the face's shape keys
         mouth = mouth_parts(made["data"], made["rig"], step["root"], step.get("cache"))
         if look.get("shading") == "toon":  # made after the drawn look: the same cel bands (no ink shell inside the mouth)
             from . import character_parts

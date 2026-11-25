@@ -1246,6 +1246,59 @@ def _rock(c, name, ref):
     return mat
 
 
+def fur_material(c, name, ref, height=None):
+    """A coat of fur as a skin: clumps of hair lying down the body, each clump its own shade and raised
+    from the seams between them, fine strands along every clump, the back darker and the front of
+    the trunk paler, a soft sheen. `height` (a standing beast's): where the pale front lies. Where
+    the mesh carries the attribute mg_bare (fingers, toes) the fur gives way to dark bare skin."""
+    lin = m._linear(c)
+    mat, nt, bsdf = m._new(name, lin, 0.0, 0.85)
+    m._set(bsdf, "sheen", 0.15)
+    k = 1.0 / max(0.2, ref)
+    # clumps: long cells running down the body (stretched along Z), their edges the dark partings
+    wave = m._noise(nt, m._coords(nt, (5.0 * k,) * 3), 1.0, 2.0)
+    base = m._coords(nt, (46.0 * k, 46.0 * k, 5.0 * k))
+    push = nt.nodes.new("ShaderNodeVectorMath")
+    push.operation = "ADD"
+    m._link(nt, base, push.inputs[0])
+    m._link(nt, wave.outputs["Color"], push.inputs[1])
+    cells = nt.nodes.new("ShaderNodeTexVoronoi")
+    cells.inputs["Scale"].default_value = 1.0
+    m._link(nt, push.outputs[0], cells.inputs["Vector"])
+    edges = nt.nodes.new("ShaderNodeTexVoronoi")
+    edges.feature = "DISTANCE_TO_EDGE"
+    edges.inputs["Scale"].default_value = 1.0
+    m._link(nt, push.outputs[0], edges.inputs["Vector"])
+    clump = m._map_range(nt, edges.outputs["Distance"], 0.0, 1.0, 0.0, 0.3)            # 0 in a parting, 1 on a clump
+    strands = m._noise(nt, m._coords(nt, (360.0 * k, 360.0 * k, 10.0 * k)), 1.0, 3.0)
+    height_ = m._math(nt, "ADD", m._math(nt, "MULTIPLY", clump, 0.9), m._math(nt, "MULTIPLY", strands.outputs["Fac"], 1.5))
+    m._bump(nt, bsdf, height_, 0.9, 0.02 * ref)
+    tone = m._mix_color(nt, cells.outputs["Color"], m._scaled(lin, 0.55), m._scaled(lin, 1.0))        # each clump its own shade
+    tone = m._mix_color(nt, m._map_range(nt, strands.outputs["Fac"], 0.0, 1.0, 0.3, 0.7), m._scaled(lin, 0.45), tone)
+    tone = m._mix_color(nt, clump, m._mix_color(nt, clump, m._scaled(lin, 0.3), tone), tone)
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    m._link(nt, geo.outputs["Normal"], sep.inputs["Vector"])
+    back = m._map_range(nt, sep.outputs["Y"], 0.0, 0.55, 0.1, 0.9)                     # a standing beast's back faces +Y
+    tone = m._mix_color(nt, back, tone, m._mix_color(nt, clump, m._scaled(lin, 0.2), m._scaled(lin, 0.5)))
+    if height:
+        pos = nt.nodes.new("ShaderNodeSeparateXYZ")
+        m._link(nt, m._coords(nt), pos.inputs["Vector"])
+        band = m._math(nt, "MULTIPLY", m._map_range(nt, pos.outputs["Z"], 0.0, 1.0, 0.5 * height, 0.6 * height),
+                       m._map_range(nt, pos.outputs["Z"], 1.0, 0.0, 0.82 * height, 0.9 * height))
+        front = m._math(nt, "MULTIPLY", band, m._map_range(nt, sep.outputs["Y"], 1.0, 0.0, -0.75, -0.2))
+        pale = m._mix_color(nt, clump, m._scaled(lin, 0.7), (min(1.0, lin[0] * 2.2 + 0.05), min(1.0, lin[1] * 2.1 + 0.045),
+                                                             min(1.0, lin[2] * 1.9 + 0.035)))
+        tone = m._mix_color(nt, m._math(nt, "MULTIPLY", front, 0.75), tone, pale)
+    bare = nt.nodes.new("ShaderNodeAttribute")
+    bare.attribute_name = "mg_bare"
+    skin = m._noise(nt, m._coords(nt, (160.0 * k,) * 3), 1.0, 3.0)
+    hide = m._mix_color(nt, skin.outputs["Fac"], (0.012, 0.01, 0.009), (0.035, 0.028, 0.025))
+    m._link(nt, m._mix_color(nt, bare.outputs["Fac"], tone, hide), m._socket(bsdf, "base_color"))
+    m._link(nt, m._map_range(nt, bare.outputs["Fac"], 0.85, 0.5), m._socket(bsdf, "roughness"))
+    return mat
+
+
 def _surface(look, colour, name, ref_scale=1.0):
     fin = look["finish"]
     c = _rgb(colour)
@@ -1275,28 +1328,10 @@ def _surface(look, colour, name, ref_scale=1.0):
         tex = m._noise(nt, m._coords(nt, (30.0, 30.0, 30.0)), 1.0, 5.0)
         m._bump(nt, bsdf, tex.outputs["Fac"], 0.25, 0.002)
         return mat
+    if fin == "fur":
+        return fur_material(c, name, ref_scale)
     mat, nt, bsdf = m._new(name, m._linear(c), 0.0, 0.42 if fin == "scales" else 0.62)
     lin = m._linear(c)
-    if fin == "fur":
-        # a coat drawn on the skin: fine strands running down the body, in locks of lighter and darker
-        # hair, the back darker; a soft sheen and no gloss
-        m._set(bsdf, "roughness", 0.85)
-        m._set(bsdf, "sheen", 0.6)
-        k = 1.0 / max(0.2, ref_scale)
-        strands = m._noise(nt, m._coords(nt, (420.0 * k, 420.0 * k, 22.0 * k)), 1.0, 3.0)
-        locks = m._noise(nt, m._coords(nt, (40.0 * k, 40.0 * k, 9.0 * k)), 1.0, 3.0)
-        height = m._math(nt, "ADD", strands.outputs["Fac"], m._math(nt, "MULTIPLY", locks.outputs["Fac"], 1.5))
-        m._bump(nt, bsdf, height, 0.7, 0.012 * ref_scale)
-        tone = m._mix_color(nt, m._map_range(nt, strands.outputs["Fac"], 0.0, 1.0, 0.3, 0.7), m._scaled(lin, 0.62),
-                            m._scaled(lin, 1.25))
-        tone = m._mix_color(nt, m._map_range(nt, locks.outputs["Fac"], 0.0, 0.5, 0.4, 0.65), tone, m._scaled(lin, 0.5))
-        geo = nt.nodes.new("ShaderNodeNewGeometry")
-        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-        m._link(nt, geo.outputs["Normal"], sep.inputs["Vector"])
-        back = m._map_range(nt, sep.outputs["Y"], 0.0, 0.5, 0.1, 0.9)             # the back of a standing beast faces +Y
-        tone = m._mix_color(nt, back, tone, m._scaled(lin, 0.45))
-        m._link(nt, tone, m._socket(bsdf, "base_color"))
-        return mat
     if fin == "scales":
         # two sizes of scale laid over each other; each scale domed, the seams between them dark and sunk
         coords = m._coords(nt)
