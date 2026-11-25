@@ -6,7 +6,9 @@ the right way, so a builder starts from a correct shape and adds its own details
 - containers (mug, cup, bowl, bottle, vase, pot): `vessel` is ONE hollow solid with a real inside, a
   rounded rim and a foot; `handle` is a loop handle; `fuse` joins the handle to the body without a seam.
 - devices (phone, handheld console, remote, speaker): `device_shell` is one rounded slab; `pocket`
-  and `slots` carve recesses into it; `plate`, `round_button` and `dpad` are the pieces set into it.
+  and `slots` carve recesses into it; `plate`, `round_button` and `dpad` are the pieces set into it;
+  `port` cuts a connector of its real size, `screen` is the display (with a punch hole),
+  `camera_island`, `key_grid` and `hinge` are the rest, and `speaker_holes` draws a grille as a texture.
 - buildings: `openings` lays out windows and a door on all four walls; `walls`, `windows` and `door`
   are built from that one layout so they fit; `roof` and `curtain_tower` finish the building.
 - wheeled vehicles that are not cars: `wheel`, `wheel_arches`, `axle_positions`.
@@ -50,7 +52,8 @@ SLOT_COLOURS = {
 # the public functions of each kind of object (so a prompt can show only the kit that fits)
 KIT_FUNCTIONS = {
     "container": ["vessel", "handle", "fuse"],
-    "device": ["device_shell", "pocket", "slots", "plate", "round_button", "dpad"],
+    "device": ["device_shell", "pocket", "slots", "plate", "round_button", "dpad", "port", "screen", "camera_island",
+               "key_grid", "hinge", "speaker_holes"],
     "building": ["openings", "walls", "windows", "door", "roof", "curtain_tower"],
     "vehicle": ["vehicle_body", "hood", "wheel", "wheel_arches", "axle_positions", "pocket"],
     "scene": ["tree", "bench", "fence", "lamp_post"],
@@ -694,6 +697,219 @@ def dpad(size, arm, height, face="front", slot="button", name="dpad"):
     _set_slots(obj, [slot])
     h.bevel(obj, min(arm * 0.12, height * 0.3), segments=2)
     return _turn_to_face(obj, face)
+
+
+# Real connector openings, (width, height, corner radius) in metres, as seen on the case.
+PORTS = {"usb_c": (0.00834, 0.00256, 0.00128), "usb_a": (0.0120, 0.0045, 0.0003), "hdmi": (0.0140, 0.00455, 0.0006),
+         "mini_hdmi": (0.0104, 0.0024, 0.0004), "jack": (0.0036, 0.0036, 0.0018), "ethernet": (0.0160, 0.0135, 0.0005),
+         "dc_barrel": (0.0062, 0.0062, 0.0031), "micro_sd": (0.0115, 0.0012, 0.0003), "sim_tray": (0.0155, 0.0040, 0.0008)}
+
+
+def port(target, kind, center, face="bottom", depth=None, along="u", slot="port"):
+    """Cut a connector opening of its real size into a face of the case: "usb_c" (8.34 x 2.56 mm),
+    "usb_a", "hdmi", "mini_hdmi", "jack" (3.5 mm audio), "ethernet", "dc_barrel", "micro_sd", or
+    "sim_tray" (a tray outline: a 0.15 mm groove and its pin hole). center: (u, v) on that face.
+    along: "u" (default) or "v", the face direction the opening's long side lies along. Returns the
+    target."""
+    w, hgt, r = PORTS[kind]
+    if along == "v":
+        w, hgt = hgt, w
+    if kind == "sim_tray":
+        groove = 0.00015
+        outer = _rect_outline((center[0], center[1], w, hgt, r))
+        plane = _face_plane(target, face)
+        sign = FACES[face][3]
+        ring = _prism(face, outer, plane - sign * 0.0004, plane + sign * 0.01)
+        inner = _prism(face, _rect_outline((center[0], center[1], w - 2 * groove * 2, hgt - 2 * groove * 2, max(1e-5, r - groove))),
+                       plane - sign * 0.001, plane + sign * 0.011)
+        h.boolean(ring, inner)
+        pin_at = (center[0] - w / 2 - 0.002, center[1]) if along == "u" else (center[0], center[1] - hgt / 2 - 0.002)
+        pin = _prism(face, h.circle_points(0.0005, 10, pin_at),
+                     plane - sign * 0.0015, plane + sign * 0.01)
+        return _cut(target, [ring, pin], slot)
+    depth = depth if depth is not None else (0.006 if kind in ("usb_a", "hdmi", "ethernet") else 0.0035)
+    return pocket(target, (center[0], center[1], w, hgt, r), depth, face=face, slot=slot)
+
+
+def screen(rect, thickness, shell_depth=None, plane=None, face="front", shape="rounded", hole=None, sink=None,
+           slot="screen", name="screen"):
+    """The display: a glass plate set into its well, flush (sink defaults to its thickness). rect =
+    (cu, cv, width, height, corner_radius) on the face. shape: "rounded" (the rect's corners), "round"
+    (a circle of the rect's width: a watch, a smart speaker). hole=(cu, cv, radius): a front camera
+    seen through the screen (a punch hole), a dark disc in the glass, flush with it. Slots: `slot`, and
+    "lens" in the hole."""
+    sink = thickness if sink is None else sink
+    if shape == "round":
+        rect = (rect[0], rect[1], rect[2], rect[2], rect[2] / 2)
+    sign = FACES[face][3]
+    if plane is None:
+        if shell_depth is None:
+            raise ValueError("give shell_depth for a front or back screen, or plane")
+        plane = sign * shell_depth / 2
+    outline = (h.circle_points(rect[2] / 2, 40, (rect[0], rect[1])) if shape == "round"
+               else _rect_outline(rect, 8 if rect[4] > 0.004 else 5))
+    w0 = plane - sign * sink
+    obj = _prism(face, outline, w0, w0 + sign * thickness, name=name)
+    if not hole:
+        return _set_slots(obj, [slot])
+    _set_slots(obj, [slot, "lens"])
+    disc = _prism(face, h.circle_points(hole[2], 16, (hole[0], hole[1])), w0 + sign * thickness * 0.5,
+                  w0 + sign * (thickness + 0.00005), name="hole")
+    _same_slots(disc, obj, "lens")
+    out = h.join([obj, disc], name)
+    return out
+
+
+def camera_island(rect, height, lenses, shell_depth=None, plane=None, face="back", flash=None, ring=0.0012,
+                  slot="island", name="camera_island"):
+    """A raised camera island on a face with its lenses: the island is a rounded plate `height`
+    proud of the face (rect = (cu, cv, width, height, corner_radius)); lenses is a list of (cu, cv,
+    radius), each a metal ring standing `ring` higher than the island round a dark glass lens, set
+    a little below the ring's top; flash = (cu, cv, radius) a small flat lamp. Slots: `slot`,
+    "lens_ring", "lens", "flash". Built in place: do not move it."""
+    sign = FACES[face][3]
+    if plane is None:
+        if shell_depth is None:
+            raise ValueError("give shell_depth for a front or back island, or plane")
+        plane = sign * shell_depth / 2
+    names = [slot, "lens_ring", "lens", "flash"]
+    pieces = []
+    base = _prism(face, _rect_outline(rect, 8), plane - sign * 0.0004, plane + sign * height, name="island")
+    _set_slots(base, names)
+    pieces.append(base)
+    top = plane + sign * height
+    for cu, cv, r in lenses:
+        rim = _prism(face, h.circle_points(r + 0.0009, 24, (cu, cv)), top - sign * 0.0003, top + sign * ring, name="rim")
+        _same_slots(rim, base, "lens_ring")
+        glass = _prism(face, h.circle_points(r, 24, (cu, cv)), top + sign * (ring * 0.3), top + sign * (ring * 0.75),
+                       name="lens")
+        _same_slots(glass, base, "lens")
+        h.boolean(rim, _prism(face, h.circle_points(r, 24, (cu, cv)), top + sign * (ring * 0.5), top + sign * (ring + 0.01)))
+        pieces += [rim, glass]
+    if flash:
+        cu, cv, r = flash
+        lamp = _prism(face, h.circle_points(r, 16, (cu, cv)), top - sign * 0.0002, top + sign * 0.0002, name="flash")
+        _same_slots(lamp, base, "flash")
+        pieces.append(lamp)
+    out = h.join(pieces, name)
+    out[h.NO_BEVEL_KEY] = 1
+    return out
+
+
+def key_grid(rows, origin, unit=0.019, gap=0.0035, height=0.0015, sink=0.0, face="top", plane=None,
+             dish=0.25, slot="key", name="keys"):
+    """A grid of keys (a keyboard, a remote's or a calculator's buttons). rows: from the top row down,
+    each a list of key widths in units (1 is one `unit` wide; a space bar is about 5 to 6); a 0 or
+    negative width leaves a gap that wide. origin: (u, v) of the top-left corner of the grid on that
+    face; rows run along +u and step down along -v by one unit each. Each key is a box `unit - gap`
+    square (times its width), `height` tall, its top edges rounded by `dish` of its height, standing
+    on the face's plane (give `plane`, the face's coordinate, or the keys stand on 0) with `sink` of
+    it below. Slots: `slot`."""
+    plane = plane if plane is not None else 0.0
+    sign = FACES[face][3]
+    inset = max(0.0, min(height * dish, (unit - gap) * 0.2))
+    bm = bmesh.new()
+    count = 0
+    for r, row in enumerate(rows):
+        u = origin[0]
+        v = origin[1] - r * unit
+        for width in row:
+            span = abs(width) * unit
+            if width > 0:
+                cu, cv = u + span / 2, v - unit / 2
+                hu, hv = (span - gap) / 2, (unit - gap) / 2
+                rings = []
+                for w, d in ((plane - sign * sink, 0.0), (plane + sign * (height - sink), inset)):
+                    rings.append([bm.verts.new(_world(face, cu + su * (hu - d), cv + sv * (hv - d), w))
+                                  for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+                lower, upper = rings
+                for i in range(4):
+                    j = (i + 1) % 4
+                    bm.faces.new((lower[i], lower[j], upper[j], upper[i]))
+                bm.faces.new(lower)
+                bm.faces.new(list(reversed(upper)))
+                count += 1
+            u += span
+    if not count:
+        bm.free()
+        raise ValueError("key_grid needs at least one key")
+    out = _new_object(bm, name, [slot], no_bevel=True)
+    return out
+
+
+def hinge(length, radius, center, axis="x", knuckles=1, gap=0.001, segments=16, slot="hinge", name="hinge"):
+    """A hinge barrel along an axis ("x", "y" or "z") through `center`: `knuckles` cylinders of radius
+    `radius` sharing `length` with a `gap` between them (a laptop's lid hinge is one barrel or two
+    knuckles at the ends; a cabinet's is three to five). Slots: `slot`."""
+    n = max(1, int(knuckles))
+    each = (length - gap * (n - 1)) / n
+    turn = {"x": Matrix.Rotation(math.radians(90), 4, "Y"), "y": Matrix.Rotation(math.radians(-90), 4, "X"),
+            "z": Matrix.Identity(4)}[axis]
+    pieces = []
+    for i in range(n):
+        start = -length / 2 + i * (each + gap)
+        c = h.cylinder(radius, each, segments=segments, location=(0, 0, start + each / 2), name="knuckle")
+        c.data.transform(c.matrix_basis)
+        c.matrix_basis = Matrix.Identity(4)
+        h.bevel(c, min(radius * 0.25, each * 0.2), segments=1)
+        c.data.transform(Matrix.Translation(Vector(center)) @ turn)
+        pieces.append(c)
+    out = h.join(pieces, name) if len(pieces) > 1 else pieces[0]
+    _set_slots(out, [slot])
+    out[h.NO_BEVEL_KEY] = 1
+    return out
+
+
+def speaker_holes(material, pitch=0.0015, hole=0.0008, plane="xz"):
+    """Turn a material into a speaker grille drawn as a texture: round dark holes `hole` across on a
+    square grid of `pitch`, in the plane the grille faces ("xz" for a front or back, "yz" for a side,
+    "xy" for a top), in the object's own coordinates. The holes are not cut, so a grille costs no
+    triangles. Returns the material."""
+    nt = material.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    coords = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(coords.outputs["Object"], sep.inputs[0])
+    axes = {"xz": ("X", "Z"), "yz": ("Y", "Z"), "xy": ("X", "Y")}[plane]
+    squares = []
+    for axis in axes:
+        div = nt.nodes.new("ShaderNodeMath")
+        div.operation = "DIVIDE"
+        nt.links.new(sep.outputs[axis], div.inputs[0])
+        div.inputs[1].default_value = pitch
+        frac = nt.nodes.new("ShaderNodeMath")
+        frac.operation = "FRACT"
+        nt.links.new(div.outputs[0], frac.inputs[0])
+        sub = nt.nodes.new("ShaderNodeMath")
+        sub.operation = "SUBTRACT"
+        nt.links.new(frac.outputs[0], sub.inputs[0])
+        sub.inputs[1].default_value = 0.5
+        sq = nt.nodes.new("ShaderNodeMath")
+        sq.operation = "MULTIPLY"
+        nt.links.new(sub.outputs[0], sq.inputs[0])
+        nt.links.new(sub.outputs[0], sq.inputs[1])
+        squares.append(sq)
+    add = nt.nodes.new("ShaderNodeMath")
+    add.operation = "ADD"
+    nt.links.new(squares[0].outputs[0], add.inputs[0])
+    nt.links.new(squares[1].outputs[0], add.inputs[1])
+    inside = nt.nodes.new("ShaderNodeMath")
+    inside.operation = "LESS_THAN"
+    nt.links.new(add.outputs[0], inside.inputs[0])
+    inside.inputs[1].default_value = (hole / pitch / 2) ** 2
+    base = bsdf.inputs["Base Color"]
+    first = base.links[0].from_socket if base.links else tuple(base.default_value)[:3]
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    colours = [sk for sk in mix.inputs if sk.type == "RGBA"]
+    if isinstance(first, tuple):
+        colours[0].default_value = (*first, 1.0)
+    else:
+        nt.links.new(first, colours[0])
+    colours[1].default_value = (0.008, 0.008, 0.009, 1.0)
+    nt.links.new(inside.outputs[0], mix.inputs[0])
+    nt.links.new(next(sk for sk in mix.outputs if sk.type == "RGBA"), base)
+    return material
 
 
 # --- buildings -----------------------------------------------------------------------------

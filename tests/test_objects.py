@@ -22,7 +22,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
     ("yellow school bus", "vehicle"), ("bus station", "building"), ("ceramic coffee mug", "container"),
     ("Amsterdam canal house", "building"), ("small kids playground park", "scene"),
     ("retro handheld console", "device"), ("oak dining table", "furniture"), ("stylised hero figure", "character"),
-    ("a sword", "general"),
+    ("a sword", "prop"), ("a garden gnome", "general"),
 ])
 def test_an_objects_name_points_to_its_family(text, family):
     assert families.guess(text) == family
@@ -42,7 +42,7 @@ def test_every_family_has_a_budget_and_its_rules_name_only_kit_functions_that_ex
         for fn in families.kit(name):
             assert f"\ndef {fn}(" in kits, f"{name}: k.{fn} is not in kits.py"
     assert "k.vessel" in families.rules("container", "plan")
-    assert families.rules("general", "plan") == "" and families.rules("container", "nothing") == ""
+    assert "forms.lathe" in families.rules("general", "plan") and families.rules("container", "nothing") == ""
     assert families.views("building") and families.views("vehicle")
     assert not families.studio("vehicle") and not families.studio("scene")  # a long vehicle washes out in the car studio
 

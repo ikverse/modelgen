@@ -526,17 +526,17 @@ def test_the_designer_writes_the_sheet_for_a_request_in_words(monkeypatch):
 
 
 def test_a_request_that_is_not_a_person_is_left_to_the_other_paths(monkeypatch):
-    proj = db.create_project("hydrant", "fire hydrant")
+    proj = db.create_project("lantern", "brass lantern")
     called = []
 
     async def agent(name, prompt, tools, **kw):
         called.append(name)
-        assert name == "sorter", "no designer for a hydrant"
+        assert name == "sorter", "no designer for a lantern"
         tools[0].fn({"kind": "thing"})
 
     monkeypatch.setattr(runner, "run_agent", agent)
     monkeypatch.setattr(ch, "available", lambda: True)
-    assert asyncio.run(pipeline._try_character(proj["name"], "fire hydrant", None, False)) is None
+    assert asyncio.run(pipeline._try_character(proj["name"], "brass lantern", None, False)) is None
     assert called == ["sorter"]
 
 
@@ -558,10 +558,10 @@ ROUTES = [
     ("a belly dancer", True), ("a pharaoh", True), ("a bride in white dress", True),
     ("a mother holding a baby", True), ("a taxi driver", True), ("a man on a bicycle", True),
     # a thing a person owns, wears or uses
-    ("a knight's sword", None), ("a pirate hat", None), ("a samurai helmet", None), ("a wizard staff", None),
-    ("a ninja star", None), ("a crown for a queen", None), ("a sword for the knight", None),
+    ("a knight's sword", False), ("a pirate hat", None), ("a samurai helmet", None), ("a wizard staff", False),
+    ("a ninja star", None), ("a crown for a queen", None), ("a sword for the knight", False),
     ("a pirate ship", None), ("a witch broom", None), ("a princess dress", None), ("a pilot helmet", None),
-    ("a pirate chest", None), ("a king size bed", False), ("a chess king", False), ("a king chess piece", False),
+    ("a pirate chest", False), ("a king size bed", False), ("a chess king", False), ("a king chess piece", False),
     ("a queen bee", False),
     # robots, statues and toys
     ("a robot knight", False), ("a ninja robot", False), ("a knight statue", False), ("a pharaoh statue", False),
@@ -576,7 +576,7 @@ ROUTES = [
     ("a park with a knight statue", False),
     # unclear words
     ("a figure for my game", None), ("a barista", None), ("a football player", None), ("a hero", None),
-    ("a sword", None), ("stylised hero figure", None), ("a red mug", False),
+    ("a sword", False), ("a lantern", None), ("stylised hero figure", None), ("a red mug", False),
 ]
 
 
@@ -642,8 +642,8 @@ def test_the_sorter_sends_an_unclear_person_to_the_character_path(monkeypatch):
 @pytest.mark.parametrize("answer", ["thing", "humanoid_creature", "non_humanoid"])
 def test_anything_else_the_sorter_says_leaves_it_to_the_other_paths(monkeypatch, answer):
     calls = _sorting(monkeypatch, answer)
-    proj = db.create_project("sword", "a sword")
-    assert asyncio.run(pipeline._try_character(proj["name"], "a sword", None, False)) is None
+    proj = db.create_project("lantern", "a lantern")
+    assert asyncio.run(pipeline._try_character(proj["name"], "a lantern", None, False)) is None
     assert calls == ["sorter"]
 
 
