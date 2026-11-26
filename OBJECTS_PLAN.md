@@ -153,6 +153,26 @@ Branch `claude/objects-joining-3d5794`. Each batch had its own approved change l
 - Two-legged creatures are not given the people clip library; the scene's 16-bit height and
   colour-mix images have no export step. Neither was asked for by a request yet.
 - The 10 car tests and the knee-dress walk test fail on main as they did before Phase 3.
+- The muscular build's skin showing through trousers with a knee raised: sinking the kept ring of
+  skin 4 and 8 mm was tried and taken out again (the poke stayed at 12 to 13%). The cause is the
+  trousers' waistband following the thigh more than the skin under it (28 to 66% against 11 to 41%).
+- The werewolf stays on the athletic build.
+
+**The real job (2026-11-26)**
+- One was run, the mosque request, with real agents: 10.1 minutes, $1.46 (researcher $0.15, designer
+  $0.04 and $0.06, critic $0.30 and $0.34, one builder $0.58). Version 1 scored 58.2 and was kept;
+  version 2 scored 56.8 with the front-door check failing. The designer filled the building sheet in
+  two turns. The other eight requests were not run, by the user's decision.
+- `python -m modelgen.bench` now runs a file with only a request through the normal brief.
+
+**Follow-ups for other paths, found here**
+- Buildings: the mosque type forces two storeys of 4 to 6 m (the designer asked for one of 10 m), so
+  the hall gets an office grid of windows; the minaret was pushed from 29 to 38.4 m. The sheet has no
+  fields for a ribbed dome, striped stone, a tiered minaret, stepped cresting or a tall portal. A
+  custom part (the portal) passed through the wall and a window and replaced the door.
+- People: the waistband's weights above, and the "muscular" body lacks definition.
+- Devices: `offset_block` is the phone back least like any maker's, so it suits being the default
+  (`corner_pill` is the closest to real makers, `twin_stack` holds two lenses at most).
 
 ## How to run a stage (read first)
 

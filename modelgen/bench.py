@@ -7,7 +7,9 @@ version):
     .venv\\Scripts\\python.exe -m modelgen.bench --label after --only mug,suv --versions 2
 
 Each saved spec in tests\\bench\\ becomes a new model named bench-<id>-<label>. The brief step is
-skipped (the saved spec is used as is), so every run starts from the same spec. The first version
+skipped (the saved spec is used as is), so every run starts from the same spec. A file with only a
+request (the sheet paths' hardest cases) has no saved spec: it goes through the whole pipeline as
+any request does. The first version
 is built, then --versions - 1 next versions from the critic's change lists, exactly as the
 "Build next version" button does. The table of scores, gates, landed changes, cost and time goes to
 data\\bench\\<date>-<label>.json and is printed at the end.
@@ -33,6 +35,19 @@ def load_specs(only=None):
     if only:
         specs = [s for s in specs if s["id"] in only]
     return specs
+
+
+def _saved_brief(specs, normal):
+    """The brief step for a bench run: a request with a saved spec gets that spec, so every run
+    starts the same; a request without one gets the normal brief."""
+    saved = {(s.get("request") or s["title"]): s["spec"] for s in specs if s.get("spec")}
+
+    async def brief(project, request, sheet=None):
+        if request in saved:
+            return saved[request]
+        return await normal(project, request, sheet)
+
+    return brief
 
 
 def _spent(projects):
@@ -79,17 +94,13 @@ async def main(label, only, versions, parallel, max_usd):
     specs = load_specs(only)
     if not specs:
         raise SystemExit(f"no saved specs in {BENCH_DIR}")
-    by_request = {(s.get("request") or s["title"]): s["spec"] for s in specs}
     projects = []
-
-    async def saved_brief(project, request):  # the saved spec, not a new one, so every run starts the same
-        return by_request[request]
 
     async def bench_limit(project, agent_name):
         if _spent(projects) >= max_usd:
             raise budget.BudgetStop(f"stopped: the bench reached its ${max_usd} cap")
 
-    pipeline._brief = saved_brief
+    pipeline._brief = _saved_brief(specs, pipeline._brief)
     budget.ensure = bench_limit
     gate = asyncio.Semaphore(parallel)
     results = await asyncio.gather(*(_one(s, label, versions, projects, gate) for s in specs))
