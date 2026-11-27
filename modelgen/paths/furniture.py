@@ -32,6 +32,16 @@ REVIEW = """\
 - Name a change as a sheet change (a style, a size, a leg kind, a colour), never as geometry.
 """
 
+def _accepts(text):
+    """A lamp is no piece of furniture this sheet makes: "a table lamp" or "a desk lamp" would come out
+    as a table or a desk with no lamp, so it is handed on to the team (paths.for_text)."""
+    import re
+    if re.search(r"\b(with|and|plus|under|beside|next to)\b[^,.;]*\blamps?\b", str(text or ""), re.IGNORECASE):
+        return None  # "a desk with a lamp on it" is a desk: the lamp is a custom part
+    return False if re.search(r"\b(lamps?|lanterns?|lampshades?|light fixtures?|chandeliers?)\b", str(text or ""),
+                              re.IGNORECASE) else None
+
+
 PATH = SheetPath(
     name="furniture",
     family="furniture",
@@ -45,6 +55,7 @@ PATH = SheetPath(
     checks=tf.checks,
     size=tf.size,
     kinds=tf.kinds,
+    accepts=_accepts,
     family_entry={"budget": tf.TRIANGLES,
                   "words": r"settees?|loveseats?|chests? of drawers|bedside tables?|kitchen units?|kitchen cabinets?|"
                            r"bookshel(f|ves)"},

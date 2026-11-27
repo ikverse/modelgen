@@ -1,5 +1,6 @@
 """A hand-held game device built with the device kit (runs inside Blender): one shell with a seam,
-a screen in a bezel, a direction pad and buttons in wells, speaker slots and a battery door."""
+a screen in a bezel, a direction pad and buttons in wells, speaker slots, a battery door, a USB-C
+port at its real size, two menu keys, a camera on the back and a fine grille drawn as a texture."""
 
 from bpy_lib import helpers as h
 from bpy_lib import kits as k
@@ -19,6 +20,7 @@ def build_shell():
     k.slots(shell, (0.030, 0.016), 5, (0.0016, 0.014), 0.0036, angle_deg=60, depth=0.0012)
     k.pocket(shell, (0.0, 0.040, 0.060, 0.050, 0.003), 0.0008, face="back")                # battery door
     k.pocket(shell, (0.0, 0.0, 0.012, 0.005, 0.002), 0.004, face="top", slot="slot")        # a port on top
+    k.port(shell, "usb_c", (0.0, 0.0), face="bottom")                                        # 8.34 x 2.56 mm
     return shell
 
 
@@ -28,7 +30,19 @@ def build_bezel():
 
 
 def build_screen():
-    return k.plate((0.0, 0.107, 0.052, 0.044, 0.002), 0.0004, shell_depth=D, sink=0.0006, slot="screen", name="screen")
+    return k.screen((0.0, 0.107, 0.052, 0.044, 0.002), 0.0004, shell_depth=D, sink=0.0006)
+
+
+def build_keys():
+    """Two menu keys under the screen, standing on the front face."""
+    return k.key_grid([[1, 1]], (-0.011, 0.068), unit=0.011, gap=0.002, height=0.0012, face="front", plane=FRONT,
+                      sink=0.0002)
+
+
+def build_camera():
+    """A small camera island on the back with one lens and a flash."""
+    return k.camera_island((0.022, 0.125, 0.022, 0.014, 0.004), 0.0008, [(0.026, 0.125, 0.004)], shell_depth=D,
+                           flash=(0.016, 0.125, 0.0015), ring=0.0006)
 
 
 def build_dpad():
@@ -42,6 +56,8 @@ def build_button():
 def assemble(parts):
     h.attach(parts["bezel"], "shell")
     h.attach(parts["screen"], "bezel")
+    h.attach(parts["keys"], "shell")
+    h.attach(parts["camera"], "shell")
     h.place(parts["dpad"], location=(-0.024, FRONT + WELL, 0.046))
     h.attach(parts["dpad"], "shell")
     button = parts["button"]
@@ -59,7 +75,15 @@ def apply(parts):
         m.assign_slot(obj, "shell", grey)
         m.assign_slot(obj, "seam", dark)
         m.assign_slot(obj, "slot", dark)
-        m.assign_slot(obj, "pocket", well)
+        m.assign_slot(obj, "port", dark)
+        m.assign_slot(obj, "pocket", k.speaker_holes(well, pitch=0.0015, hole=0.0008))  # a grille as a texture
+    for obj in parts["keys"]:
+        m.assign_slot(obj, "key", m.plastic(color=(0.30, 0.31, 0.35), roughness=0.5, name="keys"))
+    for obj in parts["camera"]:
+        m.assign_slot(obj, "island", m.plastic(color=(0.30, 0.31, 0.35), roughness=0.4, name="island"))
+        m.assign_slot(obj, "lens_ring", m.brushed_metal(color=(0.6, 0.6, 0.62), roughness=0.35, name="ring"))
+        m.assign_slot(obj, "lens", m.window_glass(name="lens"))
+        m.assign_slot(obj, "flash", m.lamp(color=(1.0, 0.95, 0.8), glow=0.5, name="flash"))
     for obj in parts["bezel"]:
         m.assign_slot(obj, "trim", m.plastic(color=(0.30, 0.31, 0.35), roughness=0.4, name="bezel"))
     for obj in parts["screen"]:

@@ -87,6 +87,93 @@ edit `families.py`, in different parts, so the merges should be clean.
    scores written here.
 6. Version number and release notes.
 
+### Phase 3 as built (session 3, 2026-11-25 and 26)
+
+Branch `claude/objects-joining-3d5794`. Each batch had its own approved change list.
+
+**Batch 1, shared-code faults**
+- `kits._cut`: Blender's exact cutter now and then returns nothing for a sound target (the fire
+  engine's second locker recess). The target is put back and the next cutter tried; a cut that
+  empties its target with every cutter raises, it never hands back an empty part.
+- `kits.wheel`, style `steel`: the nuts sit on the disc at every wheel size (5 mm off it at 0.8 m).
+- `bpy_lib/game.py`: a mesh shared by copies is counted once, reduced once and stays shared in the
+  game files. `measure.py` names each part's mesh and `checks.triangle_report` counts it once. This
+  holds for every model: a bus's six wheels count as one toward its limit.
+- `bpy_lib/rig.py`: studio `outdoor` (a sun and a sky, no backdrop). The scene path marks its scene
+  with `rig.mark_outdoor` and sets `studio: "outdoor"`; the stand-in objects are gone.
+
+**Batch 2, routing**
+- `SheetPath.accepts(text)`: True claims a request whose family word points elsewhere, False hands
+  on one the path cannot make, None leaves it to the family. `paths.for_text` asks it.
+- The creature path claims a robot, statue, figurine or toy of a creature or a four-legged animal
+  ("a robot dog", "a dragon statue", "a horse statue"). A likeness of a person and a bare "figure"
+  stay with the team.
+- The furniture path hands a lamp on ("a table lamp" was built as a table). "barrel" left the
+  container words: the prop path gets it, after the catalogue. The builders are shown the
+  `bpy_lib.forms` reference.
+- Checked, not changed: "a dinosaur-like monster" already reaches the creature path; pickups go to
+  the vehicle path; vans and minivans stay with the car builder, so the vehicle path's `van` and
+  `minibus` types are reachable by a sheet only.
+
+**Batch 3, scenes**
+- A scene's buildings are real: each one's own part files, assembly and materials run for it
+  (`placed/building_<i>/` beside the scene's scripts) and the scene stands it on its pad. A building
+  with only a size is a plain rectangular house in the scene's one house style (`building_style`,
+  else picked by the seed).
+- An item may be another path's model: `{path: vehicle | furniture | prop, sheet, at, rotation_deg}`,
+  at most six. They are kept with the buildings in the cleaned sheet, each with its `path`.
+- The building path has a third detail word, `far`, for scenes: plain walls, flat panels for windows
+  and doors, about 550 triangles a house (2,800 at `background`). The hillside village with eight
+  houses, a tractor and a crate is 55,956 triangles (limit 60,000).
+- A scene's exports finish: copies are baked once per shared mesh, a scene's baked pictures are 512
+  to 2048 px by the size of the group, and identical building materials are shared between houses.
+  The village's game export takes about 80 s (it did not finish in 15 minutes before, so every real
+  scene job would have failed at the 600 s limit). The ground keeps its colours (`COLOR_0`).
+- A sheet path's checks run after the renders, so the scene's washed-out check reads a job's first
+  turntable picture.
+
+**Batch 4, switches, bench, docs, version**
+- `config.yaml` shows the `paths` switches, `review`, `max_rounds` and the designers' caps.
+- `tests/bench/`: one request for each path's hardest case (mosque, hillside_village,
+  steam_locomotive, excavator, dragon, goblin, smartphone, victorian_sofa, arming_sword).
+  `python -m modelgen.bench --only <id>` runs one through the whole pipeline without the server.
+- README, API.md, VILLAGE_GUIDE.md, CHARACTERS_GUIDE.md and CREDITS.md cover the paths; version 1.4.0.
+- `tests/fixtures/kit_device.py` uses the newer device kit functions (port, screen, key grid, camera
+  island, speaker holes).
+
+**Left as they are, on purpose**
+- The old family rules and kits stay (`families.py` says why): they are the team's rules when a
+  path is switched off, for "build it from scratch by the team", and for custom parts.
+- No dedicated designer agent files for buildings, creatures, furniture or props: the base
+  `sheet_designer` with each path's guide is what the real jobs test first.
+- Furniture and props placed in a scene are the full models; no cheaper far level was built.
+- A lowpoly scene's buildings keep their realistic brick and tile materials.
+- Headphones, earbuds, controllers, gamepads and watches stay with the team (the device sheet cannot
+  make them); `k.hinge` is not in the device fixture (a handheld has none).
+- Two-legged creatures are not given the people clip library; the scene's 16-bit height and
+  colour-mix images have no export step. Neither was asked for by a request yet.
+- The 10 car tests and the knee-dress walk test fail on main as they did before Phase 3.
+- The muscular build's skin showing through trousers with a knee raised: sinking the kept ring of
+  skin 4 and 8 mm was tried and taken out again (the poke stayed at 12 to 13%). The cause is the
+  trousers' waistband following the thigh more than the skin under it (28 to 66% against 11 to 41%).
+- The werewolf stays on the athletic build.
+
+**The real job (2026-11-26)**
+- One was run, the mosque request, with real agents: 10.1 minutes, $1.46 (researcher $0.15, designer
+  $0.04 and $0.06, critic $0.30 and $0.34, one builder $0.58). Version 1 scored 58.2 and was kept;
+  version 2 scored 56.8 with the front-door check failing. The designer filled the building sheet in
+  two turns. The other eight requests were not run, by the user's decision.
+- `python -m modelgen.bench` now runs a file with only a request through the normal brief.
+
+**Follow-ups for other paths, found here**
+- Buildings: the mosque type forces two storeys of 4 to 6 m (the designer asked for one of 10 m), so
+  the hall gets an office grid of windows; the minaret was pushed from 29 to 38.4 m. The sheet has no
+  fields for a ribbed dome, striped stone, a tiered minaret, stepped cresting or a tall portal. A
+  custom part (the portal) passed through the wall and a window and replaced the door.
+- People: the waistband's weights above, and the "muscular" body lacks definition.
+- Devices: `offset_block` is the phone back least like any maker's, so it suits being the default
+  (`corner_pill` is the closest to real makers, `twin_stack` holds two lenses at most).
+
 ## How to run a stage (read first)
 
 1. Post that stage's change list, wait for "approve".

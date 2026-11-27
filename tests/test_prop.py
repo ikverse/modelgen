@@ -36,8 +36,8 @@ def test_words_that_only_look_like_a_prop_stay_out():
     for text, family in (("a bow tie", "general"), ("a chest of drawers", "furniture"), ("a park bench", "general"),
                          ("a street lamp", "general"), ("an ice cream cone", "general"), ("a tree trunk", "general")):
         assert families.guess(text) == family, text
-    # the container family's word wins the tie on "barrel": Phase 3 moves it (OBJECTS_PLAN.md, Stage 5)
-    assert families.guess("a barrel") == "container"
+    assert families.guess("a barrel") == "prop" and families.guess("a wine bottle") == "container"
+    assert path_registry.for_text("an oak barrel", early=False) is path_registry.get("prop")
 
 
 def test_words_name_the_type():

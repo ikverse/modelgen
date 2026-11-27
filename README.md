@@ -143,24 +143,51 @@ The team works in English internally; the director always answers in the languag
    agent checks that a candidate really is what you asked for, and the asset is made from it in
    about a minute with no build team: resized to the size you gave, recoloured if you named a
    colour. *Build next version* tries the next candidate; a colour or a size changes the same
-   model; "build it from scratch" hands it to the team. The model's files are downloaded from
+   model; "build it from scratch" hands it on. The model's files are downloaded from
    polyhaven.com the first time it is used and kept in `assets_cc0\objects`. Two requests for the
    same thing can give the same model. Turn this off with `objects: generator: agents` in
    `config.yaml`; refresh the catalogue with
    `.venv\Scripts\python.exe -m modelgen.tools.asset_catalog --build`. Any `.glb` pack you put in
    `assets_cc0\objects\<name>\` (a Quaternius or Kenney pack) is added by the same command.
-2. **Otherwise the team builds it**, with three things that keep it accurate:
+2. **A sheet path, for the kinds it knows.** Seven kinds of object are built whole by tested code
+   from a sheet: a small list of choices and real numbers. One designer agent fills the sheet from
+   your words (after research, when you name a real place or style), code corrects it against real
+   ranges and adds what the kind must have (a mosque its dome and minaret, a playground its soft
+   surface and railing), and one Blender run builds the model. Measured checks then judge it, Annie
+   scores it from the pictures, and the designer makes her changes for the next version (up to
+   `paths: max_rounds`, 2). About three agent runs a model instead of twelve.
+
+   | Path | Makes | Triangle limit |
+   |---|---|---|
+   | building | houses, townhouses, shops, apartment blocks, office towers, warehouses, barns, churches, mosques, castles, lighthouses, windmills, pagodas, in 14 styles | 20,000 |
+   | environment | a scene on its own ground: a park, a playground, a village on a hillside, an island; terrain, water, routes, zones, trees by species, street pieces, real buildings seen from afar, and vehicles, furniture or props from their own paths | 60,000 |
+   | vehicle | 29 types that are not cars: buses, trucks, a fire engine, bicycles and motorbikes, diggers and tractors, a tank, steam, diesel and electric locomotives, a tram, a simple boat and aircraft | 25,000 |
+   | creature | dragons, wyverns, serpents, monsters, golems, robots, a robot dog, and statues or toys of beasts, with a skeleton where they move; tried before the catalogue | 15,000 |
+   | furniture | chairs, armchairs, stools, tables, desks, beds, sofas, shelves, cabinets, wardrobes, kitchen units, in 6 styles | 12,000 |
+   | prop | swords, axes, bows, shields, staffs, crates, barrels, chests, oil drums, pallets, signs, traffic cones, hydrants | 5,000 |
+   | device | phones, tablets, laptops, TVs, monitors, consoles, cameras, speakers, remotes, handhelds and boxed devices (a router, a radio, a microwave) | 6,000 |
+
+   A piece the sheet cannot make (a gable ornament, a ship's figurehead) is a *custom part*: the
+   designer lists up to four, the build team makes just those, and they are placed on the model.
+   Each path can be switched off in `config.yaml` (`paths: {building: false}`); its requests then
+   go to the team. `.venv\Scripts\python.exe -m modelgen.tools.kit_samples --path building`
+   builds and renders a path's fixed hardest cases with no agent and no cost.
+   Honest limits: buildings are exteriors only, with dark opaque glass; a scene's buildings are
+   plain far versions (flat windows, no chimneys); furniture and props placed in a scene are the
+   full models; boats and aircraft are simple hulls; a lamp, headphones, a game controller and a
+   watch are still the team's.
+3. **Otherwise the team builds it**, with three things that keep it accurate:
    - **Research.** Before the spec, a research agent looks up the real object on the web: its
      published size, proportions, features and colours, and up to four reference photos the
      builders and the critic compare with (about $0.10 a model; `research: enabled: false` skips it).
    - **Families.** The spec names what kind of thing it is: container, device, furniture,
      building, scene, vehicle or character. Each family has its own rules for planning, building,
      materials and review (`modelgen\families.py`).
-   - **Kits.** For containers, devices, buildings, wheeled vehicles and scene props the builders
-     start from tested building blocks (`modelgen\bpy_lib\kits.py`): one hollow vessel with a real
-     inside and a fused handle, one device shell with pockets, walls with windows on every side,
-     roofs, a glass tower, wheels in arches, trees, benches, fences, lamp posts. A scene can also
-     place ready-made catalogue models as parts.
+   - **Kits and shape helpers.** The builders start from tested building blocks
+     (`modelgen\bpy_lib\kits.py`: a hollow vessel with a fused handle, a device shell with
+     pockets, walls with windows, wheels in arches) and from a few moves that cannot tear
+     (`modelgen\bpy_lib\forms.py`: turn a profile, sweep a tube, loft through sections, copy in
+     a row or a ring).
 
 ## How a person is made
 
@@ -179,8 +206,9 @@ photos of real people like it that the researcher finds first, with close-ups of
 and the pose and frames of its clips. Up to `characters.max_rounds` (3) versions are built, the
 designer making her changes each time, until one passes; "Build next version" makes more, or ask for
 your own in words ("make her ten years older"). Elves, orcs, zombies, aliens and humanoid robots are
-characters too (a `species` on the same skeleton; a robot is rigid plates built for each bone).
-A statue or a monster is not a person: the team builds those. An animal ("a white horse", "a
+characters too (a `species` on the same skeleton; a robot is rigid plates built for each bone), and
+so are goblins, trolls, ogres, dwarves, gnomes, vampires, mummies, skeletons and werewolves.
+A statue or a monster is not a person: the creature path builds those. An animal ("a white horse", "a
 wolf") is the closest rigged, animated animal from the free Quaternius packs (CC0), in seconds,
 recoloured and sized from the request; a four-legged animal no pack has (a rhino) can be designed
 and built on a four-legged skeleton with its own walk and idle (`animals.four_legged`, off by
@@ -217,8 +245,10 @@ Every finished model, however it was made, also gets **game-ready files** in its
 the pivot at the centre of its base and real-world scale, `<name>_LOD1.glb` and `_LOD2.glb` at half
 and a fifth of the triangles, `<name>_collision.glb` (one box), and `game.json` with the counts.
 The triangle limits are in `modelgen\families.py` (5,000 for a container to 60,000 for a scene).
-Patterns such as brick or wood grain are drawn by Blender's shaders and are not in any GLB: a game
-file carries each material's plain colour, or a ready-made model's own textures.
+Copies of a part (a scene's trees, a bus's wheels) share one mesh in these files, and it counts once
+toward the limit. Patterns such as brick or wood grain are baked into pictures packed in the GLB
+(colour, roughness and surface detail), so a game engine shows what the renders show; a pattern that
+cannot be baked falls back to the material's plain colour.
 
 ## What it is good at, honestly
 
@@ -236,8 +266,9 @@ per-model limit for that model.
 `config.yaml` holds the defaults and everything else: Blender time limit, render engine, size and
 samples, pass score, versions per build (`loop: max_rounds`, 1 so you are asked before each
 next version), parallel builders, the default limits, how long a question
-waits, and the turn and dollar caps for each agent's runs (`talk` is for direct messages). Each
-agent's model and role prompt is in `modelgen\agents\<name>.md`; change the model there.
+waits, the sheet paths' switches (`paths`), and the turn and dollar caps for each agent's runs
+(`talk` is for direct messages). Each agent's model and role prompt is in
+`modelgen\agents\<name>.md`; change the model there.
 
 ## Tests
 
@@ -248,3 +279,26 @@ agent's model and role prompt is in `modelgen\agents\<name>.md`; change the mode
 The Blender tests (a mug, a chair and a table built from fixed scripts) skip with the install
 command when Blender is not installed. Every Claude call in the tests is a fake, so they cost
 nothing; `tests\test_studio.py` covers the studio page's data, questions, limits and endpoints.
+
+To try one saved request through the whole pipeline without the page (real agent runs, so it
+costs): `.venv\Scripts\python.exe -m modelgen.bench --label try --only mosque --max-usd 5`. The
+requests are in `tests\bench\`, one for each sheet path's hardest case.
+
+## Release notes
+
+### 1.4.0
+
+- Seven **sheet paths** build whole kinds of object by code from a sheet a designer agent fills:
+  buildings, scenes, vehicles that are not cars, creatures, furniture, props and devices (see "How
+  an object that is not a car is made"). `GET /v1/kinds` lists what each sheet takes; a program can
+  send a sheet itself (`building`, `scene`, `vehicle`, `creature`, `furniture`, `prop`, `device`).
+- **Scenes** place real buildings, and vehicles, furniture and props from their own paths, in
+  daylight (a sun and a sky instead of the grey studio).
+- **New species** on the people path: goblin, troll, ogre, dwarf, gnome, vampire, mummy, skeleton,
+  werewolf.
+- **Game files**: copies of a part share one mesh and count once toward the triangle limit; a
+  scene's game files are written in about a minute and a half (they did not finish before).
+- **Routing**: "a robot dog", "a dragon statue" and "a horse statue" go to the creature path; "a
+  barrel" to the prop path after the catalogue; "a table lamp" to the team, not built as a table.
+- Fixed: a second recess on one side of a vehicle body emptied it; the nuts of a `steel` wheel
+  floated on large rims.

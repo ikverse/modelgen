@@ -1132,13 +1132,14 @@ async def _run_sheet(project, path, sheet, assumed, notes="", custom=(), rounds=
         return failed(info.get("traceback") or info.get("error") or "Blender failed")
     measure = result.outputs.get("measure") or {}
     report = sheet_paths.read_report(folder)
-    found = checks.path_checks(path, sheet, measure, report, spec)
     files.write("measure.json", _json(measure))
     _phase(project, f"Rendering the {path.noun}", step="render", version=n)
     (rendered, _, sheets), game = await asyncio.gather(
         _render(project, n, folder / "model.blend", folder / "renders", views=families.views(path.family),
                 studio=families.studio(path.family)),
         _game_export(folder, project, spec))
+    # after the renders: a path's check may read them (a scene's washed-out check)
+    found = checks.path_checks(path, sheet, measure, report, spec)
     if game:
         found["game"] = game
         found["triangles"] = (game.get("triangles") or {}).get("game") or found.get("triangles")
@@ -2684,6 +2685,7 @@ def _part_prompt(rnd, part, notes, library=None):
     if kit:
         lines += [kit, ""]
     lines += ["## Helper library reference (from bpy_lib import helpers as h)", at.helpers_reference()]
+    lines += ["", "## Shape helpers reference (from bpy_lib import forms)", at.forms_reference()]
     if at.shell_template(plan=rnd.plan):
         lines += ["", "## This piece goes on a car body built from a sheet",
                   "The assembly places it from the sheet, so build it exactly about the anchor in your plan entry. "

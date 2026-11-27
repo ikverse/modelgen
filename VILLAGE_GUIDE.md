@@ -289,6 +289,40 @@ Other shapes of request, same pattern:
 
 `motion` adds about 10 to 30 seconds; `views` about a minute.
 
+## Things that are not mechanical parts
+
+The Village can ask ModelGen for the other things a scene or a lesson needs, with the same client:
+
+| what | how to ask | answer's `source` |
+|---|---|---|
+| a building, a scene, a vehicle, a creature, furniture, a prop, a device | in words: `mg.get("a Georgian church")`; or exactly, by its sheet: `mg.sheet("building", {"type": "church", "style": "georgian"})` | `building`, `environment`, `vehicle`, `creature`, `furniture`, `prop`, `device` |
+| a person, a goblin, a skeleton | `mg.character({...})` (see `CHARACTERS_GUIDE.md`) | `character` |
+| an animal | in words: `mg.get("a white horse")` | `animal` |
+| an ordinary object the free catalogue has | in words | `ready_made` |
+
+- `mg.kinds()` (`GET /v1/kinds`) lists every sheet's key, types, styles and fields. A sheet needs
+  only its `type`; everything else is filled in and listed back in `assumed`.
+- **A whole place in one job**: a `scene` sheet lays out the ground, water, routes, trees and
+  street pieces, and may place real buildings and up to six vehicles, pieces of furniture or props
+  from their own sheets:
+
+```python
+job = mg.sheet("scene", {
+    "size": [160, 120], "terrain": {"kind": "hills", "high_side": "back"},
+    "routes": [{"kind": "lane", "points": [[-14, -60], [6, -8], [22, 58]]}],
+    "building_style": "mediterranean",
+    "buildings": [{"at": [-14, -18], "rotation_deg": 20, "size": [8, 10, 7]},
+                  {"at": [22, 0], "sheet": {"type": "church"}}],
+    "items": [{"kind": "well", "at": [-1, -7]},
+              {"path": "vehicle", "sheet": {"type": "farm_tractor"}, "at": [8, 0], "rotation_deg": -14}],
+}, outputs=["game"])
+```
+
+- A sheet sent by a program is built exactly, with no designer agent and no review unless you send
+  `review=True`; the same sheet always gives the same model, and a repeat comes back at once.
+- A scene's game file keeps one mesh for all copies of a tree or a lamp: place it as it is, or read
+  the nodes to move single pieces.
+
 ## Common mistakes
 
 - Different modules on meshing gears: refused ("cannot mesh: different module"). Gears that mesh

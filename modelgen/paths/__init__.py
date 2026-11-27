@@ -69,6 +69,10 @@ class SheetPath:
     key: Optional[Callable] = None          # sheet -> a key that is the same for the same model
     kinds: Optional[Callable] = None        # () -> what GET /v1/kinds shows (types, styles); else the schema
     research: Optional[Callable] = None     # text -> whether to look the real thing up first
+    # text -> True: the request is this path's although its family word points elsewhere ("a robot
+    # dog" is the creature path's, not the team's); False: its family word is ours but the path cannot
+    # make it ("a table lamp" is no table), so it is handed on to the team; None: the family decides
+    accepts: Optional[Callable] = None
 
     def __post_init__(self):
         self.noun = self.noun or self.name.replace("_", " ")
@@ -179,15 +183,34 @@ def enabled(path):
 
 
 def for_text(text, early):
-    """The path a request in plain words belongs to, or None: the path whose family the words point
-    to (families.guess, so the last family word wins as everywhere else). early: only the paths
-    tried before the ready-made catalogue; otherwise only those tried after it."""
+    """The path a request in plain words belongs to, or None. A path that claims the request
+    (its `accepts` says True) gets it; otherwise the path whose family the words point to
+    (families.guess, so the last family word wins as everywhere else), unless that path hands it on
+    (its `accepts` says False). early: only the paths tried before the ready-made catalogue;
+    otherwise only those tried after it."""
     from .. import families
+    stage = [p for p in all_paths() if bool(p.before_library) == bool(early) and enabled(p)]
+    said = {p.name: _accepts(p, text) for p in stage}
+    for path in stage:
+        if said[path.name] is True:
+            return path
     family = families.guess(text)
-    for path in all_paths():
-        if path.family == family and bool(path.before_library) == bool(early) and enabled(path):
+    for path in stage:
+        if path.family == family and said[path.name] is not False:
             return path
     return None
+
+
+def _accepts(path, text):
+    """What a path's `accepts` says of a request: True, False or None (no say). A hook that fails
+    has no say: routing must never stop a build."""
+    if not path.accepts:
+        return None
+    try:
+        said = path.accepts(str(text or ""))
+    except Exception:
+        return None
+    return said if said in (True, False) else None
 
 
 # --- the call every path offers the others (a scene placing a building, Phase 3) ---------------

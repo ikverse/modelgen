@@ -22,11 +22,14 @@ from .shells.car import SHEET_KEY as CAR_SHEET_KEY
 BACKDROP = "_mg_backdrop"
 LENS_MM = 50.0
 SENSOR_MM = 36.0
-STUDIO = None  # "vehicle": light a model that is not a sheet-built car in the car studio (set_studio)
+STUDIO = None  # "vehicle": the car studio for a model that is not a sheet-built car; "outdoor": daylight (set_studio)
+OUTDOOR_KEY = "mg_outdoor"  # on the scene of a model built for daylight: [sun elevation, sun azimuth] in degrees
+SUN_DEFAULT = (42.0, -100.0)
 
 
 def set_studio(kind):
-    """Choose the studio for the renders of this job: "vehicle" for the car studio, else the plain one."""
+    """Choose the studio for the renders of this job: "vehicle" for the car studio, "outdoor" for
+    daylight (a sun and a sky, no backdrop), else the plain one."""
     global STUDIO
     STUDIO = kind or None
 
@@ -182,6 +185,74 @@ def add_lights(center, radius):
     if bg:
         bg.inputs["Color"].default_value = (0.5, 0.5, 0.52, 1.0)
         bg.inputs["Strength"].default_value = 0.25
+
+
+def mark_outdoor(elevation_deg=SUN_DEFAULT[0], azimuth_deg=SUN_DEFAULT[1]):
+    """Say that the model in this scene is shown in daylight, with the sun at these angles (azimuth
+    0 = in front, on -Y). Kept in the .blend, so every later render of it uses add_outdoor_light."""
+    bpy.context.scene[OUTDOOR_KEY] = [float(elevation_deg), float(azimuth_deg)]
+
+
+def _outdoor():
+    """The sun's (elevation, azimuth) when this model is rendered in daylight, else None: the job
+    asked for the outdoor studio, or the model's own assembly marked its scene (mark_outdoor)."""
+    marked = bpy.context.scene.get(OUTDOOR_KEY)
+    if marked is not None and len(marked) == 2:
+        return float(marked[0]), float(marked[1])
+    return SUN_DEFAULT if STUDIO == "outdoor" else None
+
+
+def _srgb_to_linear(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def add_outdoor_light(elevation_deg=SUN_DEFAULT[0], azimuth_deg=SUN_DEFAULT[1]):
+    """Daylight: a sun from this direction and a blue sky that pales to the horizon, in place of the
+    studio's grey backdrop and soft lamps (which flatten a scene and wash its colours out). The
+    exposure is the studio's one stop down; the sun (8.5) and the sky (2.2) are set against it."""
+    _true_colour_exposure()
+    sun = bpy.data.objects.get("_mg_key")
+    if sun is None or sun.type != "LIGHT" or sun.data.type != "SUN":
+        if sun is not None:
+            bpy.data.objects.remove(sun, do_unlink=True)
+        sun = bpy.data.objects.new("_mg_key", bpy.data.lights.new("_mg_key", "SUN"))
+        bpy.context.scene.collection.objects.link(sun)
+    sun.data.energy = 8.5
+    sun.data.angle = math.radians(1.2)
+    sun.data.color = (1.0, 0.96, 0.9)
+    el, az = math.radians(elevation_deg), math.radians(azimuth_deg)
+    # the light points from the sun toward the scene: from azimuth az (0 = in front, on -Y)
+    direction = Vector((-math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), -math.sin(el)))
+    sun.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+    world = bpy.data.worlds.get("_mg_sky") or bpy.data.worlds.new("_mg_sky")
+    bpy.context.scene.world = world
+    world.use_nodes = True
+    nt = world.node_tree
+    nt.nodes.clear()
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    bg = nt.nodes.new("ShaderNodeBackground")
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    # in a world shader "Normal" points back toward the camera, so the sky's height is -Normal.z
+    nt.links.new(coord.outputs["Normal"], sep.inputs[0])
+    mapr = nt.nodes.new("ShaderNodeMapRange")
+    mapr.inputs["From Min"].default_value = 1.0
+    mapr.inputs["From Max"].default_value = -1.0
+    nt.links.new(sep.outputs["Z"], mapr.inputs["Value"])
+    nt.links.new(mapr.outputs["Result"], ramp.inputs["Fac"])
+    stops = [(0.0, (0.62, 0.7, 0.8)), (0.49, (0.72, 0.8, 0.9)), (0.505, (0.78, 0.86, 0.95)),
+             (0.62, (0.5, 0.68, 0.92)), (1.0, (0.24, 0.43, 0.82))]
+    els = ramp.color_ramp.elements
+    while len(els) < len(stops):
+        els.new(0.5)
+    for e, (pos, col) in zip(els, stops):
+        e.position = pos
+        e.color = (*[_srgb_to_linear(float(v)) for v in col], 1.0)
+    nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = 2.2
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    return sun
 
 
 def _true_colour_exposure():
@@ -364,7 +435,10 @@ def stage():
     if not objs:
         raise RuntimeError("there is no model in the scene to render")
     center, radius, lo, hi = frame(objs)
-    if _car_like(objs):  # a darker, slightly glossy floor the car is reflected in
+    sun = _outdoor()
+    if sun is not None:  # daylight: the sky is the background, no backdrop and no lamps
+        add_outdoor_light(*sun)
+    elif _car_like(objs):  # a darker, slightly glossy floor the car is reflected in
         add_backdrop(center, radius, 0.22, 0.3)
         add_car_lights(center, lo, hi)
     else:
@@ -459,8 +533,9 @@ def render_wireframe(out_dir, angles=(-35, 145)):
     center, radius = stage()
     cam = camera()
     layer = bpy.context.view_layer
-    backdrop = bpy.data.objects[BACKDROP]
-    backdrop.hide_render = True
+    backdrop = bpy.data.objects.get(BACKDROP)  # none in daylight: the sky is the background
+    if backdrop is not None:
+        backdrop.hide_render = True
     layer.material_override = _wire_material()
     paths = []
     objs = model_objects()
@@ -475,7 +550,8 @@ def render_wireframe(out_dir, angles=(-35, 145)):
                 paths.append(_render(os.path.join(out_dir, f"wireframe_{i:02d}.png")))
     finally:
         layer.material_override = None
-        backdrop.hide_render = False
+        if backdrop is not None:
+            backdrop.hide_render = False
     return paths
 
 
@@ -1538,6 +1614,17 @@ def _bake_groups(objs, names):
     return [g["objs"] for g in groups]
 
 
+def _one_per_mesh(objs):
+    """The first object of each mesh, in order."""
+    seen, out = set(), []
+    for o in objs:
+        key = o.data.name_full
+        if key not in seen:
+            seen.add(key)
+            out.append(o)
+    return out
+
+
 def _bake_uv(objs):
     """The group's own layout for the baked pictures: one Smart UV Project over all its objects at
     once, so their islands share the picture without overlapping. The model's other UV maps stay as
@@ -1568,8 +1655,17 @@ def _bake_size(objs):
     for o in objs:
         scale = o.matrix_world.to_scale()
         area += sum(p.area for p in o.data.polygons) * abs(scale.x * scale.y * scale.z) ** (2.0 / 3.0)
+    if bpy.context.scene.get(OUTDOOR_KEY) is not None:
+        # a scene: dozens of groups, each seen from afar. Only the ground is one large surface seen
+        # whole; a wood's trees or a row of houses get 1024, a rock or a bench 512
+        if any((o.get(helpers.PART_KEY) or o.name) == "ground" for o in objs):
+            return 2048
+        return 1024 if area >= SCENE_LARGE_M2 else 512
     size = 512 if area < 0.01 else 1024 if area < 1.0 else 2048
     return min(size, 1024) if bpy.context.scene.get(COMPACT_BAKE) else size
+
+
+SCENE_LARGE_M2 = 400.0  # a scene's group with this much surface (all its copies together) gets 1024 px pictures
 
 
 def _output(mat):
@@ -1855,13 +1951,17 @@ def _bake_channels():
             need = {m: c for m, c in ((m, _needs(m)) for m in mats) if c}
             if not need:
                 continue
+            size = _bake_size(group)
+            label = group[0].name if len(group) == 1 else f"{group[0].name}_group"
+            # copies of a part share one mesh, so its layout and its pictures: one of them is baked
+            # (a scene's 450 grass clumps are five meshes)
+            group = _one_per_mesh(group)
             for x in scene.objects:
                 x.select_set(x in group)
             view_layer.objects.active = group[0]
-            label = group[0].name if len(group) == 1 else f"{group[0].name}_group"
             try:
                 _bake_uv(group)
-                result = _bake_group(group, label, need, _bake_size(group))
+                result = _bake_group(group, label, need, size)
                 for m in need:
                     done[m.name] = ("pictures", result[m.name])
                 report[label] = sorted({ch for c in need.values() for ch in c})

@@ -21,6 +21,15 @@ submit again. Then stop.
   pavements; a house 8 to 12 m wide; a playground 15 to 30 m across; big trees 4 m or more apart.
 - Never place a building, an item or a zone on a route or in water: leave 3 m beside a route for a
   building, 1 m for a bench. A route that crosses a river gets its bridge by itself.
+- A building is a real building seen from afar. With only a `size` it is a plain house of that
+  footprint; give it a short `sheet` (the building path's: `type`, `style`, storeys) when the place
+  has a church, a shop, a barn or a mill. The houses of one place share one style: name it once in
+  `building_style`, or leave it out and the seed picks one. Turn each building to face its lane.
+- A vehicle, a piece of furniture or a prop may stand in the scene as an item with `path` (vehicle,
+  furniture or prop) and that path's own `sheet`, a few words of it being enough
+  (`{"path": "vehicle", "sheet": {"type": "farm_tractor"}, "at": [8, 0], "rotation_deg": -14}`): a
+  vehicle on a road, a lane or a car park (a vehicle is the one thing that belongs on a route), a
+  crate by a well. At most six; the scene is the subject, not the things in it.
 - Choose species that grow there, two or three together, and densities that leave clearings.
 - One style for the whole scene (realistic or lowpoly), from the request's words.
 - Make it a design of its own: two requests for "a park" should not give the same layout. Vary the

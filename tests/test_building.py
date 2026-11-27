@@ -160,6 +160,17 @@ def test_a_background_building_is_cheaper_and_still_closed():
     assert "assembly.py" in code and any(k.startswith("parts/") for k in code)
 
 
+def test_a_far_building_for_a_scene_is_a_fraction_of_the_triangles_and_still_closed():
+    """One of many in a scene: plain walls, flat dark panels for windows and doors."""
+    raw = json.loads((SHEETS / "building_corner_shop.json").read_text(encoding="utf-8"))
+    _, _, back, fb = built(raw, "background")
+    _, _, far, ff = built(raw, "far")
+    assert sum(ff["triangles"].values()) < 0.4 * sum(fb["triangles"].values())
+    assert welded_open_edges(far) == {n: 0 for n in far}
+    assert ff["triangles"]["windows"] > 0 and ff["triangles"]["doors"] > 0  # still has its openings
+    assert abs(ff["size"][0] - fb["size"][0]) < 0.5 and abs(ff["size"][2] - fb["size"][2]) < 1.5
+
+
 def test_the_checks_fail_a_blank_wall_and_a_missing_door():
     sheet, _, _, facts = built({"type": "house", "style": "georgian", "seed": 3})
     bad = json.loads(json.dumps(facts))

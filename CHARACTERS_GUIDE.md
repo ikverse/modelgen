@@ -52,8 +52,12 @@ and the clip names. Ask it rather than hard-coding this guide's lists.
 - **Species**: `human` (the default), `elf` (pointed tall ears, high cheekbones, slim), `orc` (a broad
   jaw with two lower tusks, a heavy brow, grey-green skin, muscular), `zombie` (grey blotched skin, a
   gaunt face, clouded eyes), `alien` (a tall smooth cranium, large dark eyes, grey-blue or green
-  skin) or `robot` (rigid plates built for every main bone, no skin). Every species keeps the same
-  skeleton, so the clips and the swinging parts work the same.
+  skin) or `robot` (rigid plates built for every main bone, no skin). Creatures shaped like people
+  are species too: `goblin`, `troll`, `ogre`, `dwarf`, `gnome` and `vampire` (their own faces, ears,
+  skin and build), `mummy` (wrappings as its skin), `skeleton` (bones in place of a body) and
+  `werewolf` (a wolf's head, a mane, a tail, claws, fur as its skin). Every species keeps the same
+  skeleton, so the clips and the swinging parts work the same. A dragon, a golem or a robot dog is
+  not a character: ask for it in words or with a `creature` sheet (`API.md`, Sheet paths).
 - **Armour and more**: `tunic`, `uniform_jacket` and `robe` (a long robe with a rope belt); armour,
   each plate following one bone: `cuirass` (breastplate, fauld, tassets), `pauldrons`, `gauntlets`,
   `greaves`, `helmet`, with `material` `plate` (the default) or `leather` and, on a helmet,

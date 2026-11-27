@@ -35,9 +35,28 @@ WORDS = (r"dragons?(?! ?ball)|monsters?|creatures?|(?<!humanoid )robots?|mechs?|
          r"slimes?|oozes?|drakes?|wyrms?|sea serpents?|serpents?|"
          r"leviathans?|yetis?|cyclops(es)?|gargoyles?|hellhounds?|behemoths?|nagas?")
 
+_LIKENESS = r"statues?|sculptures?|figurines?|toys?|robots?|robotic|mechs?|mechanical"
+
+
+def _accepts(text):
+    """A robot, a statue, a figurine or a toy of a creature or of a four-legged animal is this path's
+    ("a robot dog", "a dragon statue", "a horse statue"): its family word is `character`, which has no
+    path. A likeness of a person ("a statue of a man") or a bare "figure" is not claimed."""
+    import re
+    from .. import families  # not while this module is imported: families reads the registry
+    text = str(text or "")
+    if not re.search(rf"\b({_LIKENESS})\b", text, re.IGNORECASE):
+        return None
+    if families.scene_word(text) or families.mechanical_word(text):
+        return None
+    beast = re.search(rf"\b({WORDS}|{families._FOUR_LEGGED})\b", text, re.IGNORECASE)
+    person = families._PERSON.search(text)
+    return True if beast and not person else None
+
+
 PATH = SheetPath(
     name="creature", family="creature", clean=c.clean, scripts=c.scripts, describe=c.describe, schema=c.schema,
     family_entry={"what": "a creature that is not a person or a real animal: dragon, monster, mummy, skeleton, robot "
                           "beast, golem", "words": WORDS, "budget": 15000, "kit": []},
     guide=GUIDE, review=REVIEW, checks=c.checks, kinds=c.kinds,
-    plan_entries=c.plan_entries, before_library=True, targets=("shape", "proportions", "details", "materials"))
+    plan_entries=c.plan_entries, before_library=True, accepts=_accepts, targets=("shape", "proportions", "details", "materials"))

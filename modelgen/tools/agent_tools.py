@@ -43,6 +43,12 @@ def helpers_reference():
     return api_reference(config.BPY_LIB / "helpers.py", "h")
 
 
+def forms_reference():
+    """The shape helpers (bpy_lib.forms): loft, lathe, tube, copies. The general family's rules name
+    them, so the builders are shown what they take."""
+    return api_reference(config.BPY_LIB / "forms.py", "forms")
+
+
 def materials_reference():
     return api_reference(config.BPY_LIB / "materials.py", "m")
 
