@@ -631,10 +631,11 @@ def sheet_path_of(spec):
     return paths.get((spec or {}).get("sheet_path"))
 
 
-def sheet_designer_tools(sink, path, project=None):
+def sheet_designer_tools(sink, path, project=None, changes=0):
     """submit_sheet: the path's sheet is checked by the same code that builds it (the path's clean);
     a sheet that cannot be built comes back with the field named, to fix and submit again. With a
-    project that has reference images, view_reference."""
+    project that has reference images, view_reference. changes: how many numbered changes the
+    designer was given; each must then be answered (made by a field, by a custom part, or cannot)."""
     from .. import paths
     from . import sheet_paths
 
@@ -642,9 +643,21 @@ def sheet_designer_tools(sink, path, project=None):
         try:
             sheet, assumed = path.clean(args.get("sheet") or {})
             custom = sheet_paths.clean_custom(args.get("custom_parts"))
+            answers = sheet_paths.clean_answers(args.get("answers"), changes)
+            made = {e["name"] for e in path.entries(sheet)}
+            for c in custom:
+                if c.get("replaces") and c["replaces"] not in made:
+                    raise paths.SheetError(f"custom part {c['name']}: `replaces` names a part this {path.noun} "
+                                           f"does not have; its parts are {', '.join(sorted(made))}")
         except paths.SheetError as exc:
             return {"ok": False, "error": str(exc)}
-        sink.update(sheet=sheet, assumed=assumed, custom=custom, notes=str(args.get("notes") or ""))
+        sink.update(sheet=sheet, assumed=assumed, custom=custom, notes=str(args.get("notes") or ""),
+                    answers=answers)
+        missing = [n for n in range(1, changes + 1) if n not in {a["change"] for a in answers}]
+        if missing and not sink.get("asked_answers"):
+            sink["asked_answers"] = True  # asked once: the sheet is kept as it is if no answer follows
+            return {"ok": False, "error": "the sheet is fine, but answer every numbered change in `answers` and "
+                                          "submit again: missing " + ", ".join(str(n) for n in missing)}
         return {"ok": True, path.noun: path.describe(sheet), "filled_in": assumed,
                 "custom_parts": [c["name"] for c in custom]}
 
@@ -655,8 +668,19 @@ def sheet_designer_tools(sink, path, project=None):
             "name": {"type": "string"}, "description": {"type": "string"},
             "size": {"type": "array", "items": {"type": "number"}, "description": "[width, depth, height] in metres"},
             "at": {"type": "array", "items": {"type": "number"}, "description": "[x, y, z] of its base centre, metres"},
-            "rotation_deg": {"type": "number"}}, "required": ["name", "description", "size", "at"]},
+            "rotation_deg": {"description": "one number of degrees about the vertical, or [x, y, z] degrees to "
+                                            "tip or lay it over"},
+            "surface": {"type": "string", "description": "the sheet surface whose material it takes (a name from "
+                                                         "the sheet's colours); left out, the model's main one"},
+            "replaces": {"type": "string", "description": "the built part it stands in for; that part is removed"}},
+            "required": ["name", "description", "size", "at"]},
             "description": "pieces the sheet cannot make (at most 4); [] when none"},
+        "answers": {"type": "array", "items": {"type": OBJ, "properties": {
+            "change": {"type": "integer", "description": "the change's number"},
+            "how": {"type": "string", "enum": ["field", "custom_part", "cannot"]},
+            "note": {"type": "string", "description": "the field you set, the custom part you added, or what the "
+                                                      "sheet lacks"}}, "required": ["change", "how"]},
+            "description": "when you were given numbered changes: one answer for each"},
         "notes": {"type": "string", "description": "anything the person should know: something the sheet cannot "
                                                    "make, a real product you did not copy"}},
         "required": ["sheet"]}

@@ -129,7 +129,8 @@ def faked(stub, monkeypatch):
     async def fake_agent(agent, prompt, tools, **kw):
         seen["prompts"].append((agent, prompt))
         by = {t.name: t for t in tools}
-        by["submit_sheet"].fn({"sheet": seen["sheets"].pop(0), "notes": "a plain box"})
+        seen["said"] = by["submit_sheet"].fn({"sheet": seen["sheets"].pop(0), "notes": "a plain box",
+                                              **seen.get("extra", {})})
         return runner.RunResult(agent=agent)
 
     async def fake_job(steps, open_blend=None, **kw):
@@ -224,6 +225,77 @@ def test_custom_parts_are_cleaned_and_placed_after_the_paths_own_assembly(stub):
     compile(code["assembly.py"], "assembly.py", "exec")
 
 
+def test_a_custom_part_takes_a_surface_turns_on_three_axes_and_can_replace_a_built_part(stub):
+    custom = sheet_paths.clean_custom([{"name": "lid", "description": "a lid", "size": [1, 1, 0.1], "at": [0, 0, 0.6],
+                                        "rotation_deg": [90, 0, 15], "surface": "Box", "replaces": "box"}])
+    assert custom[0]["rotation_deg"] == [90.0, 0.0, 15.0] and custom[0]["surface"] == "box"
+    with pytest.raises(path_registry.SheetError, match="rotation_deg"):
+        sheet_paths.clean_custom([{"name": "x", "description": "y", "size": [1, 1, 1], "rotation_deg": [1, 2]}])
+    code = sheet_paths.version_code(stub, SHEET, custom)
+    assert '"replaces": "box"' in code["assembly.py"] and '"lid": "box"' in code["materials.py"]
+    assert "def apply(parts):" in code[sheet_paths.PATH_MATERIALS]
+    compile(code["materials.py"], "materials.py", "exec")
+    # the designer's tool turns away a part that replaces one the path does not build
+    tool = at.sheet_designer_tools({}, stub)[0]
+    bad = tool.fn({"sheet": SHEET, "custom_parts": [{**custom[0], "replaces": "roof"}]})
+    assert not bad["ok"] and "its parts are box" in bad["error"]
+    assert tool.fn({"sheet": SHEET, "custom_parts": custom})["ok"]
+
+
+def test_the_designer_is_shown_where_the_built_parts_are():
+    text = sheet_paths.part_boxes({"parts": [
+        {"part": "boom", "min": [-0.2, -7.0, 1.75], "max": [0.5, -1.0, 4.8]},
+        {"part": "boom", "min": [-0.4, -6.0, 2.0], "max": [0.3, -0.5, 4.0]},
+        {"part": "house", "min": [-1.4, -1.0, 1.0], "max": [1.4, 2.9, 3.0]}, {"part": "odd"}]})
+    assert text.splitlines() == ["- boom: centre [0.05, -3.75, 3.275], size [0.9, 6.5, 3.05], base at z 1.75",
+                                 "- house: centre [0.0, 0.95, 2.0], size [2.8, 3.9, 2.0], base at z 1.0"]
+    assert sheet_paths.part_boxes({}) == ""
+
+
+def test_the_designer_answers_each_numbered_change(stub):
+    sink = {}
+    tool = at.sheet_designer_tools(sink, stub, changes=2)[0]
+    first = tool.fn({"sheet": SHEET})
+    assert not first["ok"] and "missing 1, 2" in first["error"] and sink["sheet"]  # asked once, the sheet kept
+    with pytest.raises(path_registry.SheetError, match="how"):
+        sheet_paths.clean_answers([{"change": 1, "how": "maybe"}], 2)
+    ok = tool.fn({"sheet": SHEET, "answers": [{"change": 2, "how": "cannot", "note": "no lid field"},
+                                              {"change": 1, "how": "field", "note": "height"}, {"change": 9, "how": "field"}]})
+    assert ok["ok"] and [a["how"] for a in sink["answers"]] == ["field", "cannot"]
+    assert sheet_paths.can_help(sink["answers"], 2) and sheet_paths.can_help([], 2)
+    assert not sheet_paths.can_help([{"change": n, "how": "cannot"} for n in (1, 2)] + [{"change": 3, "how": "field"}], 3)
+
+
+def test_no_round_is_built_when_the_sheet_cannot_make_most_of_the_changes(faked):
+    from modelgen import config
+    name = db.create_project("box", "a stub box")["name"]
+    faked["reviews"] = [{"score": 60, "tool_faults": ["the box has no lid"],
+                         "changes": [{"target": "shape", "change": "round the corners"},
+                                     {"target": "details", "change": "add a lid"},
+                                     {"target": "proportions", "change": "half again as tall"}]}]
+    faked["extra"] = {"answers": [{"change": 1, "how": "cannot", "note": "no corner field"},
+                                  {"change": 2, "how": "cannot", "note": "no lid"},
+                                  {"change": 3, "how": "field", "note": "height"}]}
+    out = asyncio.run(pipeline.run(name, request="a stub box"))
+    assert out["version"] == 1 and len(db.versions(name)) == 1  # the second version was not built
+    assert "can make 1 of the critic's 3 changes" in out["no_round"]
+    asked = faked["prompts"][1][1]
+    assert "1. shape: round the corners" in asked and "Answer each of the 3 numbered changes" in asked
+    assert "I stopped there" in db.messages()[-1]["text"]
+    rows = [json.loads(line) for line in (config.data_dir() / sheet_paths.GAPS_FILE).read_text("utf-8").splitlines()]
+    assert [(r["path"], r["source"]) for r in rows] == [("stub_box", "designer")] * 2
+    assert rows[0]["text"] == "shape: round the corners (no corner field)" and rows[0]["version"] == 1
+
+
+def test_a_round_is_built_when_the_sheet_can_make_the_changes(faked):
+    name = db.create_project("box", "a stub box")["name"]
+    faked["reviews"] = [{"score": 60, "changes": [{"target": "proportions", "change": "half again as tall"}]},
+                        {"score": 74, "changes": []}]
+    faked["extra"] = {"answers": [{"change": 1, "how": "field", "note": "height"}]}
+    out = asyncio.run(pipeline.run(name, request="a stub box"))
+    assert out["version"] == 2 and not out.get("no_round")
+
+
 # --- the critic, the checks, the jobs API ------------------------------------------------------
 
 def test_the_critic_gives_a_sheet_path_words_for_its_designer(stub, tmp_path):
@@ -243,6 +315,8 @@ def test_the_critic_gives_a_sheet_path_words_for_its_designer(stub, tmp_path):
                     "changes": [{"target": "proportions", "change": "taller", "short": "x", "criterion": weakest}]})
     assert ok["ok"] and rnd.sink["review"]["tool_faults"] == ["the box has no lid"]
     assert "proportions" in pipeline._sheet_review_lines(stub)[2]
+    told = "\n".join(pipeline._sheet_review_lines(stub))  # the critic sees what the sheet can change
+    assert "What the stub box sheet takes" in told and "metres, 0.1 to 20" in told and "never in `changes`" in told
 
 
 def test_a_paths_checks_join_the_four_gates_and_a_crash_is_only_a_warning(stub):
@@ -387,3 +461,39 @@ def test_the_game_export_writes_a_box_per_large_part(tmp_path):
     assert result.ok, result.traceback or result.stdout[-2000:]
     files = result.outputs["game"]["files"]
     assert Path(files["collision"]).is_file() and Path(files["collision_parts"]).stat().st_size > 500
+
+
+@pytest.mark.blender
+def test_a_custom_part_is_painted_laid_over_and_takes_the_place_of_a_built_part(tmp_path):
+    """Built for real: a two-part model whose custom part replaces one part, lies on its side and
+    wears the named surface's material, where before it was bare, upright and laid over the old one."""
+    import struct
+    from types import SimpleNamespace
+    part = ("from bpy_lib import helpers as h\n\n\ndef build():\n"
+            "    return h.box(({w}, {d}, {h}), anchor=\"bottom\", name=\"{n}\")\n")
+    paint = ("from bpy_lib import materials as m\n\n\ndef apply(parts):\n"
+             "    for name, rgb in ((\"base\", (0.8, 0.1, 0.1)), (\"post\", (0.1, 0.1, 0.8))):\n"
+             "        for obj in parts.get(name, []):\n"
+             "            m.assign(obj, m.matte(color=rgb, name=name))\n")
+    path = SimpleNamespace(noun="thing", scripts=lambda sheet, detail: {
+        "parts/base.py": part.format(w=2, d=2, h=0.2, n="base"), "parts/post.py": part.format(w=0.2, d=0.2, h=1, n="post"),
+        "assembly.py": "def assemble(parts):\n    parts[\"post\"].location = (0, 0, 0.2)\n", "materials.py": paint})
+    custom = sheet_paths.clean_custom([{"name": "beam", "description": "a beam", "size": [0.2, 0.2, 1.6],
+                                        "at": [0, 0, 0.4], "rotation_deg": [0, 90, 0], "surface": "base",
+                                        "replaces": "post"}])
+    folder = tmp_path / "v1"
+    (folder / "parts").mkdir(parents=True)
+    for rel, text in sheet_paths.version_code(path, {}, custom).items():
+        (folder / rel).write_text(text, encoding="utf-8")
+    (folder / "parts" / "beam.py").write_text(part.format(w=0.2, d=0.2, h=1.6, n="beam"), encoding="utf-8")
+    result = blender.run_job(sheet_paths.steps(folder, ["base", "beam", "post"], "thing"), timeout=300)
+    assert result.ok, result.traceback or result.stdout[-2000:]
+    parts = {p["part"]: p for p in result.outputs["measure"]["parts"]}
+    assert set(parts) == {"base", "beam"}  # the post it replaces is gone
+    beam = parts["beam"]["size"]
+    assert beam[0] == pytest.approx(1.6, abs=0.02) and beam[2] == pytest.approx(0.2, abs=0.02)  # lying over
+    glb = (folder / "exports" / "thing.glb").read_bytes()
+    size = struct.unpack("<I", glb[12:16])[0]
+    doc = json.loads(glb[20:20 + size])
+    assert [m["name"].split(".")[0] for m in doc["materials"]] == ["base"]  # one material: the beam wears it too
+    assert all("material" in prim for mesh in doc["meshes"] for prim in mesh["primitives"])
