@@ -129,6 +129,53 @@ def test_an_excavators_arm_hangs_from_pins_in_a_chain():
     assert lay["lo"][2] >= -1e-6  # nothing below the ground
 
 
+def test_an_excavators_boom_is_a_curve_deepest_at_its_bend_and_its_stick_tapers():
+    sheet, _ = v.clean(json.loads((FIXTURES / "vehicle_excavator_20t.json").read_text()))
+    sc = (sheet["operating_tonnes"] / 20.0) ** (1 / 3)
+    pts = v._arm_points((0.0, 2.0), 20.0, -64.0, sheet["boom"], sheet["stick"], sc)
+    path, depths = pts["boom_path"], pts["boom_depths"]
+    assert len(path) == len(depths) == 13
+    turns = []
+    for a, b, c in zip(path, path[1:], path[2:]):
+        turn = math.degrees(math.atan2(c[1] - b[1], c[0] - b[0]) - math.atan2(b[1] - a[1], b[0] - a[0]))
+        turns.append((turn + 180) % 360 - 180)
+    assert max(abs(t) for t in turns) < 12  # no hard bend: it was one of 48 degrees
+    assert len({t > 0 for t in turns[2:] if abs(t) > 0.01}) == 1  # and past its foot it curves one way only
+    assert depths.index(max(depths)) in (5, 6, 7) and max(depths) > 1.6 * depths[1] and depths[-2] < depths[1]
+    assert v.STICK_DEPTHS[1] == max(v.STICK_DEPTHS) and v.STICK_DEPTHS[-1] == min(v.STICK_DEPTHS)
+    # a point given as so far along the boom lies on that curve
+    assert v._along((0.0, 2.0), pts, 0.5 * sheet["boom"], 0.0, 20.0) == pytest.approx(path[6])
+
+
+def test_an_excavators_cylinders_stand_on_brackets_and_its_bucket_has_its_links():
+    sheet, _ = v.clean(json.loads((FIXTURES / "vehicle_excavator_20t.json").read_text()))
+    parts = v.layout(sheet)["parts"]
+    assert parts["boom_cylinders"]["attach"] == ["house", "boom"]
+    assert parts["stick_cylinder"]["attach"] == ["boom", "stick"]
+    assert parts["bucket_cylinder"]["attach"] == ["stick", "bucket"]
+    # no cross-bar through the boom: a cylinder part is cylinders, and the bucket's is cylinders and links
+    assert {p["kind"] for p in parts["boom_cylinders"]["pieces"]} == {"cyl"}
+    links = [p for p in parts["bucket_cylinder"]["pieces"] if p["kind"] != "cyl"]
+    assert len(links) == 4  # two back to the stick, two on to the bucket
+    for name, plates in (("boom", 2), ("stick", 4), ("bucket", 2)):  # the bracket plates each cylinder end stands on
+        made = [p for p in parts[name]["pieces"] if p["kind"] == "prism" and p["plane"] == "yz" and
+                abs(p["a1"] - p["a0"]) < 0.06 and len(p["outline"]) == 4]
+        assert len(made) >= plates, name
+
+
+def test_an_excavators_house_has_a_counterweight_doors_and_a_grille():
+    sheet, _ = v.clean(json.loads((FIXTURES / "vehicle_excavator_20t.json").read_text()))
+    house = v.layout(sheet)["parts"]["house"]["pieces"]
+    tops = sorted({p["a1"] for p in house if p["kind"] == "prism" and p["plane"] == "xy" and p["slot"] == "body"})
+    assert len(tops) >= 3  # the deck, the counterweight and the taller engine house
+    assert any(p["kind"] == "prism" and p["slot"] == "trim" for p in house)  # the joint between them
+    thin = [p for p in house if p["kind"] == "box" and p["size"][0] < 0.03]
+    right = [p for p in thin if p["centre"][0] > 0]
+    left = [p for p in thin if p["centre"][0] < 0]
+    assert len([p for p in right if p["slot"] == "body"]) == 2 and len([p for p in right if p["slot"] == "metal"]) == 2
+    assert len([p for p in left if p["slot"] == "trim"]) == 1 and len([p for p in left if p["slot"] == "body"]) == 5
+
+
 def test_an_excavator_scales_with_its_weight():
     small, _ = v.clean({"type": "excavator", "operating_tonnes": 13, "seed": 3})
     big, _ = v.clean({"type": "excavator", "operating_tonnes": 36, "seed": 3})

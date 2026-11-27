@@ -154,7 +154,16 @@ def test_a_victorian_sofa_is_buttoned_piped_and_on_castors():
     assert back["kind"] == "soft" and len(back["tufts"]["points"]) >= 20 and back["tufts"]["button"]
     assert back["top"]["rise"] > 0.05 and back["ridge"]["slot"] == "wood_x"  # a camel back under a show-wood rail
     assert lay["parts"]["seat"]["pieces"][0]["piping"]
-    assert all(a.get("roll") for a in lay["parts"]["arms"]["pieces"])
+    arms = [a for a in lay["parts"]["arms"]["pieces"] if a["kind"] == "soft"]
+    assert len(arms) == 2 and all(a["roll"]["radius"] == tf.SCROLL for a in arms)
+    # a scroll arm: the roll stands out from the arm's side by its radius, to exactly the sheet's width,
+    # with grid lines close together round it and a wooden boss in its eye, front and back
+    for a in arms:
+        assert abs(a["centre"][0]) + a["size"][0] / 2 + tf.SCROLL == pytest.approx(sheet["width"] / 2, abs=1e-4)
+        assert len(a["lines"]["z"]) >= 5 and a["face_rail"]["side_count"] >= 10
+    assert len(lay["parts"]["arms"]["pieces"]) == 6
+    # each button in its own dimple (the folds run half as deep), and the back's rear an even grid
+    assert back["tufts"]["fold"] == 0.5 and back["tufts"]["rear"] == "grid" and back["tufts"]["button"] >= 0.012
     assert sum(1 for p in lay["parts"]["legs"]["pieces"] if p["slot"] == "brass") == 8  # four castors, cup and wheel
     assert tf.describe(sheet) == "a Victorian sofa, buttoned, 2 m wide"
 
@@ -252,3 +261,33 @@ def test_the_buttoned_victorian_sofa_is_built_closed_and_within_its_limit(tmp_pa
     raw = json.loads((FIXTURES / "furniture_victorian_sofa.json").read_text())
     out = kit_samples.run_sheet(path(), raw, tmp_path / "sofa", "sofa")
     assert out["ok"], out.get("error") or {k: g["detail"] for k, g in out["checks"]["gates"].items() if not g["pass"]}
+
+
+def test_a_victorian_sofa_has_a_cushion_to_each_seat():
+    for n in (2, 3, 4):
+        sheet, _ = tf.clean({"type": "sofa", "style": "victorian", "width": 2.2, "seats": n})
+        seat = tf.layout(sheet)["parts"]["seat"]["pieces"]
+        assert len(seat) == n and all(c["piping"] for c in seat)
+        xs = sorted(c["centre"][0] for c in seat)
+        assert xs[0] == pytest.approx(-xs[-1]) and all(c["size"][0] == seat[0]["size"][0] for c in seat)
+    one, _ = tf.clean({"type": "armchair", "style": "victorian"})
+    assert len(tf.layout(one)["parts"]["seat"]["pieces"]) == 1
+
+
+def test_a_long_sofas_diamonds_widen_so_it_keeps_within_its_limit():
+    def pitch(width):
+        sheet, _ = tf.clean({"type": "sofa", "style": "victorian", "width": width})
+        return tf.layout(sheet)["parts"]["back"]["pieces"][0]["tufts"]["pitch"][0]
+    assert pitch(1.8) == pitch(2.0) == 0.16 and pitch(2.4) == pytest.approx(0.216)
+
+
+@pytest.mark.blender
+def test_the_largest_victorian_sofa_is_its_sheets_width_and_within_its_limit(tmp_path):
+    """The hardest sofa: 2.4 m wide, the tallest back, four seats. Its scroll arms reach the sheet's
+    width (they stopped 15 mm short each side) and it stays within the furniture limit."""
+    raw = {"type": "sofa", "style": "victorian", "upholstery": "buttoned", "seed": 7, "width": 2.4, "depth": 0.9,
+           "height": 1.0, "seat": 0.39, "arm": 0.66, "seats": 4, "castors": True}
+    out = kit_samples.run_sheet(path(), raw, tmp_path / "sofa", "sofa")
+    assert out["ok"], out.get("error") or {k: g["detail"] for k, g in out["checks"]["gates"].items() if not g["pass"]}
+    built = out["checks"]["gates"]["correct_size"]["detail"]  # "model 2.399 x 0.901 x 0.998 m, spec ..."
+    assert float(built.split()[1]) == pytest.approx(2.4, abs=0.004), built

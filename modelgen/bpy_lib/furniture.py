@@ -8,7 +8,8 @@ edges, shaped by a chain of plain maps so it cannot tear:
     swell     the faces bulge out by a few centimetres in their middle (a filled cushion)
     tufts     buttons pulled into one face on a diamond grid, with the pleats running between them
     top       the top edge rises toward the middle (a camel back) by `rise`
-    roll      the top of an arm rolls outward over its side (a scroll arm)
+    roll      the top of an arm rolls outward over its side (a scroll arm): with a `radius`, round a
+              circle standing out from the side by that radius
     lean      the whole piece leans back by `lean` degrees about its bottom edge (a sofa's back)
 
 and, made through the same maps so they sit exactly on the cushion: buttons in the tufts, piping
@@ -135,7 +136,8 @@ class _Shape:
             if d >= reach:
                 continue
             nearest = min(nearest, d if kind == "fold" else reach - (reach - d) * (1 - t))
-            along = 0.86 + 0.14 * abs(2 * t - 1) ** 1.5 if kind == "fold" else 0.7 * (1 - t) ** 0.8
+            fold = self.tufts.get("fold", 0.86)  # how deep a fold runs, against its buttons' own depth
+            along = fold + (1 - fold) * abs(2 * t - 1) ** 1.5 if kind == "fold" else                 min(0.7, fold) * (1 - t) ** 0.8
             pillow = math.sin(math.pi / 2 * d / reach) ** 0.7
             best = max(best, along * (1 - pillow))
         return best - puff * math.sin(math.pi / 2 * nearest / reach)
@@ -237,7 +239,19 @@ class _Shape:
             up = (q[2] + hz) / (2 * hz)
             q[2] += rise * k * up
         # an arm's top rolls outward over its side
-        if self.roll:
+        if self.roll and self.roll.get("radius"):
+            # a scroll: the top of the outer face is wrapped round a circle that stands out from the
+            # side by its radius, its top level with the arm's top, so the arm reads as a roll over a
+            # straight side. The strip beside the outer face follows it, less the further in it is.
+            side, R = self.roll["side"], self.roll["radius"]
+            d = side * q[0] - (hx - self.r)
+            zb = hz - 2 * R
+            if d > 0 and q[2] > zb:
+                w = min(1.0, d / self.r)
+                phi = -math.pi / 2 + math.pi * min(1.0, (q[2] - zb) / (2 * R))
+                q[0] += w * (side * (hx + R * math.cos(phi)) - q[0])
+                q[2] += w * (hz - R + R * math.sin(phi) - q[2])
+        elif self.roll:
             side = self.roll["side"]
             t = max(0.0, (q[2] + hz) / (2 * hz) - 0.45) / 0.55
             outer = max(0.0, (side * q[0] / hx + 1) / 2)
@@ -319,7 +333,20 @@ def _grid_box(shape, steps):
         for i in range(nx):
             for j in range(ny):
                 face(((i, j, k), (i + 1, j, k), (i + 1, j + 1, k), (i, j + 1, k)), 2)
-    if rear_index is not None:  # the flat middle of the back as a single face
+    if rear_index is not None and shape.tufts.get("rear") == "grid":
+        # the middle of the back as a coarse, even grid: a back that rises to a camel top is not flat,
+        # and one face across it is cut into long fans. Each cell takes the fine vertices on its rim.
+        every = 8
+        cols = sorted(set(range(2, n0 - 2, every)) | {n0 - 2})
+        rows = sorted(set(range(2, n1 - 2, every)) | {n1 - 2})
+        for a0, a1 in zip(cols, cols[1:]):
+            for b0, b1 in zip(rows, rows[1:]):
+                rim = [rear_key(a, b0) for a in (range(a0, a1 + 1) if b0 == 2 else (a0, a1))]
+                rim += [rear_key(a1, b) for b in (range(b0 + 1, b1 + 1) if a1 == n0 - 2 else (b1,))]
+                rim += [rear_key(a, b1) for a in (range(a1 - 1, a0 - 1, -1) if b1 == n1 - 2 else (a0,))]
+                rim += [rear_key(a0, b) for b in (range(b1 - 1, b0, -1) if a0 == 2 else ())]
+                bm.faces.new([v(key) for key in rim])
+    elif rear_index is not None:  # the flat middle of the back as a single face
         ring = [rear_key(a, 2) for a in range(2, n0 - 1)] + [rear_key(n0 - 2, b) for b in range(3, n1 - 1)] + \
                [rear_key(a, n1 - 2) for a in range(n0 - 3, 1, -1)] + [rear_key(2, b) for b in range(n1 - 3, 2, -1)]
         bm.faces.new([v(key) for key in ring])
@@ -392,7 +419,8 @@ def soft(p):
         n = rail.get("count", 20)
         z_out = -hz + rail.get("from", 0.0)
         z_in = -hz + rail.get("inner_from", 0.0)
-        path = [(side * hx, y, z_out + (hz - z_out) * i / 6) for i in range(6)]
+        up = rail.get("side_count", 6)
+        path = [(side * hx, y, z_out + (hz - z_out) * i / up) for i in range(up)]
         path += [(side * hx - side * 2 * hx * i / n, y, hz) for i in range(n + 1)]
         path += [(-side * hx, y, hz - (hz - z_in) * i / 6) for i in range(1, 7)]
         pts = [shape(q) for q in path]

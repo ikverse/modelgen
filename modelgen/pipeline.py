@@ -3263,7 +3263,8 @@ def _sheet_review_lines(path):
             f"## What the {path.noun} sheet takes (all the designer can change)",
             "Before you write a change, find the field here that makes it. A fault no field can mend (a shape the "
             "code always draws the same way, a piece the sheet has no word for) goes in `tool_faults`, never in "
-            "`changes`: a change the sheet cannot make spends a whole version and mends nothing.",
+            "`changes`: a change the sheet cannot make spends a whole version and mends nothing. Never ask for "
+            "a different seed: it only redraws what was left open, and mends no fault you can name.",
             _json(path.schema()), ""]
 
 

@@ -317,6 +317,7 @@ def test_the_critic_gives_a_sheet_path_words_for_its_designer(stub, tmp_path):
     assert "proportions" in pipeline._sheet_review_lines(stub)[2]
     told = "\n".join(pipeline._sheet_review_lines(stub))  # the critic sees what the sheet can change
     assert "What the stub box sheet takes" in told and "metres, 0.1 to 20" in told and "never in `changes`" in told
+    assert "Never ask for a different seed" in told
 
 
 def test_a_paths_checks_join_the_four_gates_and_a_crash_is_only_a_warning(stub):
