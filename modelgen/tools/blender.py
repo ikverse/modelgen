@@ -83,6 +83,8 @@ try:
         elif kind == "measure":
             result["outputs"]["measure"] = measure.measure_scene(step.get("floor_tolerance", 0.002),
                                                                  step.get("contact_tolerance", 0.0015))
+            from bpy_lib import features as feature_boxes
+            result["outputs"]["measure"]["features"] = feature_boxes.report()
         elif kind == "character":
             from bpy_lib import character_body
             result["outputs"]["character"] = character_body.build_character(step)
@@ -120,6 +122,8 @@ try:
                 paths = rig.render_wireframe(step["dir"])
             elif which == "closeups":
                 paths = rig.render_closeups(step["dir"], step.get("count", 3))
+            elif which == "features":
+                paths = rig.render_boxes(step["dir"], step.get("boxes") or [])
             elif which == "character_views":
                 paths = rig.render_character_views(step["dir"])
             elif which == "frames":

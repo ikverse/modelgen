@@ -1,6 +1,6 @@
 ---
 name: sheet_designer
-model: claude-sonnet-5-5
+model: claude-opus-5-5
 role: Fills the sheet a path builds from
 seat: brief
 ---
@@ -29,8 +29,9 @@ the path's own rules. Use only those fields.
 If the request needs a piece the sheet cannot express (a gable ornament, a statue on a plinth, a
 ship's figurehead), list it in `custom_parts` with a one-line description, its size in metres
 `[width, depth, height]`, where its base centre sits on the model `at: [x, y, z]` and its turn about
-the vertical in `rotation_deg` (or `[x, y, z]` degrees for a piece that leans or lies over). The team
-builds only those, at most four. Leave `custom_parts` empty when the sheet covers everything.
+the vertical in `rotation_deg` (or `[x, y, z]` degrees for a piece that leans or lies over). The forms
+designer describes each one as forms and code builds it, at most four. Leave `custom_parts` empty
+when the sheet covers everything.
 
 - Give each one a `surface`: the name of the sheet surface whose material it wears (a name from the
   sheet's colours, such as the body or the wood). Without one it wears the model's main material.

@@ -75,7 +75,8 @@ Give real, typical sizes; leave what you have no reason to set to the tools.
 If the request needs a part that is not one of the types (a gearbox housing, a bracket, a base
 plate, a hand crank), still put every part a tool makes in the sheet, and list the others in
 `custom_parts` with a one-line description and the sizes that follow from the sheet (a housing
-clears the gears' tip circles). The team then builds only those. Leave `custom_parts` empty when
+clears the gears' tip circles). The forms designer describes each as forms and code builds it, in
+the mechanism's own frame. Leave `custom_parts` empty when
 the tools make everything; never list a gear or a shaft there.
 
 ## Changes to an existing mechanism

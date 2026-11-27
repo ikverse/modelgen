@@ -239,9 +239,18 @@ class acting:
 def status_snapshot():
     """Every seat's public state: each agent's own seat, and every builder seat used so far."""
     out = []
-    for agent in list_agents():
+    agents = list_agents()
+    owners = {a.name for a in agents if a.seat == a.name}
+    for agent in agents:
         if agent.seat != agent.name:
-            continue  # it works in another agent's seat (the shell planner sits in the architect's)
+            # it works in another agent's seat (the car's planner sits in the architect's); a seat no agent
+            # of its own owns any more is still on the map, held by the first agent that sits in it
+            if agent.seat in owners:
+                continue
+            owners.add(agent.seat)
+            entry = _entry(agent.seat, agent)
+            out.append({k: entry.get(k) for k in PUBLIC} | {"model": agent.model})
+            continue
         seats = [n for n in STATUS if n.startswith("builder-")] if agent.name == "builder" else [agent.name]
         if agent.name == "builder" and "builder-1" not in seats:
             seats.insert(0, "builder-1")

@@ -38,13 +38,13 @@ def limits(project=None):
 
 
 def check(project, agent_name):
-    """The limit this run could break, as (which, spent, limit), or None."""
-    cap = float(config.caps(agent_name)["max_budget_usd"])
+    """The limit the person set that is already reached, as (which, spent, limit), or None. Only
+    the person's own limits (Settings, 0: none) count: nothing is reserved for a run in advance."""
     lim = limits(project)
     spent = db.spend(project)
-    if lim["daily_usd"] and spent["today"] + cap > lim["daily_usd"]:
+    if lim["daily_usd"] and spent["today"] >= lim["daily_usd"]:
         return "daily", spent["today"], lim["daily_usd"]
-    if project and lim["per_model_usd"] and spent["model"] + cap > lim["per_model_usd"]:
+    if project and lim["per_model_usd"] and spent["model"] >= lim["per_model_usd"]:
         return "model", spent["model"], lim["per_model_usd"]
     return None
 

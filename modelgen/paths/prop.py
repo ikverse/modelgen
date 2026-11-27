@@ -8,6 +8,7 @@ team under the `general` family's rules.
 """
 
 from . import SheetPath
+from ..tools import inventory
 from ..tools import prop as tp
 
 GUIDE = """\
@@ -22,14 +23,6 @@ GUIDE = """\
 - A piece the sheet cannot make (a gem in a pommel, a carved emblem on a shield) is a custom part.
 """
 
-REVIEW = """\
-- Judge the proportions against real ones of the kind: a sword's blade, guard, grip and pommel; an
-  axe's head against its haft; a barrel's bulge; a crate's boards. Fat or stubby parts read as a toy
-  unless the style is stylised.
-- Metal reads as metal, wood as wood with its grain along the piece; edges are rounded, not razor
-  sharp boxes.
-- Name a change as a sheet change (a length, a kind, a colour), never as geometry to model by hand.
-"""
 
 WORDS = "|".join(tp.WORDS.values())
 
@@ -41,11 +34,13 @@ PATH = SheetPath(
     describe=tp.describe,
     schema=tp.schema,
     guide=GUIDE,
-    review=REVIEW,
     plan_entries=tp.plan_entries,
     checks=tp.checks,
     size=tp.size,
     kinds=tp.kinds,
+    inventory=lambda sheet: inventory.of_layout(tp.layout(sheet)),
+    can_make=lambda: inventory.vocabulary("prop", [{"type": t, "kind": k} for t, row in tp.TYPES.items()
+                                                   for k in row["kinds"]]),
     family_entry={
         "what": "a game prop: sword, axe, bow, shield, staff, crate, barrel, chest, oil drum, pallet, sign, "
                 "traffic cone, hydrant",

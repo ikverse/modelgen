@@ -1,0 +1,133 @@
+{
+ "object": "over-ear headphones",
+ "surfaces": {
+  "shell": {
+   "finish": "plastic",
+   "colour": "#222222"
+  },
+  "pad": {
+   "finish": "leather",
+   "colour": "#111111"
+  },
+  "metal": {
+   "finish": "metal",
+   "colour": "#8a8f96"
+  }
+ },
+ "parts": [
+  {
+   "name": "band",
+   "feature": "headband",
+   "surface": "shell",
+   "form": {
+    "kind": "tube",
+    "points": [
+     [
+      0.085,
+      0,
+      0.1
+     ],
+     [
+      0.07,
+      0,
+      0.17
+     ],
+     [
+      0,
+      0,
+      0.2
+     ],
+     [
+      -0.07,
+      0,
+      0.17
+     ],
+     [
+      -0.085,
+      0,
+      0.1
+     ]
+    ],
+    "radius": 0.009
+   }
+  },
+  {
+   "name": "slider",
+   "feature": "sliders",
+   "surface": "metal",
+   "mirror": true,
+   "at": [
+    0.086,
+    0,
+    0.09
+   ],
+   "form": {
+    "kind": "box",
+    "size": [
+     0.008,
+     0.018,
+     0.05
+    ],
+    "round": 0.002
+   }
+  },
+  {
+   "name": "cup",
+   "feature": "ear cups",
+   "surface": "shell",
+   "mirror": true,
+   "at": [
+    0.09,
+    0,
+    0.06
+   ],
+   "turn": [
+    0,
+    90,
+    0
+   ],
+   "form": {
+    "kind": "turned",
+    "profile": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.045,
+      0.0
+     ],
+     [
+      0.047,
+      0.025
+     ],
+     [
+      0.0,
+      0.03
+     ]
+    ]
+   }
+  },
+  {
+   "name": "pad",
+   "feature": "ear pads",
+   "surface": "pad",
+   "mirror": true,
+   "at": [
+    0.072,
+    0,
+    0.06
+   ],
+   "turn": [
+    0,
+    90,
+    0
+   ],
+   "form": {
+    "kind": "ring",
+    "radius": 0.034,
+    "thickness": 0.011
+   }
+  }
+ ]
+}

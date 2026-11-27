@@ -176,6 +176,7 @@ def turned_profile(h, sec, foot=0.0):
     return [(rr, z + h * t / 0.86) for rr, t in pts]
 
 
+@tp.feature(lambda kind, *a, **k: f"{str(kind).replace('_', ' ')} legs")
 def leg(b, kind, x, y, h, sec, part="legs", inward=(0, 0), z0=0.0, slot="wood"):
     """One leg standing on z0, its top at z0 + h, centred on (x, y). inward: the unit direction toward
     the piece's middle, for a taper on the inner faces and for splayed legs."""
@@ -221,6 +222,7 @@ def leg(b, kind, x, y, h, sec, part="legs", inward=(0, 0), z0=0.0, slot="wood"):
         b.add(part, tp.box((sec, sec, h), (x, y, z0 + h / 2), f"{slot}_z", r=0.003), role="foot")
 
 
+@tp.feature("castors")
 def castor(b, x, y, part="legs"):
     """A brass castor cup with its wheel: 45 mm tall, its wheel standing on the floor."""
     b.add(part, tp.cyl((x, y, 0.028), (x, y, 0.046), 0.022, "brass", r1=0.019, seg=8), role="foot")
@@ -228,6 +230,7 @@ def castor(b, x, y, part="legs"):
     return 0.044
 
 
+@tp.feature("pulls")
 def pull(b, kind, x, y, z, part, width=0.1, vertical=False):
     """A pull on a front whose face is at y: a knob, a bar on two posts, an iron drop handle; none
     for a handleless front, a finger hole for a recessed one."""
@@ -247,6 +250,7 @@ def pull(b, kind, x, y, z, part, width=0.1, vertical=False):
         b.add(part, tp.cyl((x, y + 0.001, z), (x, y - 0.002, z), 0.016, "metal", seg=16))
 
 
+@tp.feature("fronts")
 def front(b, part, x, z, w, h, y, t, style, slot="wood", grain="x", panel=False):
     """A door or drawer front lying on the carcass face at y (its back on the face), w x h, t thick;
     with `panel` a raised panel and its frame (Victorian, rustic), with Japanese style a lattice."""
@@ -555,13 +559,14 @@ def _sofa(b, s):
     # the base: upholstered round the seat frame, with a serpentine show-wood rail along the front
     bw = W - 2 * roll
     b.add("base", {"kind": "soft", "size": [tp._r(bw), tp._r(D - 0.02), tp._r(base_h)], "centre": [0.0, 0.0, tp._r(base_z)],
-                   "r": 0.03, "step": [0.4, 0.4, 0.2], "swell": [0.0, 0.006, 0.0], "slot": "fabric"})
+                   "r": 0.03, "step": [0.4, 0.4, 0.2], "swell": [0.0, 0.006, 0.0], "slot": "fabric"},
+          feature="upholstered base")
     if victorian:
         rail = []
         for i in range(13):
             u = -1 + 2 * i / 12
             rail.append((u * (bw / 2 - 0.02), -(D - 0.02) / 2 - 0.004, leg_h + 0.014 + 0.035 * (1 - u * u) ** 2))
-        b.add("base", tp.tube(rail, 0.015, "wood_x", sides=6))
+        b.add("base", tp.tube(rail, 0.015, "wood_x", sides=6), feature="serpentine front rail (show wood)")
     # the back: it leans back, so it starts forward by its lean and its top ends at the sheet's depth
     back_h = H - (leg_h + base_h)
     crest = 0.023 if victorian else 0.0
@@ -583,7 +588,8 @@ def _sofa(b, s):
                            "centre": [tp._r(cx), tp._r(seat_c[1]), tp._r(seat_c[2])], "r": 0.035,
                            "step": [0.25, 0.25, 0.1], "swell": [0.004, 0.01, 0.018], "slot": "fabric",
                            "fine": False,  # the piping covers the top edge: a coarser rounding keeps the count down
-                           "piping": {"radius": 0.005, "edges": [1], "slot": "piping", "count": 12}})
+                           "piping": {"radius": 0.005, "edges": [1], "slot": "piping", "count": 12}},
+                  feature="seat cushions")
     else:
         n = s["seats"]
         cw = seat_w / n
@@ -592,7 +598,8 @@ def _sofa(b, s):
             b.add("seat", {"kind": "soft", "size": [tp._r(cw - 0.006), tp._r(seat_d), tp._r(seat_t + 0.02)],
                            "centre": [tp._r(cx), tp._r(seat_c[1]), tp._r(seat_c[2])], "r": 0.03, "step": [0.25, 0.25, 0.1],
                            "swell": [0.006, 0.0, 0.02], "slot": "fabric",
-                           "piping": {"radius": 0.0045, "edges": [1], "slot": "piping", "count": 20} if style not in ("modern",) else None})
+                           "piping": {"radius": 0.0045, "edges": [1], "slot": "piping", "count": 20} if style not in ("modern",) else None},
+                  feature="seat cushions")
     if victorian:
         inner_w = seat_w
         du, dz = tp._r(0.16 + max(0.0, W - 2.0) * 0.14, 3), 0.1  # past 2 m the diamonds widen, to 22 cm at 2.4 m
@@ -612,11 +619,11 @@ def _sofa(b, s):
                                  "radius": 0.026, "pitch": [du, dz], "button": 0.014, "button_slot": "button",
                                  "fold": 0.5, "rear": "grid"},
                        "ridge": {"radius": 0.016, "slot": "wood_x", "lift": 0.007, "y": tp._r(back_t * 0.08), "span": 0.96,
-                                 "count": 18}})
+                                 "count": 18}}, feature="buttoned back")
     else:
         b.add("back", {"kind": "soft", "size": [tp._r(W - 0.02), tp._r(back_t * 0.55), tp._r(back_h * 0.75)],
                        "centre": [0.0, tp._r(D / 2 - back_t * 0.275), tp._r(leg_h + base_h + back_h * 0.375)], "r": 0.03,
-                       "step": [0.3, 0.2, 0.15], "swell": [0.0, 0.004, 0.0], "slot": "fabric"})
+                       "step": [0.3, 0.2, 0.15], "swell": [0.0, 0.004, 0.0], "slot": "fabric"}, feature="back")
         n = s["seats"]
         cw = (W - 2 * arm_w) / n
         for i in range(n):
@@ -624,7 +631,8 @@ def _sofa(b, s):
             ch = back_h - seat_t - 0.03
             b.add("back", {"kind": "soft", "size": [tp._r(cw - 0.008), 0.15, tp._r(ch)],
                            "centre": [tp._r(cx), tp._r(D / 2 - back_t * 0.55 - 0.07), tp._r(seat - 0.01 + ch / 2)],
-                           "r": 0.04, "step": [0.25, 0.1, 0.25], "swell": [0.0, 0.025, 0.006], "slot": "fabric", "lean": 12.0})
+                           "r": 0.04, "step": [0.25, 0.1, 0.25], "swell": [0.0, 0.025, 0.006], "slot": "fabric", "lean": 12.0},
+                  feature="back cushions")
     # the arms: a Victorian scroll arm rolls outward to the sheet's width, a carved rail round its front
     arm_h = arm - (leg_h + base_h) - (0.012 if victorian else 0.0)
     arm_z = leg_h + base_h + arm_h / 2 - 0.002
@@ -645,12 +653,13 @@ def _sofa(b, s):
             piece["roll"] = {"side": sx, "radius": roll}
             piece["face_rail"] = {"radius": 0.011, "slot": "wood_z", "outer": sx, "from": 0.02, "inner_from": tp._r(arm_h * 0.45),
                                   "count": 6, "side_count": 10}
-        b.add("arms", piece)
+        b.add("arms", piece, feature="scroll arms" if victorian else "arms")
         if victorian:  # a turned wooden boss in the eye of the scroll, front and back
             ex = cx + sx * arm_w / 2
             ez = arm_z + arm_h / 2 - roll
             for y0, y1 in ((-D / 2 + 0.002, -D / 2 + 0.03), (D / 2 - 0.05, D / 2 - 0.022)):
-                b.add("arms", tp.cyl((tp._r(ex), tp._r(y0), tp._r(ez)), (tp._r(ex), tp._r(y1), tp._r(ez)), 0.024, "wood_z", seg=10))
+                b.add("arms", tp.cyl((tp._r(ex), tp._r(y0), tp._r(ez)), (tp._r(ex), tp._r(y1), tp._r(ez)), 0.024, "wood_z", seg=10),
+                      feature="scroll bosses (turned wood)")
     if style == "japanese":  # a slatted wooden frame round the base instead of upholstery
         for sy in (-1, 1):
             board(b, "base", (W + 0.02, 0.025, base_h + 0.02), (0, sy * (D / 2 + 0.006), base_z), "x")

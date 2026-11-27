@@ -119,6 +119,8 @@ def _dedupe(points, eps=1e-9):
 
 def reset_scene():
     """Remove every object and unused datablock, leaving an empty scene."""
+    from . import features
+    features.reset()
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
     for coll in (bpy.data.meshes, bpy.data.curves, bpy.data.materials, bpy.data.cameras,

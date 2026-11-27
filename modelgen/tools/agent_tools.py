@@ -480,87 +480,6 @@ def brief_tools(sink):
     return [AgentTool("submit_spec", "Submit the finished structured spec.", SPEC_SCHEMA, submit)]
 
 
-PLAN_SCHEMA = _schema({"plan": {"type": OBJ, "properties": {
-    "parts": {"type": "array", "items": {"type": OBJ, "properties": {
-        "name": {"type": "string"}, "description": {"type": "string"}, "method": {"type": "string"},
-        "dimensions": SIZE, "anchor": {"type": "string"}, "details": {"type": "string"},
-        "location": {"type": "array", "items": {"type": "number"}},
-        "rotation_deg": {"type": "array", "items": {"type": "number"}},
-        "count": {"type": "integer"},
-        "instances": {"type": "array", "items": {"type": OBJ}},
-        "attaches_to": {"type": "string"}, "material": {"type": "string"},
-        "library_part": {"type": "string"},
-        "triangles": {"type": "integer", "description": "for a game asset: this part's share of the model's "
-                                                        "triangle limit, all its copies together"},
-        "asset": {"type": "string", "description": "the id of a ready-made model from search_assets, placed "
-                                                   "whole as this part"}},
-        "required": ["name", "method", "dimensions"]}},
-    "assembly_notes": {"type": "string"},
-    "research_features": {"type": "array", "description": "every feature of the spec's research, by its number, "
-                                                          "with the part that carries it",
-                          "items": {"type": OBJ, "properties": {"feature": {"type": "integer"},
-                                                                "part": {"type": "string"},
-                                                                "how": {"type": "string"}},
-                                    "required": ["feature", "part"]}},
-    "rebuild": {"type": "array", "items": {"type": "string"}}}, "required": ["parts"]}})
-
-
-def architect_tools(sink, library=None, assets=False, features=None, budget=None):
-    """assets: also give search_assets (a scene may place ready-made models as parts). features: the
-    research's features; the plan must say which part carries each (asked for once). budget: a game
-    asset's triangle limit; every part needs a share and the shares must fit it (asked for once)."""
-    library = library or Library()
-    features = list(features or [])
-
-    def submit(args):
-        plan = args["plan"]
-        names = plan_parts(plan)
-        if not names:
-            return {"ok": False, "error": "the plan has no parts"}
-        if len(set(names)) != len(names):
-            return {"ok": False, "error": "part names must be unique"}
-        bad = [n for n in names if not n.isidentifier()]
-        if bad:
-            return {"ok": False, "error": f"part names must be snake_case identifiers: {bad}"}
-        if budget and not sink.get("shares_asked"):
-            built = [p for p in plan["parts"] if not p.get("asset")]
-            without = [p["name"] for p in built if not int(p.get("triangles") or 0) > 0]
-            total = sum(int(p.get("triangles") or 0) for p in built)
-            if without or total > budget * 1.1:
-                sink["shares_asked"] = True  # once: a second submit is accepted as it is
-                problem = (f"these parts have no `triangles` share: {without}" if without else
-                           f"the parts' `triangles` shares add up to {total}, over the model's limit of {budget}")
-                return {"ok": False, "error": f"this is a game asset of at most {budget} triangles, and {problem}. "
-                        "Give every part a `triangles` share (all its copies together) that its builder must keep "
-                        "to: the main body the most, a small piece 100 to 400; together within the limit. Fewer, "
-                        "simpler parts if they do not fit. Then submit again."}
-        if features and not sink.get("features_asked"):
-            mapped = [m for m in (plan.get("research_features") or []) if isinstance(m, dict)]
-            covered = {int(m.get("feature") or 0) for m in mapped if m.get("part") in names}
-            missing = [i for i in range(1, len(features) + 1) if i not in covered]
-            if missing:
-                sink["features_asked"] = True  # once: a second submit is accepted as it is
-                return {"ok": False, "error": "the research lists features of the real object that no part of "
-                        f"your plan carries: numbers {missing}. Give each to a part (in that part's `details`, "
-                        "with its size and place, or as a part of its own) and list it in `research_features` "
-                        "with that part's name. Leave one out only when it cannot be seen from outside; say so "
-                        "in `assembly_notes`. Then submit again.",
-                        "features": {i: features[i - 1] for i in missing}}
-        wanted = {p["name"]: p["asset"] for p in plan["parts"] if p.get("asset")}
-        if wanted:
-            from . import asset_catalog
-            known = {e["id"] for e in asset_catalog.load()} if asset_catalog.CATALOG.is_file() else set()
-            unknown = {n: a for n, a in wanted.items() if a not in known}
-            if unknown:
-                return {"ok": False, "error": f"these `asset` ids are not in the catalogue: {unknown}; use an id "
-                                              "search_assets returned, or leave `asset` out"}
-        sink["plan"] = plan
-        return {"ok": True}
-    return [_library_tools(library)[0], *(asset_tools() if assets else []),
-            AgentTool("submit_plan", "Submit the whole build plan.", PLAN_SCHEMA, submit)]
-
-
-
 # --- casting and research (before the spec) ---------------------------------------------
 
 MECHANISM_SCHEMA = {"type": OBJ, "properties": {
@@ -1369,35 +1288,22 @@ def animator_tools(rnd):
 
 # --- critic and librarian ---------------------------------------------------------------
 
-MECHANICAL_RUBRIC_FILE = config.PACKAGE / "rubric_mechanical.yaml"
-CHARACTER_RUBRIC_FILE = config.PACKAGE / "rubric_character.yaml"  # a person built by the character path
-
-
-def rubric_file(plan=None, spec=None):
-    """The rubric a version is scored by: a shell template's own (rubric_car.yaml); a mechanical
-    part's (rubric_mechanical.yaml: teeth, meshing, motion); the game rubric for a game asset (the
-    spec's use is game); else rubric.yaml."""
-    shell = shell_template(plan=plan)
-    if shell in config.SHELL_RUBRICS:
-        return config.SHELL_RUBRICS[shell]
-    if families.of(spec) == "mechanical" and MECHANICAL_RUBRIC_FILE.is_file():
-        return MECHANICAL_RUBRIC_FILE
-    if families.of(spec) == "person" and CHARACTER_RUBRIC_FILE.is_file():
-        return CHARACTER_RUBRIC_FILE
-    path = sheet_path_of(spec)
-    if path and path.rubric and (config.PACKAGE / path.rubric).is_file():
-        return config.PACKAGE / path.rubric
-    if str((spec or {}).get("use") or "").lower() == "game" and config.GAME_RUBRIC_FILE.is_file():
-        return config.GAME_RUBRIC_FILE
-    return config.RUBRIC_FILE
-
+# --- the one critic and the acceptance list ---------------------------------------------------
 
 def load_rubric(plan=None, spec=None):
-    return yaml.safe_load(rubric_file(plan, spec).read_text(encoding="utf-8"))
+    """What a version is scored on, in the shape the page and the reports read: {"criteria": [{id,
+    name, weight, how}], "gates": [...]} for the version's kind (review_kinds.yaml). One scoring
+    method for every kind: there are no separate rubric files any more."""
+    from . import review
+    kind_name = review.kind_of(spec, plan)
+    return {"kind": kind_name, "criteria": [{k: c.get(k) for k in ("id", "name", "weight", "how")}
+                                            for c in review.criteria(kind_name)],
+            "gates": [{"id": g, "name": g.replace("_", " ").capitalize()}
+                      for g in ("watertight", "no_floaters", "correct_size", "on_floor")]}
 
 
 def score(scores, rubric=None):
-    """Weighted rubric score out of 100."""
+    """Weighted score out of 100 over a kind's criteria (the object kind by default)."""
     rubric = rubric or load_rubric()
     total = weight = 0.0
     for c in rubric["criteria"]:
@@ -1408,99 +1314,23 @@ def score(scores, rubric=None):
     return round(10.0 * total / weight, 1) if weight else 0.0
 
 
-SHEET_ORDER = ("turntable", "character", "car_views", "family_views", "reference_pairs", "wireframe", "closeups",
-               "motion", "clips")
+SHEET_ORDER = ("turntable", "features", "character", "car_views", "family_views", "reference_pairs", "wireframe",
+               "closeups", "motion", "clips")
 PERSON_TARGETS = ("body", "face", "hair", "clothes", "shoes", "motion")  # a person's changes: words for the designer
-
-
 MAX_CHANGES = 7
-PLAN_TARGET = "plan"  # a change to the plan itself (a part to add, merge or split): it goes to the architect
-MATERIAL_WORDS = re.compile(r"\b(colou?rs?|roughness|metallic|metalness|gloss(y|iness)?|matte|satin|glaze|paint(ed)?|"
-                            r"textures?|specular|emission|emissive|shader|base colou?r|material)\b|#[0-9a-f]{6}\b",
-                            re.IGNORECASE)
+PLAN_TARGET = "plan"  # a change to the plan itself (a part to add, merge or split): it goes to the car's architect
 
 
-HEX = re.compile(r"#([0-9a-f]{6})\b", re.IGNORECASE)
-
-
-def _hex_distance(a, b):
-    a, b = a.lstrip("#"), b.lstrip("#")
-    return max(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) for i in (0, 2, 4))
-
-
-def already_set(changes, report):
-    """The material changes whose every colour (#RRGGBB) some slot of the model already has, within a
-    few steps: {change number: [(hex, slot), ...]}. Such a change cannot land: the model already has
-    it, so what reads wrong is the light, not the material."""
-    colours = [(slot, str(v.get("base_colour", ""))[-7:]) for slot, v in (report or {}).items()
-               if HEX.search(str(v.get("base_colour", "")))]
-    out = {}
-    for i, c in enumerate(changes, 1):
-        if c.get("target") != "materials":
-            continue
-        asked = HEX.findall(f"{c.get('parameter', '')} {c.get('change', '')}")
-        if not asked:
-            continue
-        hits = []
-        for h in asked:
-            slot = next((s for s, have in colours if _hex_distance(h, have) <= 6), None)
-            if slot is None:
-                break
-            hits.append((f"#{h.upper()}", slot))
-        else:
-            out[i] = hits
-    return out
-
-
-def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous_stuck=()):
-    """previous_sheet: the turntable of the version this one was built from, shown after this one's.
-    previous_changes: that version's change list; the review marks each landed or not, and every
-    change that did not land must be on the new list again, unless it already failed to land once
-    before: then it is stuck (the builders cannot make it) and goes on the review's `stuck` list.
-    previous_stuck: that version's stuck list, carried forward. A car's rubric also has areas
-    (nose, lamps...), each scored, and a change must aim at one of the two weakest."""
-    rubric = load_rubric(rnd.plan, rnd.spec)
-    ids = [c["id"] for c in rubric["criteria"]]
-    proportions = list(((rnd.spec or {}).get("research") or {}).get("proportions") or [])
-    area_ids = [a["id"] for a in rubric.get("areas") or []]
-    person = families.of(rnd.spec) == "person"
-    sheet_path = None if person else sheet_path_of(rnd.spec)
-    words = list(PERSON_TARGETS) if person else list(sheet_path.targets) if sheet_path else None
-    previous_changes = list(previous_changes or [])
-    blend = rnd.files.path("model.blend")
-    measured = {}
-    materials_seen = {}
-
-    async def inspect_materials(args):
-        if "report" in materials_seen:
-            return materials_seen["report"]
-        if not blend.is_file():
-            return {"ok": False, "error": "this version has no saved model to read"}
-        result = await blender.run_job_async([blender.material_report_step()], open_blend=blend)
-        if not result.ok:
-            info = result.summary()
-            return {"ok": False, "error": (info.get("traceback") or info.get("error") or "reading failed")[-600:]}
-        report = {"slots": result.outputs.get("material_report") or {},
-                  "colours": "picker colours (sRGB hex), as the materials agent writes them"}
-        materials_seen["report"] = report
-        return report
-
-    async def measure_part(args):
-        part = str(args.get("part") or "")
-        if part not in set(plan_parts(rnd.plan)):
-            return {"ok": False, "error": f"unknown part {part!r}; parts: {plan_parts(rnd.plan)}"}
-        if part in measured:
-            return measured[part]
-        if not blend.is_file():
-            return {"ok": False, "error": "this version has no saved model to measure"}
-        result = await blender.run_job_async([blender.part_measure_step(part)], open_blend=blend)
-        if not result.ok:
-            info = result.summary()
-            return {"ok": False, "error": (info.get("traceback") or info.get("error") or "measuring failed")[-600:]}
-        report = (result.outputs.get("part_measure") or {}).get(part) or {}
-        report["units"] = "metres"
-        measured[part] = report
-        return report
+def critic_tools(rnd, sheets, task, sink):
+    """One reviewer's tools: view_renders (every picture of the version), and submit_review, which
+    checks the reviewer's marks against what was built (tools/review.clean_review) and refuses a
+    false claim once. task: {"kind", "listing", "presence"}; sink: this reviewer's own dict, where
+    the cleaned review lands as sink["review"]."""
+    from . import review
+    kind_name, listing, presence = task["kind"], task["listing"], task.get("presence")
+    refused = sink.setdefault("refused", set())
+    judged = review.judged_ids(kind_name)
+    areas = list(review.kind(kind_name).get("areas") or [])
 
     def view(args):
         shown = [k for k in SHEET_ORDER if sheets.get(k)]
@@ -1508,10 +1338,12 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
         images = []
         for k in shown:
             images += large if k == "turntable" and large else [sheets[k]]
-        reply = {"pictures": shown,
+        reply = {"pictures": shown, "_images": images,
                  "turntable_angles": "eight views around the model, starting front-left, 45 degrees apart"
-                                     + (", as two pictures of four views each" if large else ""),
-                 "_images": images}
+                                     + (", as two pictures of four views each" if large else "")}
+        if "features" in shown:
+            reply["features"] = ("one close-up per feature of the acceptance list, labelled with its number and "
+                                 "name, framed on the pieces that make it")
         if "family_views" in shown:
             reply["family_views"] = ("flat views with no perspective: "
                                      + ", ".join(families.views(families.of(rnd.spec)))
@@ -1519,231 +1351,88 @@ def critic_tools(rnd, sheets, previous_sheet=None, previous_changes=(), previous
         if "reference_pairs" in shown:
             reply["reference_pairs"] = "each reference image (left) beside the same view of the model (right)"
         if "character" in shown:
-            reply["character"] = ("the character's own pictures, labelled: the face close up from the front, the "
-                                  "whole body standing at ease (arms down, not the build's A-pose) from the front and "
-                                  "three-quarter, and each hand close up")
+            reply["character"] = ("the character's own pictures: the face close up from the front, the body standing "
+                                  "at ease from the front and three-quarter, and each hand close up")
         if "clips" in shown:
-            reply["clips"] = ("the clip strips: one row per animation clip, four frames across it (labelled with the "
-                              "clip's name): judge from these how the skin and clothes follow the skeleton and how "
-                              "the character stands and moves")
+            reply["clips"] = "one row per animation clip, four frames across it"
         if "motion" in shown:
-            reply["motion"] = ("the last picture: frames spread across one loop of the motion, from the side close up "
-                               "on the biggest spinning wheel (its spokes should move between frames), then a close-up "
-                               "of each smoke or steam marker as a ball (grey smoke, white steam). The page draws the real smoke and "
-                               "steam at those balls; no render ever shows it, so judge only where the balls sit")
-        if previous_sheet and Path(previous_sheet).is_file():
-            reply["pictures"] = shown + ["previous_turntable"]
-            reply["previous_turntable"] = ("the last picture: the turntable of the version this one was built from, "
-                                           "to compare with")
-            reply["_images"].append(str(previous_sheet))
+            reply["motion"] = ("frames across one loop of the motion; smoke and steam are drawn by the page at the "
+                               "marker balls and never appear in a render")
         return reply
 
     def submit(args):
-        scores = args.get("scores") or {}
-        missing = [i for i in ids if i not in scores]
-        if missing:
-            return {"ok": False, "error": f"score every criterion; missing {missing}"}
-        if words:
-            targets = set(words)
-        else:
-            targets = set(plan_parts(rnd.plan)) | {"assembly", "materials"}
-            if has_motion(rnd.spec):
-                targets.add("motion")
-            if not shell_template(plan=rnd.plan):
-                targets.add(PLAN_TARGET)
-        changes = args.get("changes") or []
-        unknown = [c.get("target") for c in changes if c.get("target") not in targets]
-        if unknown:
-            return {"ok": False, "error": f"unknown targets {unknown}; use one of {sorted(targets)}"}
-        if len(changes) > MAX_CHANGES:
-            return {"ok": False, "error": f"list at most {MAX_CHANGES} changes, the ones that matter most first"}
-        refused = rnd.sink.setdefault("review_refused", set())
-        parts = set() if words else set(plan_parts(rnd.plan))  # a person's changes are words, never routed to builders
-        accuracy = [a for a in (args.get("accuracy") or []) if isinstance(a, dict)]
-        if proportions and "accuracy" not in refused:
-            answered = {int(a.get("item") or 0) for a in accuracy}
-            unanswered = [i for i in range(1, len(proportions) + 1) if i not in answered]
-            if unanswered:
-                refused.add("accuracy")
-                return {"ok": False, "error": "check the model against every proportion the research gives: in "
-                        f"`accuracy`, answer each by its number (met or not, and what you measured); missing "
-                        f"{unanswered}. Measure with measure_part where a number can be measured. A proportion "
-                        "that is not met should have a change.",
-                        "proportions": {i: proportions[i - 1] for i in unanswered}}
-        # builders never touch materials, so a material change sent to a part's builder cannot land
-        misrouted = [i for i, c in enumerate(changes, 1) if c.get("target") in parts and (
-            c.get("criterion") == "materials" or MATERIAL_WORDS.search(f"{c.get('parameter', '')} {c.get('change', '')}"))]
-        if misrouted and "material_target" not in refused:
-            refused.add("material_target")
-            return {"ok": False, "error": f"changes {misrouted} change a material (colour, roughness, texture, "
-                    "paint...) but target a part, and part builders never touch materials, so they cannot land. "
-                    "Give each material change target `materials` and name the part or slot inside the change; "
-                    "keep a part as the target only for a change to its shape. If one really is a shape change, "
-                    "submit again as it is.",
-                    "misrouted": {i: changes[i - 1] for i in misrouted}}
-        unmeasured = sorted({c.get("target") for c in changes if c.get("target") in parts
-                             and c.get("target") not in measured
-                             and re.search(r"\d", f"{c.get('parameter', '')} {c.get('change', '')}")})
-        if unmeasured and "measure" not in refused and blend.is_file():
-            refused.add("measure")
-            return {"ok": False, "error": f"changes for {unmeasured} name sizes, but you have not measured those "
-                    "parts. Call measure_part on each, base the numbers on what it really measures, and drop any "
-                    "change the measurement shows is already true; then submit again."}
-        areas = {}
-        if area_ids:
-            areas = args.get("areas") or {}
-            missing_areas = [a for a in area_ids if a not in areas]
-            if missing_areas:
-                return {"ok": False, "error": f"score every area of the car in `areas`; missing {missing_areas}"}
-        if blend.is_file() and "materials_set" not in refused and not person:
-            material_changes = [i for i, c in enumerate(changes, 1) if c.get("target") == "materials"]
-            if material_changes and "report" not in materials_seen:
-                refused.add("materials_set")
-                return {"ok": False, "error": f"changes {material_changes} change materials, but you have not read "
-                        "them. Call inspect_materials: it shows what every slot really is. Drop any change it shows "
-                        "is already set (then what reads wrong is the studio light on it, which the materials "
-                        "agent cannot change), and submit again."}
-            done = already_set(changes, materials_seen.get("report", {}).get("slots"))
-            if done:
-                refused.add("materials_set")
-                return {"ok": False, "error": f"changes {sorted(done)} ask for colours the model already has "
-                        f"({done}), so they cannot land. Drop them, or name what really differs (roughness, "
-                        "metallic, coat), and submit again.", "already_set": done}
-        lowest = min((float(scores.get(i, 10)) for i in ids), default=10)
-        weakest = sorted(i for i in ids if float(scores.get(i, 10)) == lowest)
-        if changes and not any(c.get("criterion") in weakest for c in changes) and "weakest" not in refused:
-            refused.add("weakest")
-            return {"ok": False, "error": f"your lowest score is {weakest} ({lowest:g}), but no change targets it. "
-                    f"Give at least one change `criterion` {weakest[0]!r}: the change that would raise it most "
-                    "(for materials or surface, usually target `materials` or the part whose surface is worst)."}
-        if area_ids and changes and "weak_area" not in refused:
-            ranked = sorted(area_ids, key=lambda a: float(areas.get(a, 10)))
-            worst = ranked[:2]
-            if not any(c.get("area") in worst for c in changes):
-                refused.add("weak_area")
-                return {"ok": False, "error": f"your two weakest areas are {worst} "
-                        f"({', '.join(f'{a} {float(areas[a]):g}' for a in worst)}), but no change aims at them. "
-                        "Give at least one change the `area` of one of them: the change that would make that area "
-                        "look most like the real car. Leave areas that already look right alone."}
-        landed, stuck = {}, [s for s in (previous_stuck or []) if isinstance(s, dict)]
-        if previous_changes:
-            landed = {int(m.get("change", 0)): bool(m.get("landed"))
-                      for m in (args.get("landed") or []) if isinstance(m, dict)}
-            unmarked = [i for i in range(1, len(previous_changes) + 1) if i not in landed]
-            if unmarked:
-                return {"ok": False, "error": f"mark every previous change as landed or not in `landed`; "
-                                              f"missing numbers {unmarked}"}
-            missed = [i for i, ok in landed.items() if not ok and 1 <= i <= len(previous_changes)
-                      and previous_changes[i - 1].get("target") in targets]
-            # a change that already missed once before and missed again is stuck: off the list, on `stuck`
-            twice = [i for i in missed if int(previous_changes[i - 1].get("misses") or 0) >= 1]
-            for i in twice:
-                c = previous_changes[i - 1]
-                stuck.append({k: c.get(k) for k in ("target", "parameter", "change", "short", "area") if c.get(k)}
-                             | {"misses": int(c.get("misses") or 0) + 1})
-            # the change on the new list that repeats each one that missed: by repeat_of, else the first
-            # change with the same target
-            taken = set()
-            for c in changes:
-                if isinstance(c.get("repeat_of"), int):
-                    taken.add(c["repeat_of"])
-            for i in missed:
-                if i in taken or i in twice:
-                    continue
-                same = next((c for c in changes if c.get("repeat_of") is None
-                             and c.get("target") == previous_changes[i - 1].get("target")), None)
-                if same is not None:
-                    same["repeat_of"] = i
-                    taken.add(i)
-            dropped = [i for i in missed if i not in twice and i not in taken]
-            if dropped:
-                return {"ok": False, "error": f"previous changes {dropped} did not land: put each back at the top of "
-                                              "the new change list with `repeat_of` its number (it counts toward the "
-                                              f"{MAX_CHANGES})",
-                        "not_landed": {i: previous_changes[i - 1] for i in dropped}}
-            for c in changes:
-                i = c.get("repeat_of")
-                if isinstance(i, int) and 1 <= i <= len(previous_changes) and i in landed and not landed[i]:
-                    c["misses"] = int(previous_changes[i - 1].get("misses") or 0) + 1
-            # a stuck change the critic still lists is dropped from the list: it cannot land
-            stuck_texts = {s.get("change") for s in stuck}
-            changes = [c for c in changes if not (isinstance(c.get("repeat_of"), int) and c["repeat_of"] in twice)
-                       and c.get("change") not in stuck_texts]
-        rnd.sink["review"] = {"scores": scores, "summary": args.get("summary", ""), "changes": changes,
-                              "score": score(scores, rubric)}
-        if accuracy:
-            rnd.sink["review"]["accuracy"] = accuracy
-        if area_ids:
-            rnd.sink["review"]["areas"] = {a: areas[a] for a in area_ids}
-        if stuck:
-            rnd.sink["review"]["stuck"] = stuck
-        faults = [str(f).strip() for f in (args.get("tool_faults") or []) if str(f).strip()] if words else []
-        if faults:
-            rnd.sink["review"]["tool_faults"] = faults[:MAX_CHANGES]
-        if previous_changes:
-            rnd.sink["review"]["landed"] = [{"change": i, "landed": landed[i]} for i in sorted(landed)]
-        return {"ok": True, "score": rnd.sink["review"]["score"],
-                **({"stuck": [s.get("short") or s.get("change") for s in stuck]} if stuck else {})}
+        cleaned, error = review.clean_review(args, kind_name, listing, presence, refused)
+        if error:
+            return {"ok": False, "error": error}
+        sink["review"] = cleaned
+        return {"ok": True, **({"corrected": cleaned["corrected"]} if cleaned["corrected"] else {})}
 
-    score_props = {i: {"type": "number", "minimum": 0, "maximum": 10} for i in ids}
-    props = {"scores": {"type": OBJ, "properties": score_props, "required": ids},
-             "summary": {"type": "string"},
-             "changes": {"type": "array", "maxItems": MAX_CHANGES, "items": {"type": OBJ, "properties": {
-                 "target": {"type": "string"}, "parameter": {"type": "string"},
-                 "change": {"type": "string"},
-                 "short": {"type": "string",
-                           "description": "what the change does in plain words, at most 8, for the person "
-                                          "(e.g. \"Darker trim, opaque glass, silver rims\")"},
-                 "criterion": {"type": "string", "enum": ids,
-                               "description": "the rubric criterion this change raises most"},
-                 **({"area": {"type": "string", "enum": area_ids,
-                              "description": "the area of the car this change improves"}} if area_ids else {}),
-                 "repeat_of": {"type": "integer",
-                               "description": "when this repeats a previous change that did not land: its number"}},
-                 "required": ["target", "change", "short", "criterion"] + (["area"] if area_ids else [])}}}
-    required = ["scores", "summary", "changes"]
-    if proportions:
-        props["accuracy"] = {"type": "array", "description": "every proportion of the research, by its number: "
-                                                             "whether the model meets it and what you measured",
-                             "items": {"type": OBJ, "properties": {"item": {"type": "integer"},
-                                                                   "met": {"type": "boolean"},
-                                                                   "measured": {"type": "string"}},
-                                       "required": ["item", "met"]}}
-    if words:
-        props["changes"]["items"]["properties"]["target"] = {"type": "string", "enum": words}
-        props["tool_faults"] = {"type": "array", "maxItems": MAX_CHANGES, "items": {"type": "string"},
-                                "description": "what the tools themselves make wrong and no change to the "
-                                               + ("character " if person else "")
-                                               + "sheet can fix (e.g. \"the boots garment makes low shoes\"), one "
-                                               "plain sentence each; shown to the person as could not be made"}
-    if area_ids:
-        props["areas"] = {"type": OBJ, "description": "every area of the car scored 0-10, judged on its own",
-                          "properties": {a: {"type": "number", "minimum": 0, "maximum": 10} for a in area_ids},
-                          "required": area_ids}
+    item = {"type": "string", "description": "the acceptance item it is about: F<n> a feature, S<n> a size, "
+                                             "C<n> a colour, or silhouette, surface" + (", face, rig" if kind_name ==
+                                                                                       "person" else "")
+                                             + (", motion" if kind_name == "mechanism" else "") + ", pose"}
+    props = {
+        "scores": {"type": OBJ, "properties": {i: {"type": "number", "minimum": 0, "maximum": 10} for i in judged},
+                   "required": judged, "description": "each judged criterion 0 to 10, by its written anchors"},
+        "features": {"type": "array", "description": "every feature of the acceptance list, by its number",
+                     "items": {"type": OBJ, "properties": {
+                         "feature": {"type": "integer"},
+                         "mark": {"type": "string", "enum": list(review.MARKS),
+                                  "description": "present (built and reads as the real one), faint (built but too "
+                                                 "small or too close in colour to read), crude (there but primitive or "
+                                                 "wrongly shaped), missing (not there at all)"},
+                         "seen": {"type": "string", "description": "the picture you judged it on and what you saw"}},
+                         "required": ["feature", "mark", "seen"]}},
+        "changes": {"type": "array", "maxItems": MAX_CHANGES, "items": {"type": OBJ, "properties": {
+            "item": item, "change": {"type": "string", "description": "what to change, in plain words, no sizes"},
+            "short": {"type": "string", "description": "at most 8 plain words for the person"}},
+            "required": ["item", "change"]}},
+        "kit_gaps": {"type": "array", "maxItems": MAX_CHANGES, "items": {"type": "string"},
+                     "description": "what the kit itself makes wrong whatever the sheet says, one plain sentence each"},
+        "summary": {"type": "string", "description": "two or three sentences: what is right, what holds it back"}}
+    required = ["scores", "features", "summary"]
+    if areas:
+        props["areas"] = {"type": OBJ, "properties": {a: {"type": "number", "minimum": 0, "maximum": 10} for a in areas},
+                          "required": areas, "description": "every area of the car 0 to 10, against the real car"}
         required.append("areas")
-    if previous_changes:
-        props["landed"] = {"type": "array", "description": "every change of the previous version's list, by number",
-                           "items": {"type": OBJ, "properties": {"change": {"type": "integer"},
-                                                                 "landed": {"type": "boolean"}},
-                                     "required": ["change", "landed"]}}
-        required.append("landed")
-    tools = [AgentTool("view_renders", "See the turntable, wireframe and close-up renders of this version (and a "
-                       "car's car views and reference pairs, a moving model's frames, and the previous version's "
-                       "turntable).",
-                       _schema({}, []), view),
-             AgentTool("measure_part", "Measure one part in this version's finished model: its real size, piece "
-                       "count, wall thickness (min, median, max), the parts it touches and its gaps to the nearest "
-                       "parts, in metres. Measure before asking for any change in size, thickness or gap.",
-                       _schema({"part": {"type": "string"}}), measure_part)]
-    if not person:
-        tools.append(AgentTool("inspect_materials", "Read what every material of this version really is, by slot or "
-                               "material name: base colour (picker hex), metallic, roughness, transmission, coat, "
-                               "emission. Read them before asking for any material change: a colour that looks off in "
-                               "the renders but is already set is the studio light, not the material.", _schema({}, []),
-                               inspect_materials))
-    tools.append(AgentTool("submit_review", f"Submit the scores, a short summary and the numbered change list (at "
-                           f"most {MAX_CHANGES}).", _schema(props, required), submit))
-    return tools
+    return [AgentTool("view_renders", "See every picture of this version: the turntable, the close-up of each "
+                      "listed feature, the flat views, the wireframe and the kind's own pictures.",
+                      _schema({}, []), view),
+            AgentTool("submit_review", "Submit your marks for every listed feature, your judged scores, any changes "
+                      "(each tied to an acceptance item) and the kit's gaps.", _schema(props, required), submit)]
+
+
+def acceptance_tools(sink):
+    """The acceptance agent writing the list: submit_acceptance checks it (tools/acceptance.clean)."""
+    from . import acceptance
+
+    def submit(args):
+        try:
+            sink["acceptance"] = acceptance.clean(args)
+        except acceptance.AcceptanceError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "features": len(sink["acceptance"]["features"])}
+
+    return [AgentTool("submit_acceptance", "Hand over the acceptance list: the 8 to 15 features the real object must "
+                      "show, its key sizes with where each number comes from, and its colours.",
+                      acceptance.SCHEMA, submit)]
+
+
+def mapping_tools(sink, listing, rows):
+    """The acceptance agent matching each listed feature to what the sheet builds (the inventory):
+    submit_mapping checks every name against the inventory (tools/acceptance.clean_mapping)."""
+    from . import acceptance
+
+    def submit(args):
+        try:
+            sink["mapping"] = acceptance.clean_mapping(args.get("mapping"), listing, rows)
+        except acceptance.AcceptanceError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "gaps": [g["name"] for g in acceptance.gaps(listing, sink["mapping"])]}
+
+    return [AgentTool("submit_mapping", "For every feature of the acceptance list: built (naming the inventory rows "
+                      "that make it, exactly) or cannot (saying what the kit lacks).",
+                      _schema({"mapping": acceptance.MAPPING_SCHEMA}), submit)]
 
 
 def librarian_tools(rnd, library=None):

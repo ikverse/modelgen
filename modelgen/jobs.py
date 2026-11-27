@@ -401,14 +401,26 @@ def _character_record(project, number):
 
 
 def _character_review(project, number):
-    """The critic's review of a character version for a job that asked for one: {score, summary,
-    tool_faults}, or None when it could not be reviewed."""
+    """The one critic's review of a version for a job that asked for one: {score, summary,
+    tool_faults, passed, verdict, acceptance}, or None when it could not be reviewed. API.md
+    "Reviews" documents the fields."""
     v = db.get_version(project, number) or {}
     review = v.get("review") or {}
     if review.get("score") is None:
         return None
-    return {"score": review["score"], "summary": review.get("summary") or "",
-            "tool_faults": list(review.get("tool_faults") or [])}
+    out = {"score": review["score"], "summary": review.get("summary") or "",
+           "tool_faults": list(review.get("tool_faults") or [])}
+    verdict = review.get("verdict")
+    if verdict:
+        acc = review.get("acceptance") or {}
+        out.update(passed=bool(verdict.get("passed")), why=verdict.get("why") or "",
+                   kit_gaps=list(verdict.get("kit_gaps") or []),
+                   sheet_changes=[{k: c.get(k) for k in ("item", "change", "short")} for c in verdict.get("sheet_changes") or []],
+                   acceptance=[{"feature": f["id"], "name": f["name"],
+                                "mark": (acc.get("marks") or {}).get(str(f["id"])) or (acc.get("marks") or {}).get(f["id"])}
+                               for f in (acc.get("list") or {}).get("features") or []],
+                   measured_score=review.get("measured_score"))
+    return out
 
 
 def characters_catalogue():

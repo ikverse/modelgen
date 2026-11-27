@@ -11,21 +11,23 @@ from modelgen.messages import AssistantMessage, ResultMessage, TextBlock, ToolUs
 from modelgen.runner import AgentTool
 
 PLAN_MODELS = {
-    "director": "claude-opus-5-5", "brief": "claude-sonnet-5-5", "architect": "claude-opus-5-5",
+    "director": "claude-opus-5-5", "brief": "claude-sonnet-5-5",
     "builder": "claude-sonnet-5-5", "assembler": "claude-sonnet-5-5", "materials": "claude-sonnet-5-5",
     "animator": "claude-sonnet-5-5", "critic": "claude-opus-5-5", "librarian": "claude-haiku-5-5",
     "shell_architect": "claude-opus-5-5", "shell_builder": "claude-opus-5-5",
     "researcher": "claude-sonnet-5-5", "caster": "claude-haiku-5-5", "router": "claude-sonnet-5-5",
     "engineer": "claude-sonnet-5-5",
-    "character_designer": "claude-sonnet-5-5", "character_tailor": "claude-sonnet-5-5",
+    "character_designer": "claude-opus-5-5", "character_tailor": "claude-sonnet-5-5",
     "character_hair": "claude-sonnet-5-5", "sorter": "claude-haiku-5-5", "animal_designer": "claude-sonnet-5-5",
-    "sheet_designer": "claude-sonnet-5-5", "scene_designer": "claude-sonnet-5-5",
+    "sheet_designer": "claude-opus-5-5", "scene_designer": "claude-opus-5-5",
+    # the one critic's list and the forms path's designer: Opus 5.5, the strongest model ModelGen uses
+    "acceptance": "claude-opus-5-5", "forms_designer": "claude-opus-5-5",
 }
 # who they sit in for on the map
 SEATS = {"shell_architect": "architect", "shell_builder": "builder", "researcher": "brief", "caster": "brief", "router": "director",
          "engineer": "brief", "character_designer": "brief", "character_tailor": "builder",
          "character_hair": "builder", "sorter": "brief", "animal_designer": "brief", "sheet_designer": "brief",
-         "scene_designer": "brief"}
+         "scene_designer": "brief", "acceptance": "brief", "forms_designer": "brief"}
 
 
 def result_message(**kw):
@@ -165,8 +167,13 @@ def test_planning_stops_at_once_on_the_session_limit_and_says_so(monkeypatch):
                                                             "resets 1:40am (Africa/Cairo) (exit code: 1)")
 
     monkeypatch.setattr(runner, "run_agent", out_of_usage)
-    name = db.create_project("airpods", "AirPods")["name"]
+    name = db.create_project("car", "a red coupe")["name"]
     with pytest.raises(pipeline.PipelineError) as exc:
-        asyncio.run(pipeline._architect(name, {"object": "AirPods"}, Library()))
-    assert tries == ["architect"]  # no second try: it would fail the same way until the reset
+        asyncio.run(pipeline._shell_architect(name, {"object": "a red coupe"}, Library()))
+    assert tries == ["shell_architect"]  # no second try: it would fail the same way until the reset
     assert "did not submit a plan (Claude session limit reached, resets 1:40am)" in str(exc.value)
+
+
+def test_no_agent_runs_on_fable():
+    """Opus 5.5 is the strongest model any ModelGen agent uses (the user's rule, 2026-11-28)."""
+    assert not [a.name for a in runner.list_agents() if "fable" in a.model]

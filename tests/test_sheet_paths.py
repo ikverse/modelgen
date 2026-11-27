@@ -36,7 +36,8 @@ def test_a_path_module_is_found_and_its_family_takes_its_words(stub):
     assert families.guess("a big stub box") == "stub_box" and families.budget("stub_box") == 2000
     assert path_registry.for_text("a stub box please", early=False) is stub
     assert path_registry.for_text("a stub box please", early=True) is None  # tried after the catalogue
-    assert path_registry.for_text("a coffee mug", early=False) is None
+    assert path_registry.for_text("a coffee mug", early=False).name == "container"
+    assert path_registry.for_text("a tall knight", early=False) is None  # a person: the character path's
 
 
 def test_a_path_can_claim_a_request_or_hand_one_on(stub):
@@ -146,7 +147,7 @@ def faked(stub, monkeypatch):
     async def fake_game(folder, project, spec):
         return {"triangles": {"built": 12, "game": 12}, "budget": families.budget(families.of(spec))}
 
-    async def fake_review(project, number):
+    async def fake_review(project, number, **kw):
         review = seen["reviews"].pop(0) if seen["reviews"] else None
         if review is None:
             return {"ok": True, "not_reviewed": True, "version": number}
@@ -208,8 +209,8 @@ def test_a_sheet_carried_by_a_job_is_built_without_the_designer(faked):
 
 
 def test_a_request_for_another_kind_is_left_to_the_rest_of_the_pipeline(faked):
-    name = db.create_project("mug", "a ceramic coffee mug")["name"]
-    assert asyncio.run(pipeline._try_sheet_path(name, "a ceramic coffee mug", None, False, early=False)) is None
+    name = db.create_project("knight", "a tall knight")["name"]
+    assert asyncio.run(pipeline._try_sheet_path(name, "a tall knight", None, False, early=False)) is None
     assert asyncio.run(pipeline._try_sheet_path(name, "a stub box", None, False, early=True)) is None
 
 
@@ -298,26 +299,35 @@ def test_a_round_is_built_when_the_sheet_can_make_the_changes(faked):
 
 # --- the critic, the checks, the jobs API ------------------------------------------------------
 
-def test_the_critic_gives_a_sheet_path_words_for_its_designer(stub, tmp_path):
+def test_the_critic_is_told_the_list_what_was_built_and_what_the_sheet_takes(stub, tmp_path):
+    from modelgen import judge
+    from modelgen.tools import acceptance, inventory, review
     from modelgen.tools.files import ProjectFiles
     files = ProjectFiles(tmp_path / "v1")
     spec = sheet_paths.spec_of(stub, SHEET)
     rnd = pipeline.Round(project="box", number=1, dir=files.root, files=files, spec=spec,
                          plan={"kind": "sheet", "path": "stub_box", "parts": [{"name": "box"}]})
-    tools = {t.name: t for t in at.critic_tools(rnd, {"turntable": "t.jpg"})}
-    submit = tools["submit_review"]
-    scores = {c["id"]: 6 for c in at.load_rubric(rnd.plan, spec)["criteria"]}
-    weakest = sorted(scores)[0]
-    bad = submit.fn({"scores": scores, "summary": "", "changes": [{"target": "box", "change": "taller", "short": "x",
-                                                                    "criterion": weakest}]})
-    assert "unknown targets" in bad["error"]
-    ok = submit.fn({"scores": scores, "summary": "", "tool_faults": ["the box has no lid"],
-                    "changes": [{"target": "proportions", "change": "taller", "short": "x", "criterion": weakest}]})
-    assert ok["ok"] and rnd.sink["review"]["tool_faults"] == ["the box has no lid"]
-    assert "proportions" in pipeline._sheet_review_lines(stub)[2]
-    told = "\n".join(pipeline._sheet_review_lines(stub))  # the critic sees what the sheet can change
-    assert "What the stub box sheet takes" in told and "metres, 0.1 to 20" in told and "never in `changes`" in told
-    assert "Never ask for a different seed" in told
+    listing = {"object": "a box", "pose": "", "features": [{"id": 1, "name": "lid", "what": "a lid", "must": True}],
+               "sizes": [{"id": 1, "feature": "whole", "axis": "height", "min": 0.5, "max": 0.7, "source": "request",
+                          "note": ""}], "colours": []}
+    rows = [inventory.plain("lid", part="box")]
+    mapping = [{"feature": 1, "how": "built", "makes": ["lid"], "note": ""}]
+    tab = acceptance.table(listing, mapping, rows, [1.2, 0.8, 0.6])
+    told = "\n".join(judge.task_lines(rnd, "object", listing, rows, tab, {"gates": {}}))
+    assert "1. lid: a lid" in told and "What the stub box sheet takes" in told and "metres, 0.1 to 20" in told
+    assert "S1: 0.600 m against 0.5 to 0.7 m (inside)" in told and "`silhouette`" in told
+    sink = {}
+    tools = {t.name: t for t in at.critic_tools(rnd, {"turntable": "t.jpg"},
+                                                 {"kind": "object", "listing": listing,
+                                                  "presence": tab["presence"]}, sink)}
+    said = {"scores": {"silhouette": 7, "surface": 6}, "summary": "a box",
+            "features": [{"feature": 1, "mark": "missing", "seen": "turntable: no lid"}],
+            "changes": [{"item": "F1", "change": "give the lid a rim"}]}
+    first = tools["submit_review"].fn(said)
+    assert not first["ok"] and "is built" in first["error"]  # a built feature is never missing
+    again = tools["submit_review"].fn(said)
+    assert again["ok"] and sink["review"]["marks"][1]["mark"] == "faint" and sink["review"]["corrected"]
+    assert review.judged_ids("object") == ["silhouette", "surface"]
 
 
 def test_a_paths_checks_join_the_four_gates_and_a_crash_is_only_a_warning(stub):

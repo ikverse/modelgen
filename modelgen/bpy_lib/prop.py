@@ -27,6 +27,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+from . import features
 from . import forms
 from . import helpers as h
 from . import kits as k
@@ -225,9 +226,22 @@ def build_part(spec):
                     c = Vector(step.get("about") or (0, 0, 0))
                     rot = Matrix.Rotation(math.radians(step["turn"]), 4, step.get("axis", "x").upper())
                     obj.data.transform(Matrix.Translation(c) @ rot @ Matrix.Translation(-c))
+                if step.get("mirror"):  # the left one of a pair: mirrored across the plane through the origin
+                    axis = "xyz".index(step["mirror"])
+                    obj.data.transform(Matrix.Diagonal([(-1.0 if i == axis else 1.0) for i in range(3)] + [1.0]))
+                    bm = bmesh.new()
+                    bm.from_mesh(obj.data)
+                    bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+                    bm.to_mesh(obj.data)
+                    bm.free()
+            for old, new in (piece.get("own_slots") or {}).items():  # a kit's own slots named as the sheet's surfaces
+                for i, mat in enumerate(obj.data.materials):
+                    if mat is not None and mat.get("mg_slot") == old:
+                        obj.data.materials[i] = _slot(new)
             if piece["kind"] not in OWN_SLOTS and not obj.get("mg_own_slots"):
                 set_slot(obj, piece.get("slot") or "body")
             obj[h.NO_BEVEL_KEY] = 1
+            features.record(obj, spec.get("name"), piece.get("feature"), piece.get("slot"))
             _number_board(obj, (0.137 + len(out) * 0.6180339887) % 1.0)
             out.append(obj)
     if not out:
@@ -258,6 +272,12 @@ def assemble(parts, layout, report_path=None):
     says are joined are declared attached; then a report of each part's bounds, slots, volume,
     centroid and triangles for the path's checks."""
     bpy.context.view_layer.update()
+    if layout.get("floor"):  # set the whole object down on the floor (a forms sheet's parts are placed freely)
+        objs = [o for o in parts.values() if o is not None]
+        low = min(h.bounds(o)[0].z for o in objs) if objs else 0.0
+        for o in objs:
+            o.data.transform(Matrix.Translation((0.0, 0.0, -low)))
+        bpy.context.view_layer.update()
     for a, b in layout.get("joins") or []:
         if a in parts and b in parts:
             h.attach(parts[a], b)
@@ -305,6 +325,11 @@ def material(spec):
         return m.rubber(color=c if spec.get("color") else (0.035, 0.035, 0.038), name="rubber")
     if kind == "glass":
         return m.window_glass(color=c if spec.get("color") else (0.06, 0.07, 0.08), name="glass")
+    if kind == "clear_glass":
+        return m.glass(color=c if spec.get("color") else (1.0, 1.0, 1.0), roughness=rough or 0.02, name="clear_glass")
+    if kind == "ceramic":
+        return m.ceramic(color=c, roughness=rough if rough is not None else 0.25, glaze=spec.get("glaze", 0.8),
+                         name="ceramic")
     if kind == "screen":
         return m.screen(color=c, glow=spec.get("glow", 1.2), name="screen")
     if kind == "lamp":

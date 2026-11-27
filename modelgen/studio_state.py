@@ -339,7 +339,11 @@ def _review(project, v, rubric):
     folder = pipeline.version_dir(project, v["number"]) / "renders"
     renders = [{"name": _pretty(p.stem), "url": _rel(project, p)} for p in sorted(folder.glob("*.png"))] \
         if folder.is_dir() else []
-    names = {c["id"]: c["name"] for c in rubric["criteria"]}
+    if review.get("kind"):  # the one critic names the criteria of the version's own kind
+        from .tools import review as review_kinds
+        names = {c["id"]: c["name"] for c in review_kinds.criteria(review["kind"])}
+    else:
+        names = {c["id"]: c["name"] for c in rubric["criteria"]}
     gates = ((v.get("checks") or {}).get("gates") or {})
     gate_names = {g["id"]: g["name"] for g in rubric.get("gates", [])}
     return {
@@ -351,7 +355,32 @@ def _review(project, v, rubric):
         "gates": [{"name": gate_names.get(k, k), "pass": bool(g.get("pass")), "detail": g.get("detail", "")}
                   for k, g in gates.items()],
         "renders": renders,
+        **_verdict(review),
     }
+
+
+def _verdict(review):
+    """The one critic's verdict and acceptance checklist in the page's shape: {} for an older review."""
+    v = review.get("verdict")
+    if not v:
+        return {}
+    acc = review.get("acceptance") or {}
+    feats = (acc.get("list") or {}).get("features") or []
+    marks = acc.get("marks") or {}
+    sizes = acc.get("sizes") or []
+    colours = acc.get("colours") or []
+    return {"verdict": {"passed": bool(v.get("passed")), "why": v.get("why") or "",
+                        "kit_gaps": list(v.get("kit_gaps") or []),
+                        "sheet_changes": [c.get("short") or c.get("change") for c in v.get("sheet_changes") or []]},
+            "checklist": [{"id": f"F{f['id']}", "name": f["name"],
+                           "mark": marks.get(str(f["id"])) or marks.get(f["id"]) or "missing"} for f in feats]
+            + [{"id": f"S{s['id']}", "name": f"{s['axis']} {s['min']:g} to {s['max']:g} m",
+                "mark": "present" if s.get("credit") == 1.0 else "judged" if s.get("credit") is None else "off",
+                "built": s.get("built")} for s in sizes]
+            + [{"id": f"C{c['id']}", "name": c["hex"], "mark": "present" if c.get("credit") == 1.0 else "off",
+                "built": c.get("built")} for c in colours],
+            "measured_score": review.get("measured_score"), "reviewers": review.get("reviewers"),
+            "spread": review.get("spread") or {}}
 
 
 def _thumb(project, number):

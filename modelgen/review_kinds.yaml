@@ -1,0 +1,130 @@
+# How the one critic scores every kind of model (modelgen/tools/review.py, agents/critic.md).
+#
+# Every kind is scored the same way: the same five criteria, each 0 to 10, weighted, the weighted
+# mean times ten is the score out of 100. Three of them are COMPUTED from what was built and
+# measured against the version's acceptance list (tools/acceptance.py): parts (each listed feature
+# built and readable), proportions (each listed size inside its real range) and materials (each
+# listed colour on the feature it belongs to). Two are JUDGED by eye, by three independent
+# reviewers against the anchors below, and the middle of the three is taken: silhouette and clean
+# build. A kind adds only data: extra judged or computed criteria (a person's face and rig, a
+# mechanism's meshing and motion), the areas of a car, where its changes go, and what its extra
+# pictures show. No kind has rules of its own for the critic.
+#
+# A version passes at loop.pass_score in config.yaml when every hard gate passes and no feature the
+# list says the model must show is missing.
+
+criteria:
+  - id: silhouette
+    name: Silhouette
+    weight: 3
+    how: judged
+    anchors:
+      10: "From every turntable angle the outline is unmistakably the real thing, with its masses, breaks and curves in the right places."
+      7: "Clearly right; one view generic or one mass a little off."
+      5: "Recognisable, but blocky or generic, or one major mass clearly wrong."
+      0: "The wrong object."
+  - id: proportions
+    name: Proportions and real sizes
+    weight: 3
+    how: computed     # every size of the acceptance list, measured: inside its range 1, falling to 0 at 25 % outside
+  - id: parts
+    name: Features
+    weight: 2
+    how: computed     # every feature of the list: built and readable 1, built but too small or faint to read 0.5, crude 0.5, missing 0
+  - id: surface
+    name: Clean build
+    weight: 2
+    how: judged
+    anchors:
+      10: "Smooth shading on curved forms, crisp edges where the real thing has them, no gaps, no pieces pushed visibly through each other, no flicker or scars."
+      7: "Clean, with one or two small seams or a faceted curve."
+      5: "Visible faceting, seams or pieces through each other in several places."
+      0: "Broken surfaces, holes, pieces floating or lying loose."
+    caps:             # computed limits on the judged score
+      watertight: 6
+      no_floaters: 3
+      unmaterialled: 3
+      over_budget: 6
+  - id: materials
+    name: Colours and finish
+    weight: 1
+    how: computed     # every colour of the list against the colour the built feature really wears
+
+# A failed hard gate caps the whole score: a model with pieces floating loose, or far from its real
+# size, is broken as an asset however good its other parts look.
+score_caps:
+  no_floaters: 30
+  custom_parts_fit: 30
+  correct_size: 40
+  watertight: 50
+  on_floor: 50
+  parts_on_their_mounts: 30
+
+kinds:
+  object:
+    what: an object built by code from a sheet (a building, a vehicle, furniture, a prop, a device, a creature, a container or a forms sheet)
+    targets: {size: proportions, colour: materials, feature: details, silhouette: shape, surface: shape}
+    pictures: >
+      the eight-view turntable, the flat views (no perspective), the wireframe, and one labelled
+      close-up per feature of the acceptance list, centred on the pieces that make it.
+  scene:
+    what: a scene on its own ground, built by code from a scene sheet
+    targets: {size: proportions, colour: materials, feature: details, silhouette: shape, surface: shape}
+    pictures: the turntable in daylight, the top view and the close-ups of the listed features.
+    anchors:
+      silhouette:
+        10: "From every side the scene reads as the place asked for: its relief, water, routes and the masses of its buildings and trees in their real places and sizes."
+        5: "The right kind of place but empty, flat or with its parts scattered without a plan."
+  car:
+    what: a car, built by the car builder from its car sheet
+    targets: {size: body, colour: materials, feature: body, silhouette: body, surface: body}
+    areas: [nose, lamps, glasshouse, doors_panels, arches_wheels, tail]
+    pictures: >
+      the turntable, the car views sheet (flat side, front, rear and top, four low three-quarter
+      views) and the reference pairs (each reference image beside the same view of the model). Bright
+      streaks on paint and glass are the studio's light strips, never the paint or a hole.
+  person:
+    what: a person, a rigged game character built from a character sheet
+    targets: {size: body, colour: clothes, feature: clothes, silhouette: body, surface: clothes, face: face, rig: motion}
+    extra:
+      - id: face
+        name: The face
+        weight: 2
+        how: judged
+        anchors:
+          10: "A face a game would ship, set right for the age, irises and brows that read, against real faces of that age."
+          5: "A mannequin's face."
+          0: "Broken eyes or brows off the skin."
+      - id: rig
+        name: Skin and clothes follow the skeleton
+        weight: 2
+        how: judged
+        anchors:
+          10: "In every clip strip the joints bend cleanly, clothes move with the body, the feet sit under the hips."
+          5: "Visible stretching or skin through clothes in some frames."
+          0: "Tearing, collapsing joints or a body that cannot stand."
+        caps: {skinned: 4, clothes_cover: 4, feet_planted: 4, stance: 4, skin_follows: 4}
+    pictures: >
+      the turntable, the face close up from the front, the body standing at ease, each hand, and the
+      clip strips (four frames of every clip).
+  mechanism:
+    what: a mechanism built by the part tools from its mechanism sheet
+    targets: {size: plan, colour: plan, feature: plan, silhouette: plan, surface: plan, motion: motion}
+    extra:
+      - id: meshing
+        name: Meshing
+        weight: 3
+        how: computed   # the mesh gates measured at 12 moments of the loop: each passing gate counts
+      - id: motion
+        name: Motion reads clearly
+        weight: 2
+        how: judged
+        anchors:
+          10: "From the motion strip alone a viewer understands the mechanism; speeds and directions are the sheet's."
+          5: "It moves, but hard to follow or one part clearly wrong."
+          0: "Parts that should turn do not, or turn the wrong way."
+    pictures: the stills, the flat views and the motion strip across one loop.
+  ready_made:
+    what: a ready-made free model or pack animal placed whole (it cannot be reshaped)
+    targets: {size: assembly, colour: materials, feature: assembly, silhouette: assembly, surface: assembly}
+    pictures: the turntable and the flat views.

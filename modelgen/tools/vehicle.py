@@ -365,6 +365,8 @@ class Build:
         self.pairs = []      # (left part, right part) that mirror each other
         self.facts = {}      # measured-by-construction numbers the checks compare (nose, hood, arms)
         self.seg = 32 if self.full else 16
+        self.tag = None      # the feature the pieces added from here on make ("bucket linkage"): tools/inventory.py
+        self.notes = []      # features that are a shape inside a piece, with their numbers
 
     def part(self, name, at=(0, 0, 0), parent=None, attach=None):
         self.parts[name] = {"name": name, "at": _pt(at), "parent": parent,
@@ -377,7 +379,12 @@ class Build:
                 self.lo[i] = min(self.lo[i], p[i])
                 self.hi[i] = max(self.hi[i], p[i])
 
+    def note(self, name, part=None, surface=None, **numbers):
+        self.notes.append({"name": name, "part": part, "surface": surface, **numbers})
+
     def _add(self, part, piece, pts):
+        if self.tag:
+            piece.setdefault("feature", self.tag)
         self.parts[part]["pieces"].append(piece)
         self._grow(pts)
 
@@ -483,7 +490,8 @@ class Build:
     def result(self):
         size = [self.hi[i] - self.lo[i] for i in range(3)]
         return {"parts": self.parts, "size": [_r(v, 3) for v in size], "lo": _pt(self.lo), "hi": _pt(self.hi),
-                "axles": self.axles, "glass": self.glass, "pairs": self.pairs, "facts": self.facts}
+                "axles": self.axles, "glass": self.glass, "pairs": self.pairs, "facts": self.facts,
+                "features": self.notes}
 
 
 def beam_rings(path, x, w, d):
@@ -1313,21 +1321,27 @@ def _undercarriage(b, s, TL, G, S, TH, rollers=7, parent="undercarriage", y_mid=
     y0, y1 = y_mid - (TL - TH) / 2, y_mid + (TL - TH) / 2
     for side, name in ((-1, "track_left"), (1, "track_right")):
         b.part(name, parent=parent)
+        b.tag = "tracks (shoes with grousers)"
         Ri, zc = track_loop(b, name, side * x_out - S / 2, side * x_out + S / 2, y0, y1, TH)
         cx = side * x_out
         hw = S * 0.32
+        b.tag = "sprocket and idler wheels"
         for yy in (y0, y1):
             b.cyl(parent, "metal", (cx - hw, yy, zc), (cx + hw, yy, zc), Ri + 0.004, seg=b.seg)
             b.cyl(parent, "trim", (cx - hw - 0.03, yy, zc), (cx + hw + 0.03, yy, zc), Ri * 0.4, seg=16)
+        b.tag = "track frames"
         b.box(parent, "body", (cx, (y0 + y1) / 2, zc), (S * 0.5, y1 - y0, Ri * 1.1))
         rr = min(0.1, Ri * 0.28)
         bottom = zc - Ri
+        b.tag = "bottom rollers"
         for k in range(rollers):
             yy = y0 + Ri * 0.9 + (y1 - y0 - 1.8 * Ri) * k / max(1, rollers - 1)
             b.cyl(parent, "metal", (cx - hw, yy, bottom + rr - 0.004), (cx + hw, yy, bottom + rr - 0.004), rr, seg=12)
+        b.tag = "carrier rollers"
         for yy in (y0 + (y1 - y0) * 0.33, y0 + (y1 - y0) * 0.67):
             b.cyl(parent, "metal", (cx - hw * 0.8, yy, zc + Ri - rr + 0.004), (cx + hw * 0.8, yy, zc + Ri - rr + 0.004), rr * 0.8, seg=12)
         b.pairs.append(("track_left", "track_right")) if side > 0 else None
+    b.tag = None
     return y0, y1
 
 
@@ -1338,8 +1352,11 @@ def _excavator(b, s):
     B, K, BW, BR = s["boom"], s["stick"], s["bucket_width"], s["bucket_radius"]
     b.part("undercarriage")
     _undercarriage(b, s, TL, G, S, TH)
+    b.tag = "car body between the tracks"
     b.box("undercarriage", "body", (0, 0, 0.66 * sc), (G - S * 0.5, 1.8 * sc, 0.42 * sc))
+    b.tag = "slew ring"
     b.cyl("undercarriage", "metal", (0, 0, 0.84 * sc), (0, 0, cwc), 0.92 * sc, seg=b.seg)
+    b.tag = "house deck"
     # the house, turning on its ring
     b.part("house", at=(0, 0, cwc), parent="undercarriage")
     yF = -1.3 * sc
@@ -1357,13 +1374,16 @@ def _excavator(b, s):
     y_e = 0.15 * sc
     y_c = max(y_e + 0.8 * sc, min(TR - 0.62 * sc, ys - 0.1 * sc))
     engine = [(-half, y_e), (half, y_e), (half, y_c - 0.035), (-half, y_c - 0.035)]
+    b.tag = "engine house and hood"
     b.prism("house", "body", engine, "xy", deck - 0.02, HT - 0.12 * sc)
     b.prism("house", "accent", [(x * 0.97, y_e + 0.03 if y < y_c - 0.5 else y - 0.03) for x, y in engine], "xy",
             HT - 0.14 * sc, HT)
     weight = [(-half, y_c), (half, y_c), (half, ys)] + [(x, y) for x, y in back[1:-1]] + [(-half, ys)]
+    b.tag = "counterweight"
     b.prism("house", "body", weight, "xy", deck - 0.02, HT - 0.24 * sc)
     b.prism("house", "trim", [(-half * 0.985, y_c - 0.045), (half * 0.985, y_c - 0.045), (half * 0.985, y_c + 0.01),
                               (-half * 0.985, y_c + 0.01)], "xy", deck - 0.02, HT - 0.26 * sc)
+    b.tag = "counterweight lifting eyes"
     for sx in (-1, 1):  # the counterweight's lifting eyes
         b.cyl("house", "metal", (sx * half * 0.5, (y_c + ys) / 2, HT - 0.25 * sc), (sx * half * 0.5, (y_c + ys) / 2, HT - 0.17 * sc),
               0.07 * sc, seg=10)
@@ -1371,22 +1391,28 @@ def _excavator(b, s):
     # engine's grille, dark behind its louvres
     z_lo, z_hi = deck + 0.1 * sc, HT - 0.26 * sc
     run = y_c - 0.12 - (y_e + 0.1)
+    b.tag = "service doors with handles"
     for i in range(2):
         y0 = y_e + 0.1 + run * i / 2
         b.box("house", "body", (half + 0.006, y0 + run / 4, (z_lo + z_hi) / 2), (0.014, run / 2 - 0.05, z_hi - z_lo))
         b.box("house", "metal", (half + 0.02, y0 + run / 2 - 0.16 * sc, (z_lo + z_hi) / 2), (0.022, 0.13 * sc, 0.035))
     g0, g1 = 0.62 * sc, y_c - 0.12
+    b.tag = "engine grille with louvres"
     if g1 - g0 > 0.4:
         b.box("house", "trim", (-half - 0.004, (g0 + g1) / 2, (z_lo + z_hi) / 2), (0.01, g1 - g0, z_hi - z_lo))
         for i in range(5):
             z = z_lo + (z_hi - z_lo) * (i + 0.5) / 5
             b.box("house", "body", (-half - 0.012, (g0 + g1) / 2, z), (0.016, g1 - g0 - 0.05, (z_hi - z_lo) / 5 * 0.45))
     x_b = 0.18 * sc
+    b.tag = "front right body (tank and tool box)"
     b.box("house", "body", ((x_b + 0.32 * sc + half) / 2, (yF + 0.15 * sc) / 2, deck + 0.38 * sc),
           (half - x_b - 0.32 * sc, 0.15 * sc - yF, 0.8 * sc))
     pin_f = (yF - 0.05 * sc, cwc + 0.95 * sc)  # (y, z) of the boom foot pin
+    b.tag = "boom foot tower"
     b.box("house", "body", (x_b, yF + 0.2 * sc, (deck + pin_f[1] + 0.2 * sc) / 2), (0.56 * sc, 0.9 * sc, pin_f[1] + 0.2 * sc - deck))
+    b.tag = "exhaust stack"
     b.cyl("house", "metal", (0.5 * sc, 0.6 * sc, HT - 0.05), (0.5 * sc, 0.6 * sc, HT + 0.35 * sc), 0.06 * sc, seg=10)
+    b.tag = "cab (glazed, door on the left)"
     cab_w, cab_l = 0.98 * sc, 1.75 * sc
     cx, cy = -half + cab_w / 2 + 0.02, yF + cab_l / 2 + 0.02
     cab_door = -cab_l / 2 + 0.55 * sc
@@ -1398,8 +1424,10 @@ def _excavator(b, s):
     b.glass.append("house")
     rail_x = half - 0.06
     rail = [(rail_x, -0.6 * sc, HT + 0.0), (rail_x, -0.6 * sc, HT + 0.32 * sc), (rail_x, 1.3 * sc, HT + 0.32 * sc), (rail_x, 1.3 * sc, HT + 0.0)]
+    b.tag = "handrail on the engine deck"
     if b.full:
         b.tube("house", "metal", rail, 0.02, 6)
+    b.tag = None
     # the arm, in its pose
     pose = s.get("pose", "working")
     alpha, beta, gamma = (8.0, -64.0, 20.0) if pose == "working" else (32.0, -100.0, 95.0)
@@ -1413,15 +1441,23 @@ def _excavator(b, s):
     b.facts.update({"boom": _r(B), "stick": _r(K), "boom_angle": _r(alpha), "pose": pose})
     b.part("boom", at=(x_b, pin_f[0], pin_f[1]), parent="house")
     bw = 0.56 * sc
+    b.tag = "boom (gooseneck, deepest at its bend)"
     b.beam("boom", "body", pts["boom_path"], x_b, bw, pts["boom_depths"])  # a gooseneck: deepest at its bend
+    b.note("boom taper", part="boom", surface="body", depth_at_foot=_r(pts["boom_depths"][0]),
+           depth_at_bend=_r(max(pts["boom_depths"])), depth_at_tip=_r(pts["boom_depths"][-1]), width=_r(bw))
+    b.tag = "boom pins"
     for p in (pin_f, pts["tip"]):
         b.cyl("boom", "metal", (x_b - bw / 2 - 0.06, p[0], p[1]), (x_b + bw / 2 + 0.06, p[0], p[1]), 0.1 * sc, seg=12)
     b.part("stick", at=(x_b, pts["tip"][0], pts["tip"][1]), parent="boom")
+    b.tag = "stick (tapered)"
     b.beam("stick", "body", pts["stick_path"], x_b, 0.42 * sc, [v * sc for v in STICK_DEPTHS])  # tapering to the bucket
+    b.tag = "bucket pin"
     b.cyl("stick", "metal", (x_b - 0.28 * sc, pts["bucket_pin"][0], pts["bucket_pin"][1]),
           (x_b + 0.28 * sc, pts["bucket_pin"][0], pts["bucket_pin"][1]), 0.08 * sc, seg=12)
     b.part("bucket", at=(x_b, pts["bucket_pin"][0], pts["bucket_pin"][1]), parent="stick")
+    b.tag = "bucket with teeth"
     bucket_shape(b, "bucket", pts["bucket_pin"], gamma, BW, BR, x_b)
+    b.tag = None
     # the hydraulic cylinders: a barrel from one pin, a rod to the other, an eye at each end, a cap on
     # the barrel's foot and the gland where the rod leaves it
     def ram(part, a, c, x, r):
@@ -1429,12 +1465,17 @@ def _excavator(b, s):
         u = ((c[0] - a[0]) / length, (c[1] - a[1]) / length)
         at = lambda t: (x, a[0] + u[0] * t, a[1] + u[1] * t)
         m = length * 0.58
+        what = part.replace("_", " ").rstrip("s")
+        b.tag = f"{what} barrels"
         b.cyl(part, "metal", at(0.0), at(m), r, seg=12)
         b.cyl(part, "metal", at(0.0), at(0.1 * sc), r * 1.16, seg=12)
         b.cyl(part, "metal", at(m - 0.12 * sc), at(m + 0.02 * sc), r * 1.2, seg=12)
+        b.tag = f"{what} rods (chrome)"
         b.cyl(part, "chrome", at(m), at(length), r * 0.55, seg=10)
+        b.tag = f"{what} end eyes"
         for p in (a, c):
             b.cyl(part, "metal", (x - r * 1.15, p[0], p[1]), (x + r * 1.15, p[0], p[1]), r * 0.85, seg=10)
+        b.tag = None
 
     def lugs(part, pin, feet, x, gap, r):
         """Two bracket plates standing on `part` between two points of its surface, round a pin."""
@@ -1442,9 +1483,11 @@ def _excavator(b, s):
         u = ((feet[1][0] - feet[0][0]) / n, (feet[1][1] - feet[0][1]) / n)
         outline = [feet[0], feet[1], (pin[0] + u[0] * r * 1.5, pin[1] + u[1] * r * 1.5),
                    (pin[0] - u[0] * r * 1.5, pin[1] - u[1] * r * 1.5)]
+        b.tag = f"cylinder brackets on the {part}"
         for sx in (-1, 1):
             b.prism(part, "body", outline, "yz", x + sx * gap - 0.02 * sc, x + sx * gap + 0.02 * sc)
         b.cyl(part, "metal", (x - gap - 0.05 * sc, pin[0], pin[1]), (x + gap + 0.05 * sc, pin[0], pin[1]), r * 0.6, seg=10)
+        b.tag = None
 
     on_boom = lambda t, off: _along(pin_f, pts, t, off, alpha)
     top = lambda t: _boom_depth(t / B) * sc / 2  # from the boom's centre line to its top (or bottom) face
@@ -1456,10 +1499,12 @@ def _excavator(b, s):
     for sx in (-1, 1):
         x = x_b + sx * 0.4 * sc
         ram("boom_cylinders", ba, bb, x, 0.09 * sc)
+        b.tag = "boom cylinder mounts"
         b.box("house", "body", (x, (ba[0] - 0.16 * sc + yF + 0.05) / 2, ba[1] - 0.06 * sc),
               (0.3 * sc, yF + 0.05 - (ba[0] - 0.16 * sc), 0.34 * sc))
         b.cyl("boom", "body", (x_b + sx * bw / 2, bb[0], bb[1]), (x_b + sx * (bw / 2 + 0.035 * sc), bb[0], bb[1]), 0.15 * sc, seg=12)
     b.cyl("boom_cylinders", "metal", (x_b - 0.52 * sc, bb[0], bb[1]), (x_b + 0.52 * sc, bb[0], bb[1]), 0.05 * sc, seg=10)
+    b.tag = None
     # the stick's cylinder lies along the top of the boom, from a bracket there to the stick's rear end
     t_s = 0.36 * B
     sa = on_boom(t_s, top(t_s) + 0.17 * sc)
@@ -1477,13 +1522,17 @@ def _excavator(b, s):
     ram("bucket_cylinder", ka, kb, x_b, 0.07 * sc)
     link = pts["stick_link"]
     ear = bucket_point(pts["bucket_pin"], gamma, BR, (-0.34, 0.36))
+    b.tag = "bucket linkage (links and pins)"
     b.cyl("stick", "metal", (x_b - 0.31 * sc, link[0], link[1]), (x_b + 0.31 * sc, link[0], link[1]), 0.05 * sc, seg=10)
     lugs("bucket", ear, [bucket_point(pts["bucket_pin"], gamma, BR, (0.06, 0.22)),
                          bucket_point(pts["bucket_pin"], gamma, BR, (-0.2, 0.16))], x_b, 0.19 * sc, 0.07 * sc)
+    b.tag = "bucket linkage (links and pins)"
     for sx in (-1, 1):
         b.beam("bucket_cylinder", "metal", [kb, link], x_b + sx * 0.27 * sc, 0.05 * sc, 0.12 * sc)
         b.beam("bucket_cylinder", "metal", [kb, ear], x_b + sx * 0.12 * sc, 0.05 * sc, 0.12 * sc)
     b.cyl("bucket_cylinder", "metal", (x_b - 0.31 * sc, kb[0], kb[1]), (x_b + 0.31 * sc, kb[0], kb[1]), 0.045 * sc, seg=10)
+    b.tag = None
+    b.note("pose", part="boom", pose=pose, boom_angle_deg=_r(alpha))
     b.facts["nose_range"] = None
     return b
 
@@ -1917,23 +1966,31 @@ def _steam(b, s):
     # frames, running plate, buffers, cylinders
     b.part("frames", attach=["track"] if s["track"] else [])
     fz0 = z0 + 0.6
+    b.tag = "frames"
     frame = [(Y(0.6), fz0), (Y(engine_end - 0.05), fz0), (Y(engine_end - 0.05), rp), (Y(step1), rp), (Y(step0), rp_lo), (Y(0.6), rp_lo)]
     for side in (1, -1):
         b.prism("frames", "trim", frame, "yz", side * 0.575, side * 0.625)
+    b.tag = "front buffer beam"
     b.box("frames", "accent" if s["style"] == "british" else "trim", (0, Y(0.635), z0 + 1.07), (2.6, 0.17, 0.46))
     for side in (1, -1):
+        b.tag = "front buffers"
         bx = side * 0.87
         b.lathe("frames", "metal", [(0, 0), (0.1, 0), (0.1, 0.59), (0.0, 0.59)], (bx, Y(0.6), z0 + 1.065), "-y", seg=12)
         b.lathe("frames", "metal", [(0, 0), (0.21, 0), (0.22, 0.03), (0.21, 0.06), (0, 0.06)], (bx, Y(0.0), z0 + 1.065), "y", seg=16)
+    b.tag = "front coupling hook"
     b.box("frames", "trim", (0, Y(0.45), z0 + 1.0), (0.12, 0.25, 0.1))
+    b.tag = "rear drag beam"
     b.box("frames", "trim", (0, Y(engine_end - 0.08), (fz0 + rp) / 2), (2.4, 0.16, rp - fz0))
+    b.tag = "running plate with valance"
     pw = W - 0.1
     plate = [(Y(0.55), rp_lo), (Y(step0), rp_lo), (Y(step1), rp), (Y(engine_end), rp)]
     b.plate_band("frames", "body", plate, 0.05, -pw / 2, pw / 2, -1)
     for side in (1, -1):
         b.plate_band("frames", "trim", [(Y(0.7), rp_lo - 0.04), (Y(step0), rp_lo - 0.04), (Y(step1), rp - 0.04), (Y(engine_end - 0.1), rp - 0.04)],
                      0.2, side * (pw / 2 - 0.04), side * pw / 2, -1)
+    b.tag = "front lamp"
     b.box("frames", "lamp_clear", (0, Y(0.62), z0 + 1.38), (0.2, 0.16, 0.24))
+    b.tag = "splashers"
     # splashers over the coupled wheels where they rise above the plate
     if z0 + D > rp - 0.02:
         for sv in drivers:
@@ -1944,6 +2001,7 @@ def _steam(b, s):
                 for side in (1, -1):
                     b.prism("frames", "body", outline, "yz", side * (BACK - 0.02), side * (BACK + 0.155))
     # cylinders, slide bars
+    b.tag = None
     zc_cyl = min(z0 + D / 2 + 0.08, rp_lo - 0.33)
     cyl_c = (lead_s[0] + lead_s[-1]) / 2 + 0.5 if lead_s else drivers[0] - D / 2 - 0.75
     cyl_f, cyl_b = cyl_c - 0.55, cyl_c + 0.55
@@ -1953,17 +2011,22 @@ def _steam(b, s):
     if len(drivers) == 4:
         driven = drivers[1]
     for side in (1, -1):
+        b.tag = "outside cylinders"
         b.lathe("frames", "body", [(0, 0), (0.32, 0), (0.32, 0.06), (0.29, 0.06), (0.29, 1.04), (0.32, 1.04), (0.32, 1.1), (0, 1.1)],
                 (side * cx, Y(cyl_f), zc_cyl), "y", seg=20)
+        b.tag = "cylinder steam chests"
         b.box("frames", "trim", (side * (0.6 + cx - 0.2) / 2, Y(cyl_c), zc_cyl), (cx - 0.2 - 0.6 + 0.1, 0.9, 0.42))
+        b.tag = "slide bars"
         for dz in (0.11, -0.11):
             b.box("frames", "metal", (side * 0.95, Y((cyl_b + driven - 1.6) / 2 + 0.05), zc_cyl + dz),
                   (0.06, max(0.4, driven - 1.6 - cyl_b + 0.1), 0.04))
     # saddle
+    b.tag = "smokebox saddle"
     sb0 = 1.15 if lead else 0.9
     Lsb = 1.75
     b.box("frames", "trim", (0, Y(sb0 + Lsb / 2), (rp_lo + bc - rs * 0.6) / 2), (1.25, Lsb * 0.8, bc - rs * 0.6 - rp_lo + 0.04))
     # the boiler
+    b.tag = None
     cab_l = 2.3
     cab_end = engine_end - 0.08 - (1.6 if not tender else 0.0)
     cab_front = cab_end - cab_l
@@ -1971,31 +2034,41 @@ def _steam(b, s):
     fb_len = min(2.9, 1.6 + 0.45 * len(drivers))
     fb_front = fb_back - fb_len
     b.part("boiler", parent="frames")
+    b.tag = "smokebox"
     b.lathe("boiler", "trim", [(0, 0), (rs, 0), (rs, Lsb), (0, Lsb)], (0, Y(sb0), bc), "y", seg=b.seg)
+    b.tag = "smokebox door (domed)"
     b.lathe("boiler", "trim", [(0, -0.12), (0.3, -0.11), (0.62, -0.07), (rs - 0.07, -0.02), (rs - 0.07, 0.01), (0, 0.01)],
             (0, Y(sb0), bc), "y", seg=b.seg)
+    b.tag = "smokebox door dart"
     b.cyl("boiler", "metal", (0, Y(sb0 - 0.1), bc), (0, Y(sb0 - 0.16), bc), 0.07, seg=10)
+    b.tag = "boiler barrel"
     b.lathe("boiler", "body", [(0, 0), (rb * 0.96, 0), (rb, fb_front - sb0 - Lsb + 0.1), (0, fb_front - sb0 - Lsb + 0.1)],
             (0, Y(sb0 + Lsb - 0.05), bc), "y", seg=b.seg)
+    b.tag = "firebox"
     fw = min(W - 0.72, 2.0)
     fb_h = bc + rb - rp
     b.loft("boiler", "body", [{"at": Y(fb_front), "width": fw * 0.95, "height": fb_h, "lift": rp + fb_h / 2, "exponent": 3.2},
                               {"at": Y(fb_back), "width": fw, "height": fb_h + 0.02, "lift": rp + fb_h / 2 + 0.01, "exponent": 3.2}], "y", 24)
+    b.tag = "chimney"
     ch_base = bc + rs * 0.92
     chh = z0 + H - ch_base
     chy = Y(sb0 + Lsb * 0.55)
     b.lathe("boiler", "trim", [(0, 0), (0.46, 0), (0.34, 0.1), (0.29, max(0.12, chh - 0.08)), (0.33, max(0.14, chh - 0.04)),
                                (0.33, chh), (0, chh)], (0, chy, ch_base), "z", seg=20)
+    b.tag = "dome"
     dbase = bc + rb * 0.9
     dh = z0 + H - 0.08 - dbase
     dy = Y((sb0 + Lsb + fb_front) / 2)
     b.lathe("boiler", "body", [(0, 0), (0.52, 0), (0.42, 0.12), (0.38, max(0.15, dh - 0.22)), (0.3, max(0.2, dh - 0.07)),
                                (0.15, dh - 0.01), (0, dh)], (0, dy, dbase), "z", seg=20)
+    b.tag = "safety valve"
     b.lathe("boiler", "metal", [(0, 0), (0.1, 0), (0.1, 0.16), (0.13, 0.19), (0, 0.21)], (0, Y(fb_front + 0.25), bc + rb - 0.05), "z", seg=12)
+    b.tag = "boiler bands"
     for k in range(3):
         bz = Y(sb0 + Lsb + (fb_front - sb0 - Lsb) * (k + 1) / 4)
         b.lathe("boiler", "metal", [(0, 0), (rb + 0.012, 0), (rb + 0.012, 0.05), (0, 0.05)], (0, bz, bc), "y", seg=b.seg)
     # the cab
+    b.tag = "cab with side windows and spectacles"
     b.part("cab", parent="frames")
     cy = Y(cab_front + cab_l / 2)
     spec_z = (rp + 1.62 - z0 + z0, rp + 2.0)
@@ -2006,14 +2079,17 @@ def _steam(b, s):
     b.body("cab", {"width": W, "length": cab_l, "height": _r(cab_roof), "floor": _r(rp - 0.02), "roof_radius": 0.5},
            (0, cy, 0), pockets)
     b.glass.append("cab")
+    b.tag = "side tanks and bunker"
     if not tender:  # a tank engine: side tanks and a coal bunker
         for side in (1, -1):
             b.box("cab", "body", (side * (W / 2 - 0.35), Y((fb_front - 0.6 + cab_front) / 2), rp + 0.65),
                   (0.62, cab_front - fb_front + 0.6, 1.3))
         b.box("cab", "body", (0, Y(cab_end + 0.8), rp + 0.6), (W - 0.2, 1.55, 1.2))
     # wheels: the leading bogie or pony, the coupled wheels, the trailing truck
+    b.tag = None
     def truck(name, axles, dia, kind):
         mid = (axles[0] + axles[-1]) / 2
+        b.tag = "carrying wheels and truck"
         b.part(name, at=(0, Y(mid), z0 + dia / 2), parent="frames")
         span = axles[-1] - axles[0] + 0.8
         b.box(name, "trim", (0, Y(mid), (z0 + dia / 2 - 0.15 + fz0 + 0.15) / 2), (1.25, span, fz0 + 0.15 - (z0 + dia / 2 - 0.15)))
@@ -2024,14 +2100,17 @@ def _steam(b, s):
             b.axles.append({"y": _r(Y(sv)), "ground": _r(z0 - 0.028), "parts": [wname], "radius": _r(dia / 2)})
     if lead_s:
         truck("bogie" if lead == 4 else "pony_truck", lead_s, Dl, "lead")
+    b.tag = None
     rc = stroke
     ang_r, ang_l = 245.0, 335.0
     nsp = max(12, int(round(D * 9)))
     for k, sv in enumerate(drivers):
+        b.tag = "driving wheels (spoked, with crankpins)"
         name = f"driving_wheelset_{k + 1}"
         b.part(name, at=(0, Y(sv), z0 + D / 2), parent="frames")
         rail_wheelset(b, name, Y(sv), z0, D / 2, spokes=nsp, crank=(rc, ang_r, ang_l), weight=True, hub=0.2)
         b.axles.append({"y": _r(Y(sv)), "ground": _r(z0 - 0.028), "parts": [name], "radius": _r(D / 2)})
+    b.tag = None
     if trail_s:
         truck("trailing_truck", trail_s, Dt, "trail")
     # rods: the coupling rods join the crankpins, the connecting rod runs to the crosshead
@@ -2041,6 +2120,7 @@ def _steam(b, s):
         pin = lambda sv: (Y(sv) + rc * math.cos(a), zc_d + rc * math.sin(a))
         nm = "right" if side > 0 else "left"
         if len(drivers) > 1:
+            b.tag = "coupling rods"
             cname = f"coupling_rod_{nm}"
             p_driven = pin(driven)
             b.part(cname, at=(side * 0.87, p_driven[0], p_driven[1]), parent=f"driving_wheelset_{drivers.index(driven) + 1}")
@@ -2048,8 +2128,10 @@ def _steam(b, s):
             for sv in drivers:
                 p = pin(sv)
                 b.cyl(cname, "metal", (side * 0.845, p[0], p[1]), (side * 0.895, p[0], p[1]), 0.085, seg=12)
+        b.tag = None
         p = pin(driven)
         xh = (Y(cyl_b) + 0.35 + rc * (1 + math.cos(a)) * 0.5, zc_cyl)
+        b.tag = "connecting rods and crossheads"
         rname = f"connecting_rod_{nm}"
         b.part(rname, at=(side * 0.95, p[0], p[1]), parent=f"driving_wheelset_{drivers.index(driven) + 1}")
         b.beam(rname, "metal", [xh, p], side * 0.95, 0.05, [0.12, 0.16])
@@ -2057,6 +2139,7 @@ def _steam(b, s):
         b.box(rname, "metal", (side * 0.95, xh[0], xh[1]), (0.12, 0.3, 0.26))
     # the tender
     if tender:
+        b.tag = "tender body with coal space"
         b.part("tender", attach=["track"] if s["track"] else [])
         tw = min(W, 2.72)
         tf = z0 + 1.25
@@ -2065,11 +2148,16 @@ def _steam(b, s):
         b.body("tender", {"width": _r(tw), "length": _r(Lt), "height": _r(ttop), "floor": _r(tf), "roof_radius": 0.06},
                (0, ty, 0), [["top", (0.0, _r(-Lt / 2 + Lt * 0.36), _r(tw - 0.22), _r(Lt * 0.62), 0.05), 0.5, "coal"]])
         for side in (1, -1):
+            b.tag = "tender frames"
             b.box("tender", "trim", (side * 0.6, ty, (z0 + 0.6 + tf) / 2), (0.05, Lt - 0.2, tf - z0 - 0.6 + 0.02))
+            b.tag = "tender rear buffers"
             b.lathe("tender", "metal", [(0, 0), (0.1, 0), (0.1, 0.37), (0.0, 0.37)], (side * 0.87, Y(t0 + Lt), z0 + 1.065), "y", seg=12)
             b.lathe("tender", "metal", [(0, 0), (0.21, 0), (0.22, 0.03), (0.21, 0.06), (0, 0.06)], (side * 0.87, Y(t0 + Lt + 0.35), z0 + 1.065), "y", seg=16)
+        b.tag = "tender rear beam"
         b.box("tender", "trim", (0, Y(t0 + Lt - 0.05), z0 + 1.07), (2.5, 0.17, 0.4))
+        b.tag = "fall plate between engine and tender"
         b.box("tender", "trim", (0, Y((engine_end - 0.15 + t0 + 0.15) / 2), rp - 0.03), (1.0, t0 - engine_end + 0.3, 0.05))
+        b.tag = "tender wheels"
         n_t = 4 if Lt >= 7.0 else 3
         span = min(1.9 * (n_t - 1), Lt - 2.4)
         tax = [t0 + Lt / 2 - span / 2 + span * k / (n_t - 1) for k in range(n_t)]
@@ -2078,6 +2166,7 @@ def _steam(b, s):
             b.part(name, at=(0, Y(sv), z0 + Dtd / 2), parent="tender")
             rail_wheelset(b, name, Y(sv), z0, Dtd / 2, spokes=0)
             b.axles.append({"y": _r(Y(sv)), "ground": _r(z0 - 0.028), "parts": [name], "radius": _r(Dtd / 2)})
+    b.tag = None
     b.facts["front_overhang"] = _r((lead_s or drivers)[0])
     b.facts["front_y"] = _r(Y(0))  # the buffers' faces
     b.facts["nose_range"] = [1.2, 2.0]

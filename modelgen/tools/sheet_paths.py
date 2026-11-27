@@ -117,8 +117,8 @@ def assemble(parts):
 '''
 
 PAINTER = '''"""The {noun} path's materials, then each custom part given the material of the path surface it
-names (or, when the model has no such surface, the material most of the model wears), so a part the
-team built is never left bare."""
+names; a part that came with its own colours (a forms piece) keeps them when the model has no such
+surface, and a bare one takes the material most of the model wears, so no part is ever left bare."""
 import importlib.util
 import os
 
@@ -158,12 +158,15 @@ def apply(parts):
         return
     usual = max(worn, key=worn.get)
     for name, surface in SURFACES.items():
-        mat = (_named(surface, worn) if surface else None) or usual
+        mat = _named(surface, worn) if surface else None
         for obj in parts.get(name) or []:
             if getattr(obj.data, "materials", None) is None:
                 continue
+            own = [m for m in obj.data.materials if m is not None and not m.name.startswith("slot_")]
+            if mat is None and own:
+                continue  # a piece that came with its own colours (a forms piece) keeps them
             obj.data.materials.clear()
-            obj.data.materials.append(mat)
+            obj.data.materials.append(mat or usual)
 '''
 
 
@@ -194,6 +197,7 @@ def steps(folder, names, basename):
     out = [blender.part_step(n, folder / "parts" / f"{n}.py") for n in names]
     out += [blender.assembly_step(folder / "assembly.py"), blender.materials_step(folder / "materials.py"),
             {"kind": "save", "path": str(folder / "model.blend"), "label": "save the .blend"}, blender.measure_step(),
+            blender.material_report_step(),
             {"kind": "export", "dir": str(folder / "exports"), "basename": basename, "label": "export"}]
     return out
 
@@ -278,21 +282,41 @@ def can_help(answers, count):
 
 
 def log_gaps(folder, path, project, version, rows):
-    """Append what a path's sheet could not do to the data folder's sheet_gaps.jsonl: one line per
-    row {"source": "designer" | "critic", "text"}. Never raises."""
+    """Append what a path's kit could not make to the data folder's sheet_gaps.jsonl: one line per
+    row {"source": "acceptance" | "designer" | "critic", "text", "feature"?}, with the path as the
+    kind. A gap already logged for the same project and the same words is not logged again, so
+    the file counts gaps, not versions. Never raises."""
     rows = [r for r in rows or [] if str(r.get("text") or "").strip()]
     if not rows:
         return 0
     try:
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        with (folder / GAPS_FILE).open("a", encoding="utf-8") as f:
+        file = folder / GAPS_FILE
+        seen = set()
+        if file.is_file():
+            for line in file.read_text(encoding="utf-8").splitlines():
+                try:
+                    old = json.loads(line)
+                except ValueError:
+                    continue
+                seen.add((old.get("project"), " ".join(str(old.get("text") or "").split()).lower()))
+        written = 0
+        with file.open("a", encoding="utf-8") as f:
             for r in rows:
-                f.write(json.dumps({"path": path, "project": project, "version": version, "source": r.get("source"),
-                                    "text": " ".join(str(r["text"]).split())}, ensure_ascii=False) + "\n")
+                text = " ".join(str(r["text"]).split())
+                if (project, text.lower()) in seen:
+                    continue
+                seen.add((project, text.lower()))
+                row = {"path": path, "kind": r.get("kind") or path, "project": project, "version": version,
+                       "source": r.get("source"), "text": text}
+                if r.get("feature"):
+                    row["feature"] = r["feature"]
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                written += 1
     except OSError:
         return 0
-    return len(rows)
+    return written
 
 
 def summary(path, sheet, found, missing=(), notes=""):

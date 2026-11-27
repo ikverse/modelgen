@@ -27,7 +27,7 @@ ROUTE_SCHEMA = {"type": "object", "properties": {
 def _caps():
     """The router's turn and dollar caps: config.yaml's caps.router line, else these."""
     table = (config.settings().get("caps") or {}).get("router") or {}
-    return {"max_turns": 3, "max_budget_usd": 0.10, **table}
+    return {"max_turns": 3, **table, "max_budget_usd": config.NO_CAP_USD}
 
 
 def router_tools(sink, names):

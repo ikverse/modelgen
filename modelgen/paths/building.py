@@ -10,6 +10,7 @@ import re
 
 from . import SheetPath
 from ..tools import building as tb
+from ..tools import inventory
 
 GUIDE = """\
 - Pick `type` and `style` from the request; leave out what it does not say and the code chooses it from
@@ -31,15 +32,6 @@ GUIDE = """\
   of the same type, style and size, designed fresh.
 """
 
-REVIEW = """\
-- Walk round it on the flat views: every side has its windows (unless a party wall), glass dark and set
-  back in a reveal, frames and sills, windows lined up floor over floor.
-- Judge the proportions against real buildings of the type and style: storey heights, window size and
-  spacing, roof pitch and overhang, the height of a tower, a spire, a dome or a minaret against its body.
-- Materials read at a distance: brick as brick, slate as slate; trim lighter or darker than the wall.
-- Name a change as a sheet change (a storey height, a roof kind, a window size, a colour), never as
-  geometry to model by hand.
-"""
 
 
 def _research(text):
@@ -58,13 +50,13 @@ PATH = SheetPath(
     describe=tb.describe,
     schema=tb.schema,
     guide=GUIDE,
-    review=REVIEW,
-    rubric="rubric_building.yaml",
     plan_entries=tb.plan_entries,
     checks=tb.checks,
     size=tb.size,
     kinds=tb.kinds,
     research=_research,
+    inventory=lambda sheet: inventory.building(sheet, tb.layout(sheet)[1]),
+    can_make=lambda: inventory.vocabulary("building", [{"type": t} for t in tb.kinds()["types"]]),
     family_entry={
         "what": "a building: house, townhouse, shop, apartment block, office tower, warehouse, barn, church, "
                 "mosque, castle, lighthouse, windmill, pagoda",

@@ -736,6 +736,18 @@ window.MG = window.MG || {};
       + (app.handlers.deleteVersion && !m.running && v.state !== 'building' ? `<button class="link xs" data-act="delete-version" data-v="${esc(v.id)}">Delete</button>` : '');
     return `<div class="vs-item${sel && v.id === sel.id ? ' on' : ''}"><button class="vs-card" data-act="pick-version" data-v="${esc(v.id)}" aria-pressed="${!!(sel && v.id === sel.id)}"><span class="vthumb">${MG.pic(v, 46, m.kind || 'chair')}</span><span class="grow"><span class="row"><span class="b5">${esc(v.id)}</span>${v.accepted ? '<span class="badge ok">accepted</span>' : ''}${v.base && !v.accepted && m.versions.length > 1 ? '<span class="badge">next starts here</span>' : ''}</span><span class="xs mu block ell">${esc(v.meta || '')}</span>${v.state === 'building' ? `<span class="vbar"><span style="width:${v.progress || 0}%"></span></span>` : ''}</span><span class="score">${v.score != null ? v.score : v.state === 'failed' ? '×' : '—'}</span></button>${links ? `<div class="vs-links row">${links}</div>` : ''}</div>`;
   }
+  // The one critic's verdict: pass or fail with why, the acceptance checklist (each listed feature,
+  // size and colour as it came out), the kit's gaps and the sheet changes the next version makes.
+  const MARK_WORDS = { present: 'there', faint: 'built, does not read', crude: 'crude', missing: 'missing', off: 'off', judged: 'judged by eye' };
+  function verdictSection(r) {
+    if (!r.verdict) return '';
+    const v = r.verdict, list = r.checklist || [];
+    return `<section class="sec" id="verdict"><div class="sec-h">${v.passed ? 'Passes' : 'Does not pass yet'}</div>${!v.passed && v.why ? `<div class="xs mu" dir="auto">${esc(v.why)}</div>` : ''}
+      ${list.length ? `<ul class="checklist">${list.map(c => `<li class="ck-${esc(c.mark)}" dir="auto"><span class="ck-id mu xs">${esc(c.id)}</span> ${esc(c.name)} <span class="xs mu">${esc(MARK_WORDS[c.mark] || c.mark)}${c.built != null ? ' · ' + esc(String(c.built)) : ''}</span></li>`).join('')}</ul>` : ''}
+      ${(v.kit_gaps || []).length ? `<div class="sec-h">The kit cannot make yet</div><ul class="changes">${v.kit_gaps.map(g => `<li dir="auto">${esc(g)}</li>`).join('')}</ul>` : ''}
+      ${(v.sheet_changes || []).length ? `<div class="sec-h">Next version changes</div><ol class="changes">${v.sheet_changes.map(c => `<li dir="auto">${esc(c)}</li>`).join('')}</ol>` : ''}
+      ${r.reviewers ? `<div class="xs mu">${r.reviewers} independent reviews; the middle score is taken${r.measured_score != null ? ' · measured against the list: ' + esc(String(r.measured_score)) + ' / 100' : ''}</div>` : ''}</section>`;
+  }
   function renderReview() {
     const m = app.data.model;
     if (!$('#rv-body')) return;
@@ -746,10 +758,11 @@ window.MG = window.MG || {};
         ${r.summary ? `<p class="review-sum" dir="auto">${esc(r.summary)}</p>` : ''}
         <div class="crit">${r.criteria.map(c => `<div class="row"><span class="cn">${esc(c.name)}</span><span class="bar"><span class="${c.score >= 7 ? 'good' : 'meh'}" style="width:${c.score * 10}%"></span></span><span class="mu cs">${c.score}</span></div>`).join('')}</div>
         ${(r.gates || []).length ? `<div class="gates">${r.gates.map(g => `<span class="gate ${g.pass ? 'ok' : 'bad'}" title="${esc(g.detail || '')}">${MG.icon(g.pass ? 'check' : 'x')}${esc(g.name)}</span>`).join('')}</div>` : ''}</section>
+      ${verdictSection(r)}
       ${(r.renders || []).length ? `<section class="sec"><div class="sec-h">Renders</div><div class="renders">${r.renders.map(n => typeof n === 'string'
           ? `<div><div class="rthumb">${MG.thumb(m.kind || 'chair', 44)}</div><div class="xs mu">${esc(n)}</div></div>`
           : `<button class="rimg" data-act="lightbox" data-src="${esc(n.url)}" title="${esc(n.name)}"><img src="${esc(n.url)}" alt="${esc(n.name)}" loading="lazy"><span class="xs mu">${esc(n.name)}</span></button>`).join('')}</div></section>` : ''}
-      ${(r.changes || []).length ? `<section class="sec"><div class="sec-h">Changes Annie asked for</div><ol class="changes">${r.changes.map(c => `<li dir="auto">${esc(c)}</li>`).join('')}</ol></section>` : ''}`
+      ${(r.changes || []).length && !r.verdict ? `<section class="sec"><div class="sec-h">Changes Annie asked for</div><ol class="changes">${r.changes.map(c => `<li dir="auto">${esc(c)}</li>`).join('')}</ol></section>` : ''}`
       : sel && sel.state === 'failed' ? `<section class="sec"><div class="mu" dir="auto">${esc(sel.id)} did not build${sel.note ? ': ' + esc(sel.note.slice(0, 220)) : '.'}</div></section>`
       : building ? `<section class="sec"><div class="mu">Annie reviews ${esc(sel.id)} when it is built and rendered. The Build stage shows the team at work.</div></section>`
       : sel ? `<section class="sec"><div class="mu" dir="auto">${esc(sel.id)} has no review${sel.note ? ': ' + esc(sel.note) : '.'}</div></section>`

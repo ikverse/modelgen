@@ -21,6 +21,7 @@ import math
 from pathlib import Path
 
 from . import SheetError, SheetPath
+from ..tools import inventory
 
 PACKAGE = Path(__file__).resolve().parent.parent
 STYLES = ("realistic", "lowpoly")
@@ -767,10 +768,6 @@ GUIDE = """- Lay the scene out as the real place is: routes first, then where bu
   `path` and that path's `sheet` (a few words are enough: `{"type": "city_bus"}`): a vehicle on a road or
   a car park, never on a footpath or in water. Use them sparingly, at most six."""
 
-REVIEW = """- Judge it as a real place seen from a low drone: do the trees read as their species (branched
-  crowns of many leaf masses, never a ball on a stick), does every prop stand on the ground, is the
-  scale right between a bench, a lamp, a tree and a house, is the light a clear day (not washed out)?
-- Look for a grid: trees in rows, the same turn on every bench, the same tree repeated next to itself."""
 
 
 def describe(sheet):
@@ -797,8 +794,11 @@ def kinds():
 
 PATH = SheetPath(
     name="environment", family="scene", noun="scene", sheet_key="scene", source="environment",
-    clean=clean, scripts=scripts, describe=describe, schema=schema, designer="scene_designer", guide=GUIDE,
-    rubric="rubric_scene.yaml", plan_entries=plan_entries, checks=checks, review=REVIEW, kinds=kinds,
+    clean=clean, scripts=scripts, describe=describe, schema=schema, designer="scene_designer", guide=GUIDE, plan_entries=plan_entries, checks=checks, kinds=kinds,
+    inventory=inventory.scene,
+    can_make=lambda: [f"{k} ground" for k in kinds()["types"]] + [f"{z} zone" for z in kinds()["zones"]]
+    + list(kinds()["items"]) + list(kinds()["routes"]) + ["river", "lake", "sea", "buildings of every building type"]
+    + [f"scattered {s}" for s in kinds()["species"]],
     family_entry={"words": r"forests?|woods|woodlands?|meadows?|hillsides?|riversides?|beach(es)?|terrains?|"
                            r"valleys?|savannas?", "budget": TRIANGLES,
                   "studio": "outdoor"})  # daylight: a sun and a sky (bpy_lib.rig), no grey backdrop

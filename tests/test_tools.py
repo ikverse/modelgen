@@ -77,11 +77,13 @@ def test_a_builder_gets_worked_examples_from_the_library(tmp_path, monkeypatch):
 
 
 def test_rubric_and_score():
-    rubric = at.load_rubric()
-    assert [c["id"] for c in rubric["criteria"]] == ["silhouette", "parts", "proportions", "materials", "surface"]
+    rubric = at.load_rubric()  # one scoring method: the five shared criteria (review_kinds.yaml)
+    assert [c["id"] for c in rubric["criteria"]] == ["silhouette", "proportions", "parts", "surface", "materials"]
+    assert [c["how"] for c in rubric["criteria"]] == ["judged", "computed", "computed", "judged", "computed"]
     assert [g["id"] for g in rubric["gates"]] == ["watertight", "no_floaters", "correct_size", "on_floor"]
     assert at.score({c["id"]: 10 for c in rubric["criteria"]}) == 100.0
-    assert at.score({"silhouette": 10}) == 30.0  # weight 3 of 10
+    assert at.score({"silhouette": 10}) == 27.3  # weight 3 of 11
+
 
 
 def measure(**over):
@@ -152,43 +154,21 @@ def make_round(tmp_path):
     return pipeline.Round(project="mug", number=1, dir=files.root, files=files, spec=SPEC, plan=plan)
 
 
-def test_critic_review_is_validated_and_scored(tmp_path):
+def test_a_critic_has_only_its_pictures_and_its_review_and_marks_every_feature(tmp_path):
     rnd = make_round(tmp_path)
-    view, _measure, _inspect, submit = at.critic_tools(rnd, {"turntable": "t.jpg"})
+    listing = {"object": "a mug", "features": [{"id": 1, "name": "handle", "what": "a loop handle", "must": True}],
+               "sizes": [], "colours": []}
+    sink = {}
+    view, submit = at.critic_tools(rnd, {"turntable": "t.jpg"}, {"kind": "object", "listing": listing,
+                                                                 "presence": None}, sink)
+    assert view.name == "view_renders" and submit.name == "submit_review"
     assert view.fn({})["_images"] == ["t.jpg"]
-    item = submit.schema["properties"]["changes"]["items"]
-    assert "short" in item["properties"] and "short" in item["required"]  # plain words for the person
-    assert "missing" in submit.fn({"scores": {"silhouette": 5}})["error"]
-    scores = {"silhouette": 8, "parts": 7, "proportions": 8, "materials": 6, "surface": 7}
-    bad = submit.fn({"scores": scores, "changes": [{"target": "lid", "change": "x"}]})
-    assert "unknown targets" in bad["error"]
-    ok = submit.fn({"scores": scores, "summary": "s", "changes": [{"target": "handle", "parameter": "radius",
-                                                                    "change": "thicker", "criterion": "proportions"},
-                                                                   {"target": "materials", "change": "matte glaze",
-                                                                    "criterion": "materials"}]})
-    assert ok["ok"] and rnd.sink["review"]["score"] == at.score(scores)
+    bad = submit.fn({"scores": {"silhouette": 7, "surface": 7}, "summary": "", "features": []})
+    assert not bad["ok"] and "mark every feature" in bad["error"]
+    ok = submit.fn({"scores": {"silhouette": 7, "surface": 6}, "summary": "a mug",
+                    "features": [{"feature": 1, "mark": "crude", "seen": "turntable 2: a thin wire loop"}]})
+    assert ok["ok"] and sink["review"]["marks"][1]["mark"] == "crude" and sink["review"]["scores"]["surface"] == 6
 
-
-def test_critic_lists_at_most_seven_changes_and_marks_the_previous_ones(tmp_path):
-    rnd = make_round(tmp_path)
-    previous = [{"target": "handle", "parameter": "radius", "change": "thicker"},
-                {"target": "materials", "change": "matte glaze"}]
-    prev_sheet = tmp_path / "prev.jpg"
-    Image.new("RGB", (8, 8)).save(prev_sheet)
-    view, _measure, _inspect, submit = at.critic_tools(rnd, {"turntable": "t.jpg"}, prev_sheet, previous)
-    assert view.fn({})["_images"] == ["t.jpg", str(prev_sheet)]
-    scores = {"silhouette": 6, "parts": 6, "proportions": 6, "materials": 6, "surface": 6}
-    eight = [{"target": "body", "change": str(i)} for i in range(8)]
-    assert "at most 7" in submit.fn({"scores": scores, "summary": "s", "changes": eight, "landed": []})["error"]
-    one = [{"target": "body", "change": "taller", "criterion": "silhouette"}]
-    assert "missing numbers [2]" in submit.fn({"scores": scores, "summary": "s", "changes": one,
-                                               "landed": [{"change": 1, "landed": True}]})["error"]
-    landed = [{"change": 1, "landed": True}, {"change": 2, "landed": False}]
-    out = submit.fn({"scores": scores, "summary": "s", "changes": one, "landed": landed})
-    assert "did not land" in out["error"] and 2 in out["not_landed"]
-    again = [{"target": "materials", "change": "matte glaze (not landed)"}] + one
-    assert submit.fn({"scores": scores, "summary": "s", "changes": again, "landed": landed})["ok"]
-    assert rnd.sink["review"]["landed"] == landed
 
 
 def test_builder_finish_answers_every_note_and_refuses_open_edges_once(tmp_path):
@@ -226,39 +206,6 @@ def test_builder_without_notes_finishes_without_building_again(tmp_path):
     rnd = make_round(tmp_path)
     finish = {t.name: t for t in at.builder_tools(rnd, "body", Library(tmp_path / "lib"))}["finish"]
     assert finish.fn({"notes": "kept"})["ok"]
-
-
-def test_critic_must_measure_before_naming_sizes_and_target_its_lowest_score(tmp_path):
-    rnd = make_round(tmp_path)
-    rnd.files.write("model.blend", "")  # a saved model exists, so measuring is possible
-    _view, measure, _inspect, submit = at.critic_tools(rnd, {"turntable": "t.jpg"})
-    assert "unknown part" in asyncio.run(measure.fn({"part": "lid"}))["error"]
-    scores = {"silhouette": 8, "parts": 7, "proportions": 8, "materials": 4, "surface": 7}
-    sized = [{"target": "handle", "parameter": "thickness", "change": "make it 14 mm", "criterion": "proportions"}]
-    out = submit.fn({"scores": scores, "summary": "s", "changes": sized})
-    assert "not measured" in out["error"] and "handle" in out["error"]
-    shape_only = [{"target": "handle", "parameter": "shape", "change": "rounder", "criterion": "proportions"}]
-    out = submit.fn({"scores": scores, "summary": "s", "changes": shape_only})
-    assert "lowest score" in out["error"] and "materials" in out["error"]
-    fixed = shape_only + [{"target": "materials", "change": "matte glaze", "criterion": "materials"}]
-    # every model, not only a car: a material change needs the real materials read first; refused once
-    out = submit.fn({"scores": scores, "summary": "s", "changes": fixed})
-    assert "inspect_materials" in out["error"]
-    assert submit.fn({"scores": scores, "summary": "s", "changes": fixed})["ok"]
-
-
-def test_critic_sends_material_changes_to_the_materials_agent_not_a_builder(tmp_path):
-    rnd = make_round(tmp_path)
-    _view, _measure, _inspect, submit = at.critic_tools(rnd, {"turntable": "t.jpg"})
-    scores = {"silhouette": 8, "parts": 7, "proportions": 8, "materials": 5, "surface": 7}
-    aimed_at_part = [{"target": "handle", "parameter": "glaze", "change": "base colour #1F2E5A, roughness 0.3",
-                      "criterion": "materials"},
-                     {"target": "body", "parameter": "wall", "change": "thinner", "criterion": "proportions"}]
-    out = submit.fn({"scores": scores, "summary": "s", "changes": aimed_at_part})
-    assert "builders never touch materials" in out["error"] and list(out["misrouted"]) == [1]
-    retargeted = [{"target": "materials", "parameter": "handle glaze", "change": "handle: base colour #1F2E5A",
-                   "criterion": "materials"}, aimed_at_part[1]]
-    assert submit.fn({"scores": scores, "summary": "s", "changes": retargeted})["ok"]
 
 
 def test_finish_without_notes_or_problems_is_accepted(tmp_path):
@@ -301,15 +248,13 @@ def test_builder_refuses_code_without_build_before_blender(tmp_path):
     assert not rnd.files.exists("parts/body.py")
 
 
-def test_brief_and_architect_submissions(tmp_path):
+def test_brief_submissions(tmp_path):
     sink = {}
     (submit_spec,) = at.brief_tools(sink)
     assert not submit_spec.fn({"spec": {"object": "mug", "dimensions": {"width": 0}, "parts": [{}]}})["ok"]
     assert submit_spec.fn({"spec": {"object": "mug", "dimensions": SPEC["dimensions"], "parts": [{"name": "body"}]}})["ok"]
-    _, submit_plan = at.architect_tools(sink, Library(tmp_path / "lib"))
-    assert "unique" in submit_plan.fn({"plan": {"parts": [{"name": "a"}, {"name": "a"}]}})["error"]
-    assert "snake_case" in submit_plan.fn({"plan": {"parts": [{"name": "the leg"}]}})["error"]
-    assert submit_plan.fn({"plan": {"parts": [{"name": "leg"}]}})["ok"] and sink["plan"]["parts"][0]["name"] == "leg"
+    assert not hasattr(at, "architect_tools")  # no object is planned for builder agents any more
+
 
 
 def test_changes_and_gate_failures_are_routed_to_the_right_agent():

@@ -24,7 +24,8 @@ model:
   contact_tolerance_m: 0.0015
 
 loop:
-  pass_score: 80          # weighted rubric score out of 100 needed to stop early
+  pass_score: 80          # the one critic's score out of 100 a version needs (with every gate and every
+                          # must-show feature of its acceptance list) to pass
   max_rounds: 1           # versions one build makes; then it stops and asks you before the next
   parallel_builders: 4    # builder agents running at once
   # The model's main part (its largest; none in a scene) is written by the builder on this model
@@ -39,7 +40,7 @@ objects:
   generator: library
 
 # Before the spec is written, a research agent looks up the real object's size, proportions and
-# features on the web and keeps reference photos (about $0.10-0.30 a model). false: skip it.
+# features on the web and keeps reference photos. false: skip it.
 research:
   enabled: true
 
@@ -75,21 +76,22 @@ characters:
   # or false, the closest clip from the animation library is used. (NVIDIA Kimodo needs about 16 GB for
   # its text encoder, more than this PC has.)
   text_motion: true
-  # After every character version the critic scores it from the pictures on the character rubric and
-  # lists changes; "Build next version" then applies them. false: only the measured checks judge it
-  # (no review cost, about $0.30 to $1.00 a version).
+  # Before the designer starts, the acceptance agent writes what the character must show; after every
+  # version the one critic reviews it as every other model is reviewed (its face and rig are two more
+  # judged criteria), and "Build next version" applies the verdict's changes. false: only the measured
+  # checks judge it.
   review: true
-  # Versions one request makes by itself: after each review the designer makes the critic's changes and
-  # the next version is built, until one passes (loop.pass_score), this many are built, or a round
-  # scores no higher than the one before (the best one is then kept to build on). 1: one version, as
-  # before. Never for /v1 jobs: the same sheet must give the same character there.
+  # Versions one request makes by itself: after each review the designer makes the verdict's changes
+  # and the next version is built, until one passes (loop.pass_score), this many are built, or a round
+  # scores no higher than the one before (the best one is then kept to build on). 1: one version.
+  # Never for /v1 jobs: the same sheet must give the same character there.
   max_rounds: 3
   # Before the first review, the researcher looks for photos of real people like the character (age,
   # build, outfit, style) for the critic to judge against; once per project.
   research: true
 
 # The sheet paths (modelgen\paths): kinds of object that code builds whole from a sheet of choices and
-# real numbers a designer agent fills, with no build team (about 3 agent runs a model instead of 12).
+# real numbers a designer agent fills, with no build team.
 # false turns a path off: its requests then go to the ready-made catalogue and the agent team, as
 # before. GET /v1/kinds lists what each path's sheet takes.
 paths:
@@ -100,12 +102,20 @@ paths:
   furniture: true         # chairs, tables, beds, sofas, shelves, cabinets
   prop: true              # swords, shields, crates, barrels, chests, signs, cones, hydrants
   device: true            # phones, tablets, laptops, TVs, consoles, cameras, speakers, remotes
-  # After each version the critic scores it from the pictures and lists changes as sheet changes.
-  # false: only the measured checks judge it. Never for a /v1 job unless it sends review: true.
+  # Before the designer starts, the acceptance agent writes what the model must show (8 to 15 features,
+  # the key sizes with their source, the colours): acceptance.json, the same for every version. After
+  # each version the one critic (agents\critic.md, modelgen\review_kinds.yaml) has three independent
+  # reviewers mark every listed feature and judge the silhouette and the clean build; the sizes,
+  # colours and features are measured. Its verdict lists the sheet changes, the kit's gaps and pass or
+  # fail. false: only the measured checks judge it. Never for a /v1 job unless it sends review: true.
   review: true
-  # Versions one request makes by itself: the designer makes the critic's changes and the next
-  # version is built, until one passes (loop.pass_score), this many are built, or a round scores no
-  # higher than the one before. Never for /v1 jobs: the same sheet must give the same model there.
+  # Before anything is rendered, the listed sizes and colours are measured on the built model; while the
+  # designer's fixes bring them closer, the model is built again (no render, no review), at most this
+  # many times.
+  measured_fixes: 3
+  # Versions one request makes by itself: the designer makes the verdict's sheet changes and the next
+  # version is built, until one passes (loop.pass_score), this many are built, or the measured result
+  # against the acceptance list stops rising. Never for /v1 jobs: the same sheet must give the same model.
   max_rounds: 2
 
 # The motion a moving model loops through (wheels turning, a bounce; smoke and steam are drawn by
@@ -126,31 +136,34 @@ questions:
   done_s: 25              # how long the map shows an agent as done before it goes back to free
   failed_s: 90            # how long a failed run shows as failed
 
-# Turn and dollar caps for one run of one agent. "default" applies unless the agent has its own line.
+# How many turns one run of one agent may take. "default" applies unless the agent has its own line.
+# There is no dollar cap: every run may spend what ClaudeIn allows, so cost never stops an agent
+# before its work is done.
 caps:
-  default:   {max_turns: 12, max_budget_usd: 1.00}
-  director:  {max_turns: 6,  max_budget_usd: 0.60}
-  brief:     {max_turns: 4,  max_budget_usd: 0.20}
-  architect: {max_turns: 8,  max_budget_usd: 1.20}
-  builder:   {max_turns: 16, max_budget_usd: 1.20}
-  lead_builder: {max_turns: 20, max_budget_usd: 2.50}   # the builder writing the model's main part
-  assembler: {max_turns: 12, max_budget_usd: 1.00}
-  materials: {max_turns: 10, max_budget_usd: 0.80}
-  animator:  {max_turns: 10, max_budget_usd: 0.80}   # only runs when the spec asks for motion
-  critic:    {max_turns: 12, max_budget_usd: 1.20}   # room to measure parts before the review
-  librarian: {max_turns: 8,  max_budget_usd: 0.20}
-  researcher: {max_turns: 14, max_budget_usd: 0.60}  # web searches for the real object's size and features
-  router:    {max_turns: 3,  max_budget_usd: 0.10}   # reads a change and says which agents it needs
-  caster:    {max_turns: 3,  max_budget_usd: 0.05}   # picks a ready-made model for the request, or none
-  shell_architect: {max_turns: 8, max_budget_usd: 1.20}   # plans a car (or other shell) as a sheet
-  shell_builder:   {max_turns: 24, max_budget_usd: 2.50}  # shapes the one continuous body, on Opus
-  talk:      {max_turns: 4,  max_budget_usd: 0.15}   # you messaging one agent directly
-  character_designer: {max_turns: 6, max_budget_usd: 0.30}   # turns a request for a person into a character sheet
-  character_tailor:   {max_turns: 5, max_budget_usd: 0.25}   # chooses the character's clothes
-  character_hair:     {max_turns: 5, max_budget_usd: 0.25}   # chooses the character's hair, brows and face
-  animal_designer:    {max_turns: 6, max_budget_usd: 0.30}   # turns a request for a four-legged animal into its sheet
-  sheet_designer:     {max_turns: 12, max_budget_usd: 1.00}  # fills a sheet path's sheet (a building, a vehicle, a prop...)
-  scene_designer:     {max_turns: 12, max_budget_usd: 1.00}  # fills a scene's sheet
+  default:   {max_turns: 12}
+  director:  {max_turns: 6}
+  brief:     {max_turns: 4}
+  architect: {max_turns: 8}
+  builder:   {max_turns: 16}
+  lead_builder: {max_turns: 20}   # the builder writing the model's main part
+  assembler: {max_turns: 12}
+  materials: {max_turns: 10}
+  animator:  {max_turns: 10}   # only runs when the spec asks for motion
+  critic:    {max_turns: 30}   # each of the three reviewers of a version
+  librarian: {max_turns: 8}
+  researcher: {max_turns: 14}  # web searches for the real object's size and features
+  router:    {max_turns: 3}   # reads a change and says which agents it needs
+  caster:    {max_turns: 3}   # picks a ready-made model for the request, or none
+  shell_architect: {max_turns: 8}   # plans a car (or other shell) as a sheet
+  shell_builder:   {max_turns: 24}  # shapes the one continuous body, on Opus
+  talk:      {max_turns: 4}   # you messaging one agent directly
+  character_designer: {max_turns: 6}   # turns a request for a person into a character sheet
+  character_tailor:   {max_turns: 5}   # chooses the character's clothes
+  character_hair:     {max_turns: 5}   # chooses the character's hair, brows and face
+  animal_designer:    {max_turns: 6}   # turns a request for a four-legged animal into its sheet
+  sheet_designer:     {max_turns: 20}  # fills a sheet path's sheet (a building, a vehicle, a prop...)
+  acceptance:         {max_turns: 30}  # writes the acceptance list before a build, and matches it to the sheet
+  scene_designer:     {max_turns: 12}  # fills a scene's sheet
 
 updates:
   # An installed copy checks this GitHub repository's latest release (only its version is read).

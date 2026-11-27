@@ -43,16 +43,20 @@ Errors come back as `{"detail": "what is wrong"}` with status 400 (a bad request
      minutes with no agents (`part_tools`; see Mechanisms);
    - a person (a baby, a girl, an old man, a nerd...) is built as a rigged, animated game character
      from a character sheet in a few minutes (`character`; see Characters);
-   - a building, a scene, a vehicle that is not a car, a creature, a piece of furniture, a prop or a
-     device is built whole by code from its sheet, which a designer agent fills from your words or
-     you send yourself (`building`, `environment`, `vehicle`, `creature`, `furniture`, `prop`,
-     `device`; see Sheet paths). An animal from the packs answers `animal`;
-   - anything else is built by the agent team (`built`), roughly 20–60+ minutes per version.
+   - a building, a scene, a vehicle that is not a car, a creature, a piece of furniture, a prop, a
+     device or a container (a mug, a vase, a bottle, a teapot) is built whole by code from its sheet,
+     which a designer agent fills from your words or you send yourself (`building`, `environment`,
+     `vehicle`, `creature`, `furniture`, `prop`, `device`, `container`; see Sheet paths). An animal
+     from the packs answers `animal`;
+   - anything else (headphones, a controller, a watch, a lamp, a tool) is described as tested forms by
+     the forms designer and built by code (`forms`, the `forms` sheet; see Sheet paths). No object is
+     built by agents writing Blender code; only a car is built by the car builder (`built`).
 4. **Nobody is asked anything.** An agent that would ask a question decides itself. Reaching the
    job's `budget_usd`, or today's spending limit, stops the build instead of asking.
-5. After each version the next one is built with the critic's changes, until a version passes
-   (score 80 or more with every check) or `max_versions` versions are made. The best version is
-   **accepted automatically**.
+5. After each version the next one is built with the critic's sheet changes, until a version passes
+   (every check, every must-show feature of its acceptance list, and a score of at least
+   `loop.pass_score`) or `max_versions` versions are made. The best version is **accepted
+   automatically**. See Reviews for how a version is scored.
 6. `passed` says whether that version's score is at least your `min_score` (a ready-made or
    generated model has no score: then it is whether its checks passed). Decide yourself whether to
    use a model that did not pass.
@@ -116,8 +120,8 @@ If this call fails, ModelGen is not running: fall back to something else. Do not
 | `design` | | a Village vector design to match in 3D, instead of `mechanism` (see From a Village design) |
 | `character` | | a person by their character sheet (see Characters); `object` may then be left out |
 | `building`, `scene`, `vehicle`, `creature`, `furniture`, `prop`, `device` | | one of these: the model by its sheet (see Sheet paths); `object` may then be left out |
-| `custom_parts` | | with one of those sheets: up to 4 pieces the sheet cannot make, each `{name, description, size: [w, d, h] m, at: [x, y, z] m, rotation_deg}`; the build team makes them |
-| `review` | `false` | a job that gives a sheet only (`character` or a sheet path's): `true` has the critic score it (its words and a score; never another version, so the same sheet still gives the same model) |
+| `custom_parts` | | with one of those sheets: up to 4 pieces the sheet cannot make, each `{name, description, size: [w, d, h] m, at: [x, y, z] m, rotation_deg}`; the forms designer describes each as forms and code builds it |
+| `review` | `false` | a job that gives a sheet only (`character` or a sheet path's): `true` has the one critic review it (an acceptance list is written, three reviews, the verdict; never another version, so the same sheet still gives the same model) |
 | `reuse` | `true` | use a model made before when one fits |
 | `max_versions` | `2` | 1 to 5 |
 | `min_score` | `70` | 0 to 100: the score `passed` needs (the page shows it divided by 10) |
@@ -255,9 +259,9 @@ from the request, no agent cost. A four-legged animal no pack has is designed by
 designer and built on a four-legged skeleton (walk and idle) when `animals.four_legged` is on
 (off by default, experimental); otherwise the build team makes it.
 
-## Sheet paths (buildings, scenes, vehicles, creatures, furniture, props, devices)
+## Sheet paths (buildings, scenes, vehicles, creatures, furniture, props, devices, containers, forms)
 
-Seven kinds of object are built whole by code from a **sheet**: a small JSON of choices and real
+Nine kinds of object are built whole by code from a **sheet**: a small JSON of choices and real
 numbers. Ask in words (`object`) and a designer agent fills the sheet; or send the sheet yourself
 under its key and no designer runs: the same sheet always gives the same model.
 
@@ -270,6 +274,8 @@ under its key and no designer runs: the same sheet always gives the same model.
 | `furniture` | `furniture` | chair, armchair, stool, table, desk, bed, sofa, shelf, cabinet, wardrobe, kitchen_unit; 6 styles | `{"type": "sofa", "style": "victorian", "upholstery": "buttoned"}` |
 | `prop` | `prop` | sword, axe, bow, shield, staff, crate, barrel, chest, oil_drum, pallet, sign, traffic_cone, hydrant | `{"type": "sword", "kind": "arming"}` |
 | `device` | `device` | phone, tablet, laptop, tv, monitor, console, camera, speaker, remote, handheld, box | `{"type": "phone", "finish": "graphite"}` |
+| `container` | `container` | mug, cup, glass, wine_glass, bowl, plate, vase, bottle, jar, jug, teapot, kettle, cooking_pot, bucket, flowerpot | `{"type": "teapot", "material": "ceramic"}` |
+| `forms` | `forms` | anything else: the object as parts, each one tested form (turned, lofted, box, tube, cylinder, ball, slab, ring) with real sizes, a surface and an optional mirror | `{"object": "a mallet", "surfaces": {"wood": {"finish": "wood", "colour": "#8a5a32"}}, "parts": [{"name": "head", "surface": "wood", "form": {"kind": "cylinder", "from": [-0.06, 0, 0.3], "to": [0.06, 0, 0.3], "radius": 0.035}}]}` |
 
 ```json
 {"client": "village", "building": {"type": "church", "style": "georgian"}, "outputs": ["game"]}
@@ -284,8 +290,9 @@ under its key and no designer runs: the same sheet always gives the same model.
   the sheet as it was built, every value filled in (`key` is the same for the same model). Send that
   sheet again, changed, for a variant.
 - **`custom_parts`** go with a sheet: pieces its code cannot make (a weather vane, a figurehead).
-  They are the only part of such a job the agent team builds.
-- **`review: true`** has the critic score the model once (`sheet.review`: score, summary). A sheet
+  The forms designer describes each one as forms (turned, lofted, boxed, tubed...) and code builds it;
+  a piece no forms sheet can be made for is left out and named in the job's `missing`.
+- **`review: true`** has the one critic review the model once (`sheet.review`; see Reviews). A sheet
   job is never given a second version by itself.
 - **A scene places other paths' models.** A building in `scene.buildings` may carry the building
   path's sheet (`{"at": [x, y], "rotation_deg": 20, "sheet": {"type": "church"}}`; with only a `size`
@@ -325,9 +332,13 @@ is refused with 400 and the field named ("mechanism: gear wheel has no tooth cou
 cannot mesh: different module"). Every value ModelGen filled in is listed in the job's `assumed`;
 a finished job also has `mechanism: {key, sizes_mm, colours}`.
 
-The checks stand in for a critic: every part a closed solid, on the floor, and the mesh check
-measured at 12 moments across the loop (meshing teeth never cut into each other or float apart,
-centre distances and speed ratios as the sheet says, nothing else passes through anything).
+The checks measure every part a closed solid, on the floor, and the mesh check at 12 moments
+across the loop (meshing teeth never cut into each other or float apart, centre distances and speed
+ratios as the sheet says, nothing else passes through anything). A mechanism built in the chat is
+then reviewed by the one critic like every other model, its meshing scored from those gates; a
+`/v1` job's only with `review: true`. A part no tool makes (a housing, a bracket) is described as
+forms by the forms designer and built by code in the mechanism's own frame; it stands still while
+the mechanism moves.
 
 ### From a Village design
 
@@ -340,6 +351,35 @@ sets the scale (default: a standard module near half the drawn one in pixels). T
 answers with `design: {mm_per_px, parts: {name: {design_part, teeth, centre_px, tip_radius_px,
 module_mm, colour}}, skipped: [{part, why}], unconnected}`. A design with nothing the part tools make
 (a person, a background) is refused with 400 and the reason for each group.
+
+## Reviews (the one critic)
+
+Every kind of model is reviewed the same way: a sheet path's, a forms or container model, a car, a
+person, a mechanism, a ready-made model. A job is reviewed only with `review: true`; the chat always.
+
+1. **Before anything is built** the acceptance agent writes the **acceptance list**: the 8 to 15
+   features the real object must show, its key sizes (each a range in metres with where the number
+   comes from) and its colours. It is the same for every version of the model.
+2. Each listed feature is matched to what the sheet builds. A feature nothing builds is a **gap**,
+   known before the build and returned in `kit_gaps`.
+3. After the build the listed sizes and colours are **measured**; a sheet path fixes them and builds
+   again before anything is rendered.
+4. Three independent critics mark every feature (`present`, `faint`: built but does not read,
+   `crude`, `missing`) and judge the silhouette and the clean build against written anchors (a
+   person's face and rig, a mechanism's motion too). A "missing" mark on a feature that was built is
+   refused. The middle of the three is taken.
+5. The score is the weighted mean of the five shared criteria (silhouette 3, proportions 3,
+   features 2, clean build 2, colours 1), times ten; proportions, features and colours are computed,
+   not judged. A failed hard gate caps the whole score (loose floating pieces or a custom part that
+   does not fit: 30; far from the real size: 40). A pose the request names ("shown at rest") is a
+   feature of the list every critic marks.
+
+`review` (in `sheet.review` or `character.review`) then holds: `score` (0-100), `summary`,
+`passed` with `why`, `tool_faults` and `kit_gaps` (what the kit cannot make yet), `sheet_changes`
+(`[{item, change, short}]`, each tied to an item of the list: F3, S2, C1...), `acceptance`
+(`[{feature, name, mark}]`) and `measured_score` (0-100, from the measurements alone). A version
+passes with every check passing, no must-show feature missing, and a score of at least the pass mark
+(`loop.pass_score` in config.yaml).
 
 ## Files
 

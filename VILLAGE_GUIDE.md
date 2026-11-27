@@ -284,8 +284,8 @@ Other shapes of request, same pattern:
 |---|---|---|
 | numbers, built before (same numbers) | seconds | none |
 | numbers, new | 1 to 3 minutes | none |
-| words | 2 to 4 minutes | one short engineer call (about $0.05) |
-| words, a part no tool makes (a housing) | 20 to 60+ minutes | the agent team |
+| words | 2 to 4 minutes | one short engineer call |
+| words, a part no tool makes (a housing) | 5 to 10 minutes | the engineer, then the forms designer for that part (built by code) |
 
 `motion` adds about 10 to 30 seconds; `views` about a minute.
 

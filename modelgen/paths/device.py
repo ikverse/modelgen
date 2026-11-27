@@ -16,6 +16,7 @@ import math
 import random
 
 from . import SheetError, SheetPath
+from ..tools import inventory
 from ..tools import prop as tp
 
 TRIANGLES = 6000
@@ -183,6 +184,22 @@ def _rect(cu, cv, w, h, r):
     return [tp._r(cu), tp._r(cv), tp._r(w), tp._r(h), tp._r(max(1e-5, min(r, w / 2 - 1e-5, h / 2 - 1e-5)))]
 
 
+PORT_NAMES = {"usb_c": "USB-C port", "sim_tray": "SIM tray", "hdmi": "HDMI port", "usb_a": "USB-A port",
+              "jack": "headphone jack", "power": "power socket", "sd": "SD card slot"}
+PLATE_NAMES = {"button": "keys in wells", "glass": "front glass", "back": "back glass", "cam": "front camera",
+               "flash_base": "flash", "flash": "flash", "lens": "lens", "keycap": "keys", "trackpad": "trackpad"}
+KIT_NAMES = {"camera_island": "camera island with lenses", "screen": "screen", "round_button": "round buttons",
+             "dpad": "direction pad", "key_grid": "keyboard keys", "hinge": "hinge", "port": "port"}
+
+
+def _feature_of(part, fn, args):
+    """What a kit piece of a device is, in plain words, from its kit function and its own name."""
+    if fn == "plate":
+        name = str((args or {}).get("name") or "")
+        return PLATE_NAMES.get(name) or (name.replace("_", " ") if name else f"{part} plate")
+    return KIT_NAMES.get(fn) or fn.replace("_", " ")
+
+
 class Device:
     """One device's parts: a case (a k.device_shell with its cuts) and the pieces set into it."""
 
@@ -207,14 +224,14 @@ class Device:
         piece = tp.kit("device_shell", args, ops, move)
         if place:
             piece["place"] = place
-        self.m.add(part, piece, role=role)
+        self.m.add(part, piece, role=role, feature=self.m.tag or ("case" if part == "case" else f"{part} shell"))
         return piece
 
     def piece(self, part, fn, args, move=(0, 0, 0), place=None, ops=()):
         piece = tp.kit(fn, args, ops, move)
         if place:
             piece["place"] = place
-        self.m.add(part, piece)
+        self.m.add(part, piece, feature=self.m.tag or _feature_of(part, fn, args))
         return piece
 
     def port(self, ops, kind, center, face, along="u", depth=None):
@@ -223,6 +240,8 @@ class Device:
             op["depth"] = tp._r(depth)
         ops.append(op)
         self.facts["ports"].append({"kind": kind, "face": face})
+        self.m.note(PORT_NAMES.get(kind, f"{kind.replace('_', ' ')} port"), part="case", surface="case", face=face,
+                    centre=[tp._r(v) for v in center], depth=tp._r(depth) if depth is not None else None)
 
     def button(self, ops, part, face, plane, well, proud=0.0005, gap=0.0003, slot="button", sink=0.0006):
         """A rectangular button in its well: the well cut in the case, the key a plate `gap` smaller all
@@ -248,6 +267,7 @@ def _phone(dv, s):
     dv.port(ops, "usb_c", (0.0, 0.0), "bottom")
     hole = 0.0011 if not tablet else 0.0012
     n = 6 if not tablet else 8
+    dv.m.note("speaker holes", part="case", surface="case", count=n, hole=hole, depth=0.0015, face="bottom")
     ops.append({"op": "slots", "center": [tp._r(W * 0.2 + (0.002 if tablet else 0)), 0.0], "count": n,
                 "slot_size": [hole, hole], "pitch": tp._r(hole * 1.9), "angle_deg": 90.0, "depth": 0.0015,
                 "face": "bottom", "slot": "slot"})
@@ -986,12 +1006,6 @@ GUIDE = """\
 - A piece the sheet cannot make (a strap, a case cover, a stylus) is a custom part.
 """
 
-REVIEW = """\
-- Measure it against the real product type: a phone 146 to 165 mm tall and 7.4 to 9.2 mm thick, a
-  laptop's keyboard and touchpad, a TV's bezel. A thick or toy-like case is the first fault.
-- The screen reads as a lit screen behind black glass; ports, keys and lenses are at their real size.
-- Name a change as a sheet change (a size, a layout, a finish), never as geometry to model by hand.
-"""
 
 PATH = SheetPath(
     name="device",
@@ -1001,10 +1015,11 @@ PATH = SheetPath(
     describe=describe,
     schema=schema,
     guide=GUIDE,
-    review=REVIEW,
     plan_entries=plan_entries,
     checks=checks,
     kinds=kinds,
+    inventory=lambda sheet: inventory.of_layout(layout(sheet)),
+    can_make=lambda: inventory.vocabulary("device", [{"type": t} for t in kinds()["types"]]),
     family_entry={"words": r"mobile phones?|cell ?phones?|notebook computers?|loudspeakers?|smart speakers?|"
                            r"remote controls?|games? consoles?"},
 )

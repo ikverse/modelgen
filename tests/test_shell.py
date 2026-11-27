@@ -222,27 +222,26 @@ def test_a_change_to_the_car_restarts_only_what_changed(tmp_path, monkeypatch):
     assert new["sheet"]["roof_rear"] == 1.0
 
 
-def test_a_car_is_judged_by_the_car_rubric_and_its_overall_size(tmp_path):
+def test_a_car_is_judged_by_the_one_critic_with_its_areas_and_its_overall_size(tmp_path):
+    from modelgen.tools import review
     rnd = car_round(tmp_path)
-    assert at.rubric_file(rnd.plan).name == "rubric_car.yaml"
-    assert at.rubric_file({"parts": []}).name == "rubric.yaml"
-    ids = [c["id"] for c in at.load_rubric(rnd.plan)["criteria"]]
-    assert "continuity" in ids and "reference" in ids
-    view, _measure, _inspect, submit = at.critic_tools(rnd, {"turntable": "t.jpg", "car_views": "c.jpg",
-                                                             "reference_pairs": "p.jpg"})
+    assert review.kind_of(rnd.spec, rnd.plan) == "car" and at.load_rubric(rnd.plan, rnd.spec)["kind"] == "car"
+    listing = {"object": "a car", "features": [{"id": 1, "name": "body", "what": "one skin", "must": True}],
+               "sizes": [], "colours": []}
+    sink = {}
+    view, submit = at.critic_tools(rnd, {"turntable": "t.jpg", "car_views": "c.jpg", "reference_pairs": "p.jpg"},
+                                   {"kind": "car", "listing": listing, "presence": None}, sink)
     assert view.fn({})["_images"] == ["t.jpg", "c.jpg", "p.jpg"]
-    assert _inspect.name == "inspect_materials"
-    scores = {i: 7 for i in ids}
     areas = {"nose": 3, "lamps": 4, "glasshouse": 6, "doors_panels": 6, "arches_wheels": 8, "tail": 7}
-    ok = submit.fn({"scores": scores, "summary": "s", "areas": areas,
-                    "changes": [{"target": "body", "parameter": "roof_rear", "change": "0.95", "criterion": ids[0],
-                                 "area": "nose"}]})
-    assert ok["ok"] and rnd.sink["review"]["score"] == 70.0 and rnd.sink["review"]["areas"] == areas
+    ok = submit.fn({"scores": {"silhouette": 7, "surface": 7}, "summary": "s", "areas": areas,
+                    "features": [{"feature": 1, "mark": "present", "seen": "car views: one skin"}]})
+    assert ok["ok"] and sink["review"]["areas"] == areas
     dims = rnd.plan["dimensions"]
     measured = {"bbox": {"size": [dims["width"], dims["depth"], dims["height"]]}, "min_z": 0.0, "parts": [],
                 "floaters": [], "overlaps": []}
     assert checks.evaluate(measured, at.check_spec(rnd))["gates"]["correct_size"]["pass"]
     assert not checks.evaluate(measured, rnd.spec)["gates"]["correct_size"]["pass"]  # the body size alone
+
 
 
 def test_the_nose_and_tail_shape_from_above_and_their_rounded_edges():
@@ -391,63 +390,25 @@ def car_scores(rnd):
     return {c["id"]: 6 for c in at.load_rubric(rnd.plan)["criteria"]}
 
 
-def test_a_car_review_scores_every_area_and_aims_at_the_two_weakest(tmp_path):
-    rnd = car_round(tmp_path)
-    *_, submit = at.critic_tools(rnd, {"turntable": "t.jpg"})
-    scores = car_scores(rnd)
-    change = {"target": "body", "parameter": "nose_point", "change": "rounder", "criterion": "silhouette"}
-    out = submit.fn({"scores": scores, "summary": "s", "areas": {"nose": 3}, "changes": [change | {"area": "nose"}]})
-    assert "missing" in out["error"] and "tail" in out["error"]
-    out = submit.fn({"scores": scores, "summary": "s", "areas": CAR_AREAS, "changes": [change | {"area": "tail"}]})
-    assert "two weakest areas are ['nose', 'lamps']" in out["error"]
-    assert submit.fn({"scores": scores, "summary": "s", "areas": CAR_AREAS,
-                      "changes": [change | {"area": "lamps"}]})["ok"]
+def test_a_car_review_takes_the_middle_of_each_area_and_sends_its_changes_to_the_body(tmp_path):
+    from modelgen.tools import acceptance, review
+    listing = {"object": "a car", "pose": "", "features": [{"id": 1, "name": "body", "what": "one skin", "must": True}],
+               "sizes": [{"id": 1, "feature": "whole", "axis": "length", "min": 4.0, "max": 4.6, "source": "typical",
+                          "note": ""}], "colours": []}
+    tab = acceptance.table(listing, [{"feature": 1, "how": "built", "makes": [], "note": ""}], [], [1.9, 4.9, 1.3])
+    reviews = []
+    for nose in (3, 5, 9):
+        got, error = review.clean_review({"scores": {"silhouette": 6, "surface": 6}, "summary": "",
+                                          "areas": {**CAR_AREAS, "nose": nose},
+                                          "features": [{"feature": 1, "mark": "present", "seen": "turntable"}]},
+                                         "car", listing, None, set())
+        assert error is None
+        reviews.append(got)
+    one = review.combine(reviews, "car", listing, tab, {"gates": {}})
+    assert one["areas"]["nose"] == 5 and one["areas"]["tail"] == 7
+    changes = review.review_json(one, reviews, listing, tab, [], "car", 0)["changes"]
+    assert changes and changes[0]["target"] == "body" and changes[0]["item"] == "S1"
 
-
-def test_a_change_that_misses_twice_is_stuck_and_leaves_the_list(tmp_path):
-    rnd = car_round(tmp_path)
-    previous = [{"target": "body", "parameter": "tail edge", "change": "round the tail edge", "area": "tail",
-                 "misses": 1},
-                {"target": "body", "parameter": "nose_point", "change": "rounder nose", "area": "nose"}]
-    *_, submit = at.critic_tools(rnd, {"turntable": "t.jpg"}, None, previous,
-                                 [{"target": "materials", "change": "old stuck one"}])
-    scores = car_scores(rnd)
-    landed = [{"change": 1, "landed": False}, {"change": 2, "landed": False}]
-    nothing = [{"target": "materials", "change": "x", "criterion": "materials", "area": "nose"}]
-    out = submit.fn({"scores": scores, "summary": "s", "areas": CAR_AREAS, "changes": nothing, "landed": landed})
-    assert "previous changes [2] did not land" in out["error"]  # only the first miss must come back
-    again = [{"target": "body", "change": "rounder nose, really", "criterion": "silhouette", "area": "nose",
-              "repeat_of": 2},
-             {"target": "body", "change": "round the tail edge", "criterion": "surface", "area": "tail",
-              "repeat_of": 1}]
-    out = submit.fn({"scores": scores, "summary": "s", "areas": CAR_AREAS, "changes": again, "landed": landed})
-    review = rnd.sink["review"]
-    assert out["ok"] and [c["change"] for c in review["changes"]] == ["rounder nose, really"]
-    assert review["changes"][0]["misses"] == 1
-    assert [s["change"] for s in review["stuck"]] == ["old stuck one", "round the tail edge"]
-    assert review["stuck"][1]["misses"] == 2
-
-
-def test_a_material_change_needs_the_materials_read_and_not_already_set(tmp_path, monkeypatch):
-    rnd = car_round(tmp_path)
-    rnd.files.write("model.blend", "")
-
-    async def fake_job(steps, open_blend=None, **kw):
-        assert steps[0]["kind"] == "material_report"
-        report = {"trim": {"base_colour": "#151515", "roughness": 0.45}, "paint": {"base_colour": "#C8102E"}}
-        return type("R", (), {"ok": True, "outputs": {"material_report": report}})()
-
-    monkeypatch.setattr(at.blender, "run_job_async", fake_job)
-    _view, _measure, inspect, submit = at.critic_tools(rnd, {"turntable": "t.jpg"})
-    scores = car_scores(rnd)
-    trim = [{"target": "materials", "change": "trim base colour #151515", "criterion": "materials", "area": "nose"}]
-    out = submit.fn({"scores": scores, "summary": "s", "areas": CAR_AREAS, "changes": trim})
-    assert "inspect_materials" in out["error"]
-    assert asyncio.run(inspect.fn({}))["slots"]["trim"]["base_colour"] == "#151515"
-    out = submit.fn({"scores": scores, "summary": "s", "areas": CAR_AREAS, "changes": trim})
-    assert out["ok"]  # refused once only; then the critic's word stands
-    assert at.already_set(trim, {"trim": {"base_colour": "#161616"}}) == {1: [("#151515", "trim")]}
-    assert at.already_set(trim, {"trim": {"base_colour": "#303030"}}) == {}
 
 
 def test_the_body_is_told_to_keep_the_areas_that_look_right():
@@ -538,6 +499,7 @@ def test_the_grille_and_the_intake_below_it_never_overlap():
 
 
 def test_a_critic_that_stops_without_an_answer_is_asked_again_then_left_unscored(tmp_path, monkeypatch):
+    from modelgen import judge
     rnd = car_round(tmp_path)
     calls, waits = [], []
 
@@ -549,11 +511,12 @@ def test_a_critic_that_stops_without_an_answer_is_asked_again_then_left_unscored
         waits.append(seconds)
 
     monkeypatch.setattr(pipeline.runner, "run_agent", crashed)
-    monkeypatch.setattr(pipeline.asyncio, "sleep", no_wait)
+    monkeypatch.setattr(judge.asyncio, "sleep", no_wait)
     review = asyncio.run(pipeline._critic(rnd, {"sheets": {"turntable": "t.jpg"}, "checks": {"passed": True}},
                                           None))
     assert review["score"] is None and review["reviewed"] is False and review["changes"] == []
-    assert len(calls) == 1 + len(pipeline.CRITIC_RETRY_S) and waits == list(pipeline.CRITIC_RETRY_S)
+    # each of the three reviewers is asked again after each wait, then given up
+    assert calls.count("critic") == 3 * (1 + len(judge.RETRY_S)) and waits == list(judge.RETRY_S) * 3
 
     calls.clear()
 
@@ -564,7 +527,8 @@ def test_a_critic_that_stops_without_an_answer_is_asked_again_then_left_unscored
     monkeypatch.setattr(pipeline.runner, "run_agent", out_of_usage)
     review = asyncio.run(pipeline._critic(rnd, {"sheets": {"turntable": "t.jpg"}, "checks": {"passed": True}},
                                           None))
-    assert len(calls) == 1 and review["score"] is None and "session limit" in review["summary"]
+    assert calls.count("critic") == 3 and review["score"] is None and "session limit" in review["summary"]
+
 
 
 def test_review_again_scores_a_built_version_without_rebuilding(tmp_path, monkeypatch):
@@ -582,7 +546,7 @@ def test_review_again_scores_a_built_version_without_rebuilding(tmp_path, monkey
     db.update_version(name, 1, status="done", score=None, passed=0, review=None)
     seen = {}
 
-    async def critic(rnd_, outcome, last_review, prev_dir=None, judge=True):
+    async def critic(rnd_, outcome, last_review, prev_dir=None, judge_last=True):
         seen["sheets"] = outcome["sheets"]
         return {"score": 85.0, "summary": "good", "changes": [], "scores": {}}
 

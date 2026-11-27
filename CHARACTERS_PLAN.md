@@ -1,5 +1,9 @@
 # ModelGen: the characters path
 
+> 2026-11-27: the rubric and critic notes below are history. A character is now judged by the one
+> critic like every model (OBJECTS_PLAN.md, "One critic, and no old build for objects"), and its
+> pieces are built by the forms path, never by builder agents.
+
 Written 2026-11-20. The user approved the whole change list below with one "approve" on 2026-11-20.
 That approval covers only what is listed; anything else goes back to the user first. Finish each
 stage fully (tools, tests, one real job, pictures next to real references), report briefly, commit
