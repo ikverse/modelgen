@@ -645,6 +645,44 @@ def render_closeups(out_dir, count=3):
     return paths
 
 
+def _box_view(lo, hi, whole, whole_radius):
+    """(azimuth, elevation) for a close-up of a box of the model: from the model's side the box is on,
+    the first direction whose ray to the box's centre meets the model inside the box (so the camera
+    sees the feature, not whatever stands in front of it)."""
+    center = (lo + hi) / 2
+    off = Vector((center.x - whole.x, center.y - whole.y, 0.0))
+    side = math.degrees(math.atan2(off.x, -off.y)) if off.length > 0.05 * whole_radius else -30
+    pad = max((hi - lo).length * 0.15, 1e-3)
+    scene = bpy.context.scene
+    dg = bpy.context.evaluated_depsgraph_get()
+    for elevation in (25, 45, 10, 70):
+        for azimuth in [side, side - 30, side + 30, side - 70, side + 70, side + 120, side - 120, side + 180]:
+            eye = _orbit(center, whole_radius * 4, azimuth, elevation)
+            way = center - eye
+            hit, where, _, _, found, _ = scene.ray_cast(dg, eye, way.normalized(), distance=way.length * 1.5)
+            if hit and found is not None and found.name != BACKDROP and all(
+                    lo[i] - pad <= where[i] <= hi[i] + pad for i in range(3)):
+                return azimuth, elevation
+    return side, 25
+
+
+def render_boxes(out_dir, boxes):
+    """One close-up per box [{label, lo, hi}] (an acceptance feature's own pieces, measured), framed on
+    the box with some of the model round it, from a side the box is really seen from."""
+    whole, whole_radius = stage()
+    cam = camera()
+    paths = []
+    for i, b in enumerate(boxes or [], 1):
+        lo, hi = Vector(b["lo"]), Vector(b["hi"])
+        grow = max((hi - lo).length * 0.35, whole_radius * 0.06)
+        lo2, hi2 = lo - Vector((grow,) * 3), hi + Vector((grow,) * 3)
+        azimuth, elevation = _box_view(lo, hi, whole, whole_radius)
+        aim_box(cam, lo2, hi2, azimuth, elevation, margin=1.15)
+        _turn_backdrop((lo + hi) / 2, azimuth)
+        paths.append(_render(os.path.join(out_dir, f"feature_{i:02d}.png")))
+    return paths
+
+
 # --- a character's own pictures: the face, a relaxed pose, the hands ----------------------------
 
 RELAXED_ARM_DEG = 14     # the upper arms this far out from hanging straight down, clear of the hips

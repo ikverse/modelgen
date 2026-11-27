@@ -181,11 +181,14 @@ def test_the_tailor_and_hair_tools_check_against_the_sheet():
     assert "beard" in hair.schema["properties"]["hair"]["properties"]
 
 
-def test_a_person_is_scored_by_the_character_rubric():
-    assert at.rubric_file(None, {"family": "person"}).name == "rubric_character.yaml"
+def test_a_person_is_scored_by_the_one_critic_with_its_face_and_rig():
+    from modelgen.tools import review
     rubric = at.load_rubric(None, {"family": "person"})
-    assert {c["id"] for c in rubric["criteria"]} >= {"who", "face", "hair_clothes", "rig", "style"}
-    assert {"clothes_cover", "skinned"} <= {g["id"] for g in rubric["gates"]}
+    assert rubric["kind"] == "person"
+    assert [c["id"] for c in rubric["criteria"]] == ["silhouette", "proportions", "parts", "surface", "materials",
+                                                     "face", "rig"]
+    assert {"clothes_cover", "skinned", "feet_planted", "stance"} <= set(review.criteria("person")[-1]["caps"])
+
 
 
 def test_skin_through_the_clothes_fails_the_cover_gate():
@@ -428,27 +431,26 @@ def test_the_title_finds_a_person_when_the_request_buries_it():
     assert not pipeline.asks_for_person("a red mug", "red mug")
 
 
-def test_a_spec_that_is_a_person_goes_to_the_character_path_not_the_team(monkeypatch):
+def test_a_figure_that_is_a_person_goes_to_the_character_path_not_the_forms_path(monkeypatch):
     proj = db.create_project("dancer", "a dancing figure for my game")
-    monkeypatch.setattr(pipeline, "_research", lambda *a, **k: _none())
     monkeypatch.setattr(pipeline, "_try_library", lambda *a, **k: _none())
     monkeypatch.setattr(config, "blender_path", lambda: "blender.exe")
-
-    async def brief(project, request, sheet=None):
-        return {"object": "a dancer", "family": "person", "use": "game"}
-
     called = {}
 
     async def try_character(project, request, changes, next_version, force=False):
         called["force"] = force
         return {"ok": True, "character": True, "version": 1} if force else None
 
-    monkeypatch.setattr(pipeline, "_brief", brief)
+    async def sort(project, text, title=None):
+        return "person"
+
     monkeypatch.setattr(pipeline, "_try_character", try_character)
-    monkeypatch.setattr(pipeline, "_architect", lambda *a, **k: pytest.fail("the team may not plan a person"))
+    monkeypatch.setattr(pipeline, "_sort_request", sort)
+    monkeypatch.setattr(pipeline, "_design_and_build", lambda *a, **k: pytest.fail("a person is never built as forms"))
     monkeypatch.setattr(ch, "available", lambda: True)
     out = asyncio.run(pipeline._run(proj["name"], "a dancing figure for my game", None))
     assert out["character"] and called["force"] is True
+
 
 
 async def _none():
@@ -980,10 +982,20 @@ def test_the_new_gates_measure_the_scalp_the_feet_and_the_stance():
                                                                                   "stance"})  # not measured: no gate
 
 
-def test_every_gate_the_checks_make_is_in_the_rubric():
-    import yaml
-    rubric = yaml.safe_load(at.CHARACTER_RUBRIC_FILE.read_text(encoding="utf-8"))
-    assert {"hair_covers", "feet_planted", "stance"} <= {g["id"] for g in rubric["gates"]}
+def test_every_failed_gate_of_a_character_fails_its_verdict():
+    from modelgen.tools import acceptance, review
+    listing = {"object": "a man", "pose": "", "features": [{"id": 1, "name": "body", "what": "a man", "must": True}],
+               "sizes": [], "colours": []}
+    tab = acceptance.table(listing, [{"feature": 1, "how": "built", "makes": [], "note": ""}], [], [0.5, 0.3, 1.8])
+    raw = {"scores": {"silhouette": 9, "surface": 9, "face": 9, "rig": 9}, "summary": "",
+           "features": [{"feature": 1, "mark": "present", "seen": "turntable"}]}
+    got, _ = review.clean_review(raw, "person", listing, None, set())
+    for gate in ("hair_covers", "feet_planted", "stance", "clothes_cover"):
+        one = review.combine([got, got, got], "person", listing, tab,
+                             {"gates": {gate: {"pass": False, "detail": "x"}}}, pass_score=50)
+        assert not one["verdict"]["passed"] and gate in one["verdict"]["why"], gate
+    assert review.combine([got] * 3, "person", listing, tab, {"gates": {"feet_planted": {"pass": False}}})["scores"]["rig"] == 4
+
 
 
 def test_a_character_gets_its_face_pose_and_hands_rendered_and_the_critic_sees_them(tmp_path):
@@ -997,7 +1009,9 @@ def test_a_character_gets_its_face_pose_and_hands_rendered_and_the_critic_sees_t
     for name in ("turntable", "character", "clips"):
         (renders / f"sheet_{name}.jpg").write_bytes(b"jpg")
     assert {"turntable", "character", "clips"} <= set(pipeline._saved_sheets(renders))
-    assert at.SHEET_ORDER.index("character") == 1 and at.SHEET_ORDER[-1] == "clips"
+    order = at.SHEET_ORDER
+    assert order.index("character") < order.index("wireframe") and order[-1] == "clips"
+
 
 
 def _person_round(name="guy"):
@@ -1012,39 +1026,32 @@ def _person_round(name="guy"):
                           spec=spec, plan=plan)
 
 
-def test_a_person_is_reviewed_without_the_lines_about_parts_plans_and_materials(monkeypatch):
+def test_a_person_is_reviewed_by_the_one_critic_on_its_face_and_rig(monkeypatch):
     rnd = _person_round()
     seen = {}
 
     async def agent(name, prompt, tools, **kw):
+        if name != "critic":
+            return None
         seen.update(prompt=prompt, tools={t.name: t for t in tools})
         submit = seen["tools"]["submit_review"]
-        scores = {c: 6 for c in ("who", "face", "hair_clothes", "rig", "style", "game")}
-        wrong = submit.fn({"scores": scores, "summary": "s", "changes": [
-            {"target": "assembly", "change": "x", "short": "x", "criterion": "face"}]})
-        seen["wrong"] = wrong
-        submit.fn({"scores": scores, "summary": "a plain man", "tool_faults": ["the boots garment makes low shoes"],
-                   "changes": [{"target": "hair", "change": "spikier hair", "short": "spikier hair",
-                                "criterion": "face"}]})
+        seen["wrong"] = submit.fn({"scores": {"silhouette": 6, "surface": 6}, "summary": "s", "features": []})
+        submit.fn({"scores": {"silhouette": 6, "surface": 6, "face": 5, "rig": 7}, "summary": "a plain man",
+                   "kit_gaps": ["the boots garment makes low shoes"],
+                   "features": [{"feature": 1, "mark": "present", "seen": "turntable: a man"}],
+                   "changes": [{"item": "F1", "change": "spikier hair", "short": "spikier hair"}]})
         return None
 
     monkeypatch.setattr(runner, "run_agent", agent)
     outcome = {"checks": {"passed": True, "gates": {}}, "sheets": {"turntable": "t.jpg"}}
     review = asyncio.run(pipeline._critic(rnd, outcome, None))
     prompt = seen["prompt"]
-    for gone in ("inspect_materials", "A change can also target `plan`", "ready-made", "This is a car", "flat views"):
-        assert gone not in prompt, gone
-    assert "This is a person" in prompt and "tool_faults" in prompt and "face close up" in prompt
-    assert "inspect_materials" not in seen["tools"] and not seen["wrong"]["ok"] and "assembly" in seen["wrong"]["error"]
-    assert review["tool_faults"] == ["the boots garment makes low shoes"] and review["changes"][0]["target"] == "hair"
+    assert "a person, a rigged game character" in prompt and "`face`" in prompt and "`rig`" in prompt
+    assert "clip strips" in prompt and set(seen["tools"]) == {"view_renders", "submit_review"}
+    assert not seen["wrong"]["ok"] and "face" in seen["wrong"]["error"]
+    assert review["scores"]["face"] == 5 and review["scores"]["rig"] == 7
+    assert "the boots garment makes low shoes" in review["tool_faults"]
 
-
-def test_an_object_still_gets_the_materials_reader():
-    rnd = _person_round("lamp")
-    rnd.spec = {"object": "lamp", "family": "furniture"}
-    rnd.plan = {"parts": [{"name": "base"}]}
-    names = [t.name for t in at.critic_tools(rnd, {})]
-    assert "inspect_materials" in names
 
 
 def test_the_tools_faults_are_told_to_the_person_as_could_not_be_made(monkeypatch):
@@ -1086,7 +1093,7 @@ def _stand_in_builds(monkeypatch, scores, client=None, review=False):
         seen["character_pictures"] = options.get("character")
         return _Made(seen["sheet"]), {}, {"turntable": "t.jpg"}
 
-    async def review_again(project, number):
+    async def review_again(project, number, **kw):
         score = scores[seen["reviews"]]
         seen["reviews"] += 1
         passed = score >= 80
@@ -1288,7 +1295,7 @@ def test_a_real_character_job_exports_a_skinned_animated_game_file(monkeypatch):
                         True if (section, key) == ("characters", "review") else real(section, key, default))
     asked = []
 
-    async def review(project, number):  # the critic's stand-in: the build asks for a review of what it made
+    async def review(project, number, **kw):  # the critic's stand-in: the build asks for a review of what it made
         asked.append(number)
         assert (pipeline.version_dir(project, number) / "renders" / "sheet_turntable.jpg").is_file()
         return {"ok": True, "version": number, "score": 74.0, "passed": False, "summary": "A cool guy.",

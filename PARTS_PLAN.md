@@ -1,5 +1,9 @@
 # ModelGen: mechanical parts for animated learning content
 
+> 2026-11-27: the critic and rubric notes below are history. Every model, a mechanism included, is
+> now judged by the one critic (OBJECTS_PLAN.md, "One critic, and no old build for objects"), and a
+> part no tool makes is built by the forms path, never by the agent team.
+
 Written 2026-11-18 at the end of the session that built the `/v1` API and released 1.1.0. This file
 is the plan a new session executes. It is a working note: **do not commit it** (add files to git by
 name, never `git add -A`).

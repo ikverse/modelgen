@@ -91,9 +91,8 @@ library.
   game can play it; OBJ and STL cannot hold motion. Smoke and steam are drawn by the page only.
   Ask Hange for a speed, for something else to move, or for no motion. Annie sees a strip of
   frames across the loop and sends motion changes to Jean.
-- **One version per build**: the team builds one version, Annie reviews it, and the build stops.
-  Hange then asks: *Accept* it, *Build next version* (with Annie's change list, at most seven
-  changes), or *Add my comments* (your comments and Annie's open changes go into the next version
+- **One version per build**: one version is built, Annie reviews it, and the build stops.
+  Hange then asks: *Accept* it, *Build next version* (with the verdict's sheet changes), or *Add my comments* (your comments and Annie's open changes go into the next version
   together; yours win where they disagree). Nothing more is built until you choose. A next
   version starts from the best version so far, so a worse result never becomes the starting
   point; *Build changes from* still picks another one.
@@ -166,28 +165,48 @@ The team works in English internally; the director always answers in the languag
    | furniture | chairs, armchairs, stools, tables, desks, beds, sofas, shelves, cabinets, wardrobes, kitchen units, in 6 styles | 12,000 |
    | prop | swords, axes, bows, shields, staffs, crates, barrels, chests, oil drums, pallets, signs, traffic cones, hydrants | 5,000 |
    | device | phones, tablets, laptops, TVs, monitors, consoles, cameras, speakers, remotes, handhelds and boxed devices (a router, a radio, a microwave) | 6,000 |
+   | container | mugs, cups, glasses, wine glasses, bowls, plates, vases, bottles, jars, jugs, teapots, kettles, cooking pots, buckets, flowerpots | 6,000 |
+   | forms | anything else (headphones, a game controller, a watch, a lamp, a tool): the forms designer describes it as tested forms (turned, lofted, boxed, tubed, mirrored) with real sizes, and code builds it | 15,000 |
 
    A piece the sheet cannot make (a gable ornament, a ship's figurehead) is a *custom part*: the
-   designer lists up to four, the build team makes just those, and they are placed on the model.
-   Each path can be switched off in `config.yaml` (`paths: {building: false}`); its requests then
-   go to the team. `.venv\Scripts\python.exe -m modelgen.tools.kit_samples --path building`
-   builds and renders a path's fixed hardest cases with no agent and no cost.
+   designer lists up to four; the forms designer describes each one as forms and code builds it,
+   placed on the model. Each path except forms can be switched off in `config.yaml`
+   (`paths: {building: false}`); its requests then go to the catalogue and then the forms path.
+   `.venv\Scripts\python.exe -m modelgen.tools.kit_samples --path building` builds and renders a
+   path's fixed hardest cases with no agent.
    Honest limits: buildings are exteriors only, with dark opaque glass; a scene's buildings are
    plain far versions (flat windows, no chimneys); furniture and props placed in a scene are the
-   full models; boats and aircraft are simple hulls; a lamp, headphones, a game controller and a
-   watch are still the team's.
-3. **Otherwise the team builds it**, with three things that keep it accurate:
-   - **Research.** Before the spec, a research agent looks up the real object on the web: its
-     published size, proportions, features and colours, and up to four reference photos the
-     builders and the critic compare with (about $0.10 a model; `research: enabled: false` skips it).
-   - **Families.** The spec names what kind of thing it is: container, device, furniture,
-     building, scene, vehicle or character. Each family has its own rules for planning, building,
-     materials and review (`modelgen\families.py`).
-   - **Kits and shape helpers.** The builders start from tested building blocks
-     (`modelgen\bpy_lib\kits.py`: a hollow vessel with a fused handle, a device shell with
-     pockets, walls with windows, wheels in arches) and from a few moves that cannot tear
-     (`modelgen\bpy_lib\forms.py`: turn a profile, sweep a tube, loft through sections, copy in
-     a row or a ring).
+   full models; boats and aircraft are simple hulls; forms cannot yet make cloth that drapes,
+   lettering, double-curved shells with openings (a shoe upper) or pieces that bend with a body:
+   such a feature is told to you as a gap before anything is built.
+3. **Before anything is built**, the acceptance agent writes down what the model must show (8 to 15
+   features, the key sizes with where each comes from, the colours), and every version is judged
+   against that same list. After the build the sizes and colours are measured and fixed before any
+   render; then three independent critics review it and their middle score is taken (see "How a
+   version is judged"). Only a car is still built by agents (the car builder).
+
+## How a version is judged
+
+Every kind of model is judged by one critic (`modelgen\agents\critic.md`) and one scoring method
+(`modelgen\review_kinds.yaml`, `modelgen\tools\review.py`):
+
+- the **acceptance list** written before the build (`acceptance.json` in the model's folder) is the
+  fixed target; each listed feature is matched to what the sheet builds, and a feature nothing
+  builds is shown as a gap at once;
+- **features, sizes and colours are measured**, not judged: each feature built and readable, built
+  but too small or faint to read, or not built; each size inside its real range; each colour on its
+  feature;
+- three critics, each on their own, mark every feature with the picture they saw it on and judge
+  the **silhouette** and the **clean build** against written anchors (a person's face and rig, a
+  mechanism's motion too); a "missing" mark on something that was built is refused; the middle of
+  the three is taken;
+- the **verdict** has three parts: the sheet changes the next version makes, the gaps in the kit, and
+  pass or fail (every check, every must-show feature, and the pass mark `loop.pass_score`). Another
+  round is built only while the measured result improves.
+
+`.venv\Scripts\python.exe -m modelgen.calibrate --source <projects folder>` reviews the saved
+calibration set again and checks the critic holds (the same version twice within two points, a
+broken version low, the right order).
 
 ## How a person is made
 
@@ -200,8 +219,8 @@ Blender run: MakeHuman's free body data (CC0, as packaged by the Anny body model
 unless you give one. Every character gets a **53-bone game skeleton** (the usual names: `pelvis`,
 `spine_01`, `upperarm_l`, fingers...) and skin weights, kept in the GLB and FBX files and in the game
 files (20,000 triangles, lower-detail versions keep the skeleton). The viewer plays its clips; a
-clip picker appears when it has more than one. Annie then reviews it from its pictures and scores it
-on the character rubric (`characters.review` in `config.yaml` turns that off), judging it against
+clip picker appears when it has more than one. Annie then reviews it as every model is reviewed (its
+face and rig are two more judged criteria; `characters.review` in `config.yaml` turns that off), judging it against
 photos of real people like it that the researcher finds first, with close-ups of the face, the hands
 and the pose and frames of its clips. Up to `characters.max_rounds` (3) versions are built, the
 designer making her changes each time, until one passes; "Build next version" makes more, or ask for
@@ -299,6 +318,6 @@ requests are in `tests\bench\`, one for each sheet path's hardest case.
 - **Game files**: copies of a part share one mesh and count once toward the triangle limit; a
   scene's game files are written in about a minute and a half (they did not finish before).
 - **Routing**: "a robot dog", "a dragon statue" and "a horse statue" go to the creature path; "a
-  barrel" to the prop path after the catalogue; "a table lamp" to the team, not built as a table.
+  barrel" to the prop path after the catalogue; "a table lamp" to the forms path, not built as a table.
 - Fixed: a second recess on one side of a vehicle body emptied it; the nuts of a `steel` wheel
   floated on large rims.

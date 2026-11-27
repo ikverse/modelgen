@@ -239,7 +239,7 @@ def test_nobody_is_asked_anything_for_another_programs_model(api, monkeypatch):
     answer = asyncio.run(ask.fn({"question": "Which red?", "options": ["dark", "bright"]}))
     assert answer["answered"] is False and "No person is available" in answer["note"]
     db.start_run("builder", "m", proj["name"])
-    db.finish_run(db.runs(proj["name"])[0]["id"], 0.45)
+    db.finish_run(db.runs(proj["name"])[0]["id"], 0.5)  # the model's own limit reached (nothing is reserved ahead)
     with pytest.raises(budget.BudgetStop, match="this model's limit"):  # stops at once, no question
         asyncio.run(asyncio.wait_for(budget.ensure(proj["name"], "builder"), 2))
     text = pipeline._options_text(proj["name"])

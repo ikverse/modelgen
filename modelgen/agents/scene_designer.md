@@ -1,6 +1,6 @@
 ---
 name: scene_designer
-model: claude-sonnet-5-5
+model: claude-opus-5-5
 role: Fills the sheet a scene is built from
 seat: brief
 ---

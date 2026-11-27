@@ -71,4 +71,4 @@ PATH = SheetPath(
                     "colour": "#rrggbb"},
     family_entry={"what": "a test box", "words": r"stub ?box(es)?", "budget": 2000},
     size=lambda s: (s["width"], s["depth"], s["height"]), checks=checks,
-    kinds=lambda: {"types": ["box"], "styles": ["plain"]}, review="It is a plain box for the tests.")
+    kinds=lambda: {"types": ["box"], "styles": ["plain"]})

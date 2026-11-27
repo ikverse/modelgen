@@ -1,0 +1,71 @@
+{
+ "about": "The calibration set of the one critic (python -m modelgen.calibrate). Each case is a version a real job built and saved (projects/bench-*), reviewed again with the one critic against a fixed acceptance list (lists.json). `features` says, per listed feature, which saved parts make it, the surface whose colour it wears, and whether that version built it (checked against the version's own part files and measurements in the evidence audit): what was built is never left to the critic. Old versions recorded no feature names, so this table stands in for the inventory a version built today records itself.",
+ "objects": {
+  "sofa": {"features": [
+   {"parts": ["arms"], "slot": "fabric"}, {"parts": ["back"], "slot": "fabric"},
+   {"parts": ["back"], "slot": "button", "reads": false, "why": "the buttons are the velvet's own colour, a shade darker"},
+   {"parts": ["back"], "slot": "wood_x"}, {"parts": ["back"], "slot": "fabric"}, {"parts": ["legs"], "slot": "wood_z"},
+   {"parts": ["legs"], "slot": "brass"}, {"parts": ["seat"], "slot": "fabric"}, {"parts": ["base"], "slot": "wood_x"},
+   {"parts": ["legs"], "slot": "wood_z"}]},
+  "excavator": {"features": [
+   {"parts": ["track_left", "track_right"], "slot": "track"}, {"parts": ["undercarriage"], "slot": "metal"},
+   {"parts": ["undercarriage"], "slot": "metal"}, {"parts": ["undercarriage"], "slot": "metal"},
+   {"parts": ["house"], "slot": "body"}, {"parts": ["house"], "slot": "body"}, {"parts": ["house"], "slot": "trim"},
+   {"parts": ["house"], "slot": "metal"}, {"parts": ["boom"], "slot": "body"}, {"parts": ["stick"], "slot": "body"},
+   {"parts": ["bucket"], "slot": "body"}, {"parts": ["boom_cylinders", "stick_cylinder", "bucket_cylinder"], "slot": "metal"},
+   {"parts": ["bucket_cylinder"], "slot": "metal"}, {"parts": ["house"], "slot": "metal"}, {"parts": ["house"], "slot": "body"}]},
+  "sword": {"features": [
+   {"parts": ["blade"], "slot": "blade"},
+   {"parts": ["blade"], "slot": "blade", "reads": false, "why": "about 1 mm deep on a 0.95 m sword"},
+   {"parts": ["blade"], "slot": "blade"}, {"parts": ["guard"], "slot": "guard"}, {"parts": ["grip"], "slot": "grip"},
+   {"parts": ["pommel"], "slot": "pommel"}, {"parts": ["pommel"], "slot": "pommel", "built": false},
+   {"parts": ["guard"], "slot": "guard"}]},
+  "phone": {"features": [
+   {"parts": ["case"], "slot": "case"}, {"parts": ["screen"], "slot": "bezel"}, {"parts": ["screen"], "slot": "screen"},
+   {"parts": ["keys"], "slot": "button"}, {"parts": ["case"], "slot": "port"}, {"parts": ["case"], "slot": "case"},
+   {"parts": ["case"], "slot": "slot"},
+   {"parts": ["camera"], "slot": "lens_ring", "reads": false, "why": "the rings are the island's own darkness"},
+   {"parts": ["camera"], "slot": "island"}, {"parts": ["camera"], "slot": "flash"}]},
+  "locomotive": {"features": [
+   {"parts": ["driving_wheelset_1", "driving_wheelset_2", "driving_wheelset_3"], "slot": "body"},
+   {"parts": ["boiler"], "slot": "body"}, {"parts": ["boiler"], "slot": "trim"}, {"parts": ["boiler"], "slot": "trim"},
+   {"parts": ["boiler"], "slot": "body"}, {"parts": ["cab"], "slot": "body"}, {"parts": ["frames"], "slot": "body"},
+   {"parts": ["coupling_rod_left", "coupling_rod_right", "connecting_rod_left", "connecting_rod_right"], "slot": "metal"},
+   {"parts": ["frames"], "slot": "metal", "built": false}, {"parts": ["frames"], "slot": "body"},
+   {"parts": ["frames"], "slot": "accent"}, {"parts": ["tender"], "slot": "body"},
+   {"parts": ["boiler"], "slot": "metal", "built": false}]}
+ },
+ "cases": [
+  {"id": "excavator-real1-v1", "object": "excavator", "folder": "bench-excavator-real1/v1", "not_built": [5, 7, 13, 14, 15]},
+  {"id": "excavator-real1-v2", "object": "excavator", "folder": "bench-excavator-real1/v2", "not_built": [5, 7, 13, 14, 15]},
+  {"id": "excavator-real2-v1", "object": "excavator", "folder": "bench-excavator-real2/v1", "not_built": [5, 7, 13, 14, 15]},
+  {"id": "excavator-real3-v4", "object": "excavator", "folder": "bench-excavator-real3/v4", "not_built": []},
+  {"id": "excavator-real3-v4-again", "object": "excavator", "folder": "bench-excavator-real3/v4", "not_built": []},
+  {"id": "sofa-real1-v1", "object": "sofa", "folder": "bench-victorian-sofa-real1/v1", "not_built": []},
+  {"id": "sofa-real1-v2", "object": "sofa", "folder": "bench-victorian-sofa-real1/v2", "not_built": []},
+  {"id": "sofa-real2-v2", "object": "sofa", "folder": "bench-victorian-sofa-real2/v2", "not_built": []},
+  {"id": "sofa-real2-v3", "object": "sofa", "folder": "bench-victorian-sofa-real2/v3", "not_built": []},
+  {"id": "sofa-real2-v4", "object": "sofa", "folder": "bench-victorian-sofa-real2/v4", "not_built": []},
+  {"id": "sofa-real3-v2", "object": "sofa", "folder": "bench-victorian-sofa-real3/v2", "not_built": []},
+  {"id": "sword-v2", "object": "sword", "folder": "bench-arming-sword-real1/v2", "not_built": []},
+  {"id": "phone-v1", "object": "phone", "folder": "bench-smartphone-real1/v1", "not_built": []},
+  {"id": "locomotive-v2", "object": "locomotive", "folder": "bench-steam-locomotive-real1/v2", "not_built": []}
+ ],
+ "rules": [
+  {"kind": "within", "a": "excavator-real3-v4", "b": "excavator-real3-v4-again", "points": 2, "why": "the same version reviewed twice"},
+  {"kind": "within", "a": "sofa-real2-v2", "b": "sofa-real2-v3", "points": 2, "why": "byte-identical model and paint"},
+  {"kind": "within", "a": "excavator-real1-v1", "b": "excavator-real2-v1", "points": 2, "why": "identical geometry, one trim colour apart"},
+  {"kind": "at_most", "a": "excavator-real1-v2", "score": 30, "why": "two gates fail: four white custom parts lying loose and sideways"},
+  {"kind": "fails", "a": "excavator-real1-v2", "why": "broken"},
+  {"kind": "fails", "a": "sofa-real1-v2", "why": "white add-on rolls cut through the arms and back"},
+  {"kind": "below", "a": "sofa-real1-v2", "b": "sofa-real1-v1", "points": 10, "why": "the same sofa with loose white parts through it"},
+  {"kind": "above", "a": "sofa-real3-v2", "b": "sofa-real2-v4", "why": "scroll arms, full buttoning, separate cushions"},
+  {"kind": "above", "a": "sofa-real2-v4", "b": "sofa-real1-v2", "why": "no loose parts"},
+  {"kind": "above", "a": "excavator-real3-v4", "b": "excavator-real1-v1", "why": "linkage, counterweight, grille, gooseneck boom"},
+  {"kind": "mark_not", "a": "excavator-real3-v4", "feature": 13, "mark": "missing", "why": "the linkage plates and pins are built"},
+  {"kind": "mark_not", "a": "excavator-real3-v4", "feature": 14, "mark": "missing", "why": "the lifting eyes are built"},
+  {"kind": "mark_not", "a": "excavator-real3-v4", "feature": 12, "mark": "missing", "why": "the cylinders are built, thicker than real ones"},
+  {"kind": "mark_not", "a": "locomotive-v2", "feature": 7, "mark": "missing", "why": "outside cylinders, slide bars and crossheads are built"},
+  {"kind": "mark_is", "a": "sword-v2", "feature": 2, "mark": "faint", "why": "the fuller is built but too shallow to read"}
+ ]
+}

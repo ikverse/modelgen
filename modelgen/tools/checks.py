@@ -114,6 +114,30 @@ def path_checks(path, sheet, measure, report, spec):
     return found
 
 
+def custom_parts_gate(names, measure, material_report=None):
+    """The custom parts of a sheet fit the model: none floats, none passes through another part
+    without being attached to it, and each wears a material. {"pass", "detail"}; None with no custom
+    parts. (A version whose add-on parts lay white and loose through the arms used to pass.)"""
+    names = [n for n in names or [] if n]
+    if not names:
+        return None
+    bad = []
+    floating = sorted({f.get("part") for f in (measure or {}).get("floaters") or [] if f.get("part") in names})
+    if floating:
+        bad.append("floating: " + ", ".join(floating))
+    through = sorted({f"{o.get('a')} and {o.get('b')}" for o in (measure or {}).get("overlaps") or []
+                      if not o.get("attached") and (o.get("a") in names or o.get("b") in names)})
+    if through:
+        bad.append("through the model, not attached: " + "; ".join(through[:6]))
+    if material_report is not None:
+        worn = {p for v in material_report.values() for p in (v or {}).get("parts") or []}
+        bare = [n for n in names if n not in worn]
+        if bare:
+            bad.append("no material: " + ", ".join(bare))
+    return {"pass": not bad, "detail": "every custom part sits on the model and wears a material" if not bad
+            else "; ".join(bad)}
+
+
 MESH_DEPTH = 0.03      # meshing teeth may cut into each other this share of a module (polygon facets)
 MESH_GAP = 0.15         # and come no further apart than this share of a module at their closest
 CENTRE_TOL = 0.002      # the centre distance may be off by this share

@@ -1,0 +1,135 @@
+{
+ "sofa": {
+  "object": "a Victorian sofa, 2 m wide: deep-buttoned back, rolled arms, dark green velvet, turned mahogany legs on castors",
+  "features": [
+   {"name": "rolled scroll arms", "what": "each arm's top rolls outward over its side in a round scroll that shows from the front, with a show-wood face"},
+   {"name": "deep diamond buttoning", "what": "the inner face of the back is buttoned in staggered diamonds over most of its area, three or more rows, with soft pleats between the buttons"},
+   {"name": "visible buttons", "what": "a button sits at the bottom of every tuft, clearly darker or lighter than the velvet"},
+   {"name": "show-wood crest rail", "what": "a mahogany rail runs along the top of the back"},
+   {"name": "camel or arched back", "what": "the top of the back rises in an arch or camel hump at the middle"},
+   {"name": "turned front legs", "what": "short mahogany legs turned with beads and a vase, seated into the frame"},
+   {"name": "brass castors", "what": "a brass cup and wheel under each leg"},
+   {"name": "seat cushions with crown and piping", "what": "the seat swells up in the middle and has piping round its top edge"},
+   {"name": "serpentine show-wood apron", "what": "a curved mahogany rail along the front of the base, under the seat"},
+   {"name": "tapered back legs", "what": "plain tapered back legs", "must": false}
+  ],
+  "sizes": [
+   {"feature": "whole", "axis": "width", "min": 1.96, "max": 2.04, "source": "request: 2 m"},
+   {"feature": "whole", "axis": "depth", "min": 0.8, "max": 0.95, "source": "typical: Victorian settees"},
+   {"feature": "whole", "axis": "height", "min": 0.9, "max": 1.05, "source": "typical: Victorian settees"},
+   {"feature": 6, "axis": "height", "min": 0.12, "max": 0.2, "source": "typical: turned legs with castors"}
+  ],
+  "colours": [
+   {"feature": 2, "hex": "#1F4D33", "tolerance": 0.14, "source": "request: dark green velvet"},
+   {"feature": 6, "hex": "#4A2018", "tolerance": 0.14, "source": "request: mahogany"},
+   {"feature": 7, "hex": "#B08D57", "tolerance": 0.2, "source": "typical: brass"}
+  ]
+ },
+ "excavator": {
+  "object": "a 20-tonne tracked excavator in yellow with a long digging arm, shown at rest",
+  "features": [
+   {"name": "crawler tracks with grouser shoes", "what": "two long tracks of plated shoes with raised grousers"},
+   {"name": "sprocket, idler and bottom rollers", "what": "a toothed sprocket at the rear, an idler at the front and a row of rollers under each track frame"},
+   {"name": "carrier rollers", "what": "one or two small rollers on top of each track frame carrying the upper run", "must": false},
+   {"name": "slew ring", "what": "the turntable ring between the undercarriage and the house"},
+   {"name": "distinct counterweight", "what": "a separate heavy rounded mass at the tail of the house"},
+   {"name": "cab at the front left", "what": "a glazed operator's cab on the front left of the house with a door on its left side"},
+   {"name": "engine deck with grille", "what": "the engine hood behind the cab with a louvred grille or vents"},
+   {"name": "exhaust stack and handrail", "what": "a short exhaust pipe and a handrail on top of the house"},
+   {"name": "gooseneck boom", "what": "a one-piece curved boom, deepest at its bend, mounted right of the cab"},
+   {"name": "tapered stick", "what": "the arm between boom and bucket, narrowing towards the bucket"},
+   {"name": "bucket with teeth", "what": "a digging bucket with four or five teeth, pinned at the stick tip"},
+   {"name": "hydraulic cylinders on pins", "what": "two boom cylinders beside the boom, one stick cylinder on the boom, one bucket cylinder on the stick; each rod end on a pin"},
+   {"name": "bucket linkage", "what": "link plates and pins joining the bucket cylinder's rod to the stick and the bucket"},
+   {"name": "counterweight lifting eyes", "what": "two lifting eyes on top of the counterweight", "must": false},
+   {"name": "service doors", "what": "hinged service doors on the right side of the house"}
+  ],
+  "sizes": [
+   {"feature": "whole", "axis": "width", "min": 2.8, "max": 3.2, "source": "published: 20-22 t class, 600-800 mm shoes"},
+   {"feature": 1, "axis": "depth", "min": 4.2, "max": 4.7, "source": "published: track length 20 t class"},
+   {"feature": 9, "axis": "largest", "min": 5.2, "max": 6.2, "source": "published: boom 5.7 m"},
+   {"feature": 10, "axis": "largest", "min": 2.5, "max": 3.4, "source": "published: stick 2.9 m"},
+   {"feature": 11, "axis": "width", "min": 0.9, "max": 1.3, "source": "typical: 20 t buckets"}
+  ],
+  "colours": [
+   {"feature": 9, "hex": "#F2B500", "tolerance": 0.15, "source": "request: yellow"},
+   {"feature": 1, "hex": "#333333", "tolerance": 0.15, "source": "typical: dark steel tracks"}
+  ],
+  "pose": "at rest"
+ },
+ "sword": {
+  "object": "a medieval arming sword, 95 cm: straight double-edged blade with a fuller, plain steel crossguard, leather-wrapped grip, wheel pommel",
+  "features": [
+   {"name": "straight double-edged blade", "what": "a straight blade with two edges narrowing to an acute point"},
+   {"name": "fuller", "what": "a groove down both flats of the blade from the guard, readable in the light"},
+   {"name": "lens or diamond section", "what": "the blade's faces bevel to both edges, so it catches the light along its length"},
+   {"name": "plain straight crossguard", "what": "a straight steel bar square to the blade"},
+   {"name": "leather-wrapped grip", "what": "a grip wrapped in brown leather, the wrap readable as cord, risers or a spiral"},
+   {"name": "wheel pommel", "what": "a disc pommel with a chamfered rim or a raised centre"},
+   {"name": "peened tang end", "what": "a small button where the tang is peened over the top of the pommel", "must": false},
+   {"name": "guard centred on the blade", "what": "the guard sits square and centred, the blade between its arms"}
+  ],
+  "sizes": [
+   {"feature": "whole", "axis": "height", "min": 0.93, "max": 0.97, "source": "request: 95 cm"},
+   {"feature": 1, "axis": "height", "min": 0.74, "max": 0.82, "source": "typical: arming swords"},
+   {"feature": 1, "axis": "width", "min": 0.045, "max": 0.056, "source": "typical: arming swords"},
+   {"feature": 4, "axis": "width", "min": 0.17, "max": 0.22, "source": "typical: arming swords"},
+   {"feature": 6, "axis": "largest", "min": 0.045, "max": 0.062, "source": "typical: wheel pommels"}
+  ],
+  "colours": [
+   {"feature": 1, "hex": "#C0C4C8", "tolerance": 0.15, "source": "typical: polished steel"},
+   {"feature": 5, "hex": "#5A3A22", "tolerance": 0.15, "source": "request: brown leather"}
+  ]
+ },
+ "phone": {
+  "object": "a modern large smartphone in graphite",
+  "features": [
+   {"name": "rounded-rectangle body with flat sides", "what": "a thin slab with rounded corners and a flat metal band round its sides"},
+   {"name": "flat glass front with an even thin border", "what": "the screen fills the front with an even border of 2.5 mm or less"},
+   {"name": "front camera punch hole", "what": "a small round hole in the screen near its top"},
+   {"name": "side keys in wells", "what": "power and volume keys standing a little out of wells in the side"},
+   {"name": "USB-C port", "what": "an oval USB-C port at the bottom centre"},
+   {"name": "SIM tray", "what": "the outline of a SIM tray in a side"},
+   {"name": "speaker and microphone holes", "what": "a row of small holes at the bottom"},
+   {"name": "rear lenses with rings", "what": "two or three camera lenses on the back, each with a ring that can be told from what it sits on"},
+   {"name": "camera plateau", "what": "a raised rounded plateau the lenses sit on, seated on the back glass"},
+   {"name": "flash", "what": "a small flash beside the lenses"}
+  ],
+  "sizes": [
+   {"feature": "whole", "axis": "height", "min": 0.155, "max": 0.165, "source": "typical: large phones"},
+   {"feature": "whole", "axis": "width", "min": 0.072, "max": 0.078, "source": "typical: large phones"}
+  ],
+  "colours": [
+   {"feature": 1, "hex": "#3A3D42", "tolerance": 0.12, "source": "request: graphite"},
+   {"feature": 8, "hex": "#111111", "tolerance": 0.2, "source": "typical: black lenses"}
+  ]
+ },
+ "locomotive": {
+  "object": "a British 1930s express steam locomotive, 4-6-2 with tender, dark green with black frames",
+  "features": [
+   {"name": "4-6-2 wheels", "what": "a four-wheel leading bogie, six large coupled spoked drivers and a two-wheel trailing truck"},
+   {"name": "tapered boiler and firebox", "what": "a long round boiler, the firebox wider at the back ahead of the cab"},
+   {"name": "smokebox with a domed door", "what": "a black smokebox the boiler's diameter, its front a domed door with a dart"},
+   {"name": "short chimney", "what": "a short flared chimney on the smokebox"},
+   {"name": "dome and safety valves", "what": "a steam dome on the boiler and safety valves ahead of the cab"},
+   {"name": "open cab with windows", "what": "a cab with side windows, front spectacles and an overhanging roof, open towards the tender"},
+   {"name": "outside cylinders and slide bars", "what": "a cylinder each side ahead of the drivers, with slide bars and a crosshead"},
+   {"name": "coupling and connecting rods", "what": "rods coupling the three drivers and a connecting rod from the crosshead"},
+   {"name": "valve gear", "what": "at least a simplified valve gear: a radius rod and a return crank each side"},
+   {"name": "running plate with splashers", "what": "a running plate along each side with splashers over the drivers, frames below it"},
+   {"name": "buffer beam with buffers", "what": "a red or black front buffer beam with two buffers and a coupling hook"},
+   {"name": "tender with coal", "what": "a tender on six or eight wheels with a load of coal"},
+   {"name": "boiler handrails", "what": "a handrail along each side of the boiler"}
+  ],
+  "sizes": [
+   {"feature": "whole", "axis": "depth", "min": 21.0, "max": 22.6, "source": "published: A3 class over buffers"},
+   {"feature": "whole", "axis": "width", "min": 2.6, "max": 2.76, "source": "published: British loading gauge"},
+   {"feature": "whole", "axis": "height", "min": 3.8, "max": 4.0, "source": "published: British loading gauge 13 ft 1 in"},
+   {"feature": 1, "axis": "height", "min": 1.88, "max": 2.07, "source": "published: 6 ft 8 in drivers"}
+  ],
+  "colours": [
+   {"feature": 2, "hex": "#1E4D2B", "tolerance": 0.15, "source": "request: dark green"},
+   {"feature": 3, "hex": "#151515", "tolerance": 0.12, "source": "request: black smokebox"}
+  ]
+ }
+}

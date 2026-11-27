@@ -10,6 +10,7 @@ or table is still tried in the ready-made catalogue first: this path comes after
 
 from . import SheetPath
 from ..tools import furniture as tf
+from ..tools import inventory
 
 GUIDE = """\
 - Pick `type` (a couch is a sofa, a bookcase a shelf, a dresser, sideboard, nightstand or cupboard a
@@ -24,13 +25,6 @@ GUIDE = """\
 - A piece the sheet cannot make (a carved crest, a lamp on a desk) is a custom part.
 """
 
-REVIEW = """\
-- Judge it against real furniture: seat and table heights, leg and top thicknesses, an apron set in
-  from the legs, rounded edges. Legs or tops that are too fat read as a toy.
-- Upholstery must look filled: swollen cushions, piping on their edges, buttons pulled into deep
-  tufts with pleats between them.
-- Name a change as a sheet change (a style, a size, a leg kind, a colour), never as geometry.
-"""
 
 def _accepts(text):
     """A lamp is no piece of furniture this sheet makes: "a table lamp" or "a desk lamp" would come out
@@ -50,12 +44,13 @@ PATH = SheetPath(
     describe=tf.describe,
     schema=tf.schema,
     guide=GUIDE,
-    review=REVIEW,
     plan_entries=tf.plan_entries,
     checks=tf.checks,
     size=tf.size,
     kinds=tf.kinds,
     accepts=_accepts,
+    inventory=lambda sheet: inventory.of_layout(tf.layout(sheet)),
+    can_make=lambda: inventory.vocabulary("furniture", [{"type": t, "style": st} for t in tf.TYPES for st in tf.STYLES]),
     family_entry={"budget": tf.TRIANGLES,
                   "words": r"settees?|loveseats?|chests? of drawers|bedside tables?|kitchen units?|kitchen cabinets?|"
                            r"bookshel(f|ves)"},

@@ -7,9 +7,12 @@ this entry adds only the words of the new types.
 """
 
 from ..paths import SheetPath
+from ..tools import inventory
 from ..tools import vehicle as v
 
-GUIDE = """- Pick the `type` from the list; it sets the body plan and the real-size table. Then give only the numbers the
+GUIDE = """- A machine with an arm (an excavator, a loader) shown at rest, parked or transported: `pose` folded;
+  digging or working: `pose` working. Follow the acceptance list's pose.
+- Pick the `type` from the list; it sets the body plan and the real-size table. Then give only the numbers the
   request or the research gives you (a named class of locomotive, a stated length): everything else is filled in
   from real vehicles of that type, and a number outside the real range is brought back inside it.
 - Keep noses and hoods short. A bonneted bus or truck's `hood` and every type's `front_overhang` are measured on a
@@ -22,11 +25,6 @@ GUIDE = """- Pick the `type` from the list; it sets the body plan and the real-s
 - `seed` gives another vehicle of the same type; `colours` sets the paint. No logos, lettering or brand shapes.
 - A piece the vehicle needs and the sheet cannot make (a crane on a truck, a snow plough) is a custom part."""
 
-REVIEW = """- Judge the side view first: wheelbase, front and rear overhang, wheel size and the nose against the real
-  vehicle. A nose or hood that is too long is the first change to ask for, with the length you see on the photo.
-- Wheels stand on the ground and sit in their arches; both sides match; the glass is dark and sunk into the body.
-- On a steam locomotive check the wheel arrangement, the driving wheels' size, the boiler's height and the
-  smokebox standing over the leading wheels; on an excavator the boom, stick and bucket proportions and the tail."""
 
 WORDS = (r"coach(es)? bus|motor coach|tour bus|vans?|minibus(es)?|tippers?|dump trucks?|dumper trucks?|"
          r"semi[- ]trucks?|tractor units?|18-wheelers?|wheel loaders?|front loaders?|diggers?|dozers?|"
@@ -37,5 +35,7 @@ WORDS = (r"coach(es)? bus|motor coach|tour bus|vans?|minibus(es)?|tippers?|dump 
 PATH = SheetPath(
     name="vehicle", family="vehicle", clean=v.clean, scripts=v.scripts, describe=v.describe, schema=v.schema,
     family_entry={"words": WORDS},  # no studio: a long vehicle washes out in the car studio (tests/test_objects.py)
-    guide=GUIDE, review=REVIEW, checks=v.checks, size=v.size, kinds=v.kinds, plan_entries=v.plan_entries,
-    targets=("shape", "proportions", "details", "materials"))
+    guide=GUIDE, checks=v.checks, size=v.size, kinds=v.kinds, plan_entries=v.plan_entries,
+    targets=("shape", "proportions", "details", "materials"),
+    inventory=lambda sheet: inventory.of_layout(v.layout(sheet)),
+    can_make=lambda: inventory.vocabulary("vehicle", [{"type": t} for t in v.kinds()["types"]]))

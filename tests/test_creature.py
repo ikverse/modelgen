@@ -106,13 +106,13 @@ def test_checks_read_the_report():
     ("a dwarf warrior", "person"), ("a troll", "person"), ("an ogre", "person"), ("a vampire", "person"),
     ("a dragon", "creature"), ("a fire dragon", "creature"), ("a robot", "creature"), ("a bronze dragon", "creature"),
     # a likeness of a beast is the creature path's (its accepts hook); a vague figure or a likeness of a
-    # person is not: the brief and the team decide, as before
+    # person is not: the pipeline gives it to the forms path (None here: no path claims its words)
     ("a horse statue", "creature"), ("a robot dog", "creature"), ("a dragon statue", "creature"),
     ("a bronze statue of a lion", "creature"), ("a dinosaur-like monster", "creature"),
-    ("a statue of a man", None), ("a statue", None), ("a toy car", None), ("a teddy bear", None),
+    ("a statue of a man", None), ("a statue", None), ("a toy car", "forms"), ("a teddy bear", None),
     ("a dancing figure for my game", None), ("a hero", None),
     ("a skeleton warrior", "person"), ("a mummy", "person"), ("a werewolf", "person"), ("a red wyvern", "creature"),
-    ("a farm tractor", "vehicle"), ("a dwarf planet", None), ("a garden gnome", None)])
+    ("a farm tractor", "vehicle"), ("a dwarf planet", "forms"), ("a garden gnome", "forms")])
 def test_routes(text, want):
     """The order the pipeline asks in: a person, then a real animal, then the creature path."""
     if families.person_word(text):

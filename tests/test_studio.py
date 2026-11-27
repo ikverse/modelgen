@@ -183,8 +183,9 @@ def test_only_step_runs_of_asking_agents_get_ask_human():
 
 # --- spending limits ---------------------------------------------------------------------------
 
-def test_a_run_that_could_pass_the_limit_waits_for_the_person(monkeypatch):
+def test_a_run_at_the_persons_limit_waits_for_the_person(monkeypatch):
     settings_store.save({"daily_usd": 0.1, "per_model_usd": 100})
+    db.finish_run(db.start_run("brief", "m", None), 0.1)  # today's limit the person set is reached
 
     async def main(choice):
         task = asyncio.create_task(runner.run_agent("brief", "x", [], project="p", step=True, query_fn=fake()))
@@ -205,10 +206,14 @@ def test_a_run_that_could_pass_the_limit_waits_for_the_person(monkeypatch):
         asyncio.run(main(budget.STOP))
 
 
+
 def test_a_model_budget_replaces_the_per_model_limit():
     proj = db.create_project("cup", "a cup", options={"budget_usd": 0.1})
     assert budget.limits(proj["name"])["per_model_usd"] == 0.1
+    assert budget.check(proj["name"], "brief") is None  # nothing is reserved ahead of a run
+    db.finish_run(db.start_run("brief", "m", proj["name"]), 0.1)
     assert budget.check(proj["name"], "brief")[0] == "model"
+
 
 
 def test_a_stopped_build_is_recorded_as_stopped(monkeypatch):
@@ -537,6 +542,7 @@ def _fake_build(monkeypatch, name, scores):
     def agent(label):
         async def run(rnd, notes, *a, **k):
             seen["ran"].append((label, list(notes)))
+            return True
         return run
 
     async def nothing(*a, **k):
@@ -554,8 +560,8 @@ def _fake_build(monkeypatch, name, scores):
                  "warnings": []}
         return {"ok": True, "checks": found, "measure": {}, "sheets": {"turntable": "t.jpg"}}
 
-    async def critic(rnd, outcome, last_review, prev_dir=None, judge=True):
-        seen["judge"].append(judge)
+    async def critic(rnd, outcome, last_review, prev_dir=None, judge_last=True):
+        seen["judge"].append(judge_last)
         s = scores.pop(0)
         return {"score": s, "scores": {}, "summary": f"scored {s}",
                 "changes": [{"target": "seat", "parameter": "edge", "change": f"round it (v{rnd.number})"}]}
@@ -565,15 +571,17 @@ def _fake_build(monkeypatch, name, scores):
         rnd.files.write("motion.py", "def animate(parts): pass\n")
 
     for fn, fake_fn in (("_build_parts", build_parts), ("_final_build", final_build), ("_critic", critic),
-                        ("_assemble", agent("assembler")), ("_materials", agent("materials")),
+                        ("_assemble_shell", agent("assembler")), ("_materials", agent("materials")),
                         ("_animate", animate), ("_librarian", nothing), ("_stage_report", stage_report),
                         ("_assembly_faults", assembly_faults), ("_stage_fault", stage_fault)):
         monkeypatch.setattr(pipeline, fn, fake_fn)
     monkeypatch.setattr(pipeline.change_router, "route", route)
     folder = pipeline.version_dir(name, 1)
     files = ProjectFiles(folder)
-    files.write("spec.json", json.dumps({"object": "stool"}))
-    files.write("plan.json", json.dumps({"parts": [{"name": "seat", "method": "extrude", "dimensions": {}}]}))
+    # the team's loop builds only cars now: a car plan whose seat is one of its own parts
+    files.write("spec.json", json.dumps({"object": "a red car"}))
+    files.write("plan.json", json.dumps({"kind": "shell", "template": "car",
+                                         "parts": [{"name": "seat", "method": "extrude", "dimensions": {}}]}))
     return seen
 
 
@@ -607,9 +615,9 @@ def test_with_the_persons_comments_the_new_version_becomes_the_base(monkeypatch)
     name = scored_project(status="needs_changes", score=55.0, passed=False)
     _fake_build(monkeypatch, name, [50.0])
 
-    async def architect_change(project, spec, plan, changes, library):
+    async def architect_change(project, spec, plan, changes, library, base_dir):
         return plan, {"seat"}
-    monkeypatch.setattr(pipeline, "_architect_change", architect_change)
+    monkeypatch.setattr(pipeline, "_shell_architect_change", architect_change)
     asyncio.run(pipeline._run(name, None, "make the seat round"))
     assert db.get_project(name)["base_version"] == 2  # it carries the person's changes
 
@@ -690,7 +698,7 @@ def test_page_data_has_every_panel(client):
     assert v["id"] == "v1" and v["score"] == 8.4 and v["state"] == "scored" and v["thumb"].endswith("turntable_00.png")
     assert set(v["downloads"]) == {"glb", "stl", "blend"} and v["export"].endswith("/versions/1/export.zip")
     r = v["review"]
-    assert r["score"] == 8.4 and r["criteria"][0] == {"name": "Silhouette match", "score": 9.0}
+    assert r["score"] == 8.4 and r["criteria"][0] == {"name": "Silhouette", "score": 9.0}
     assert r["changes"] == ["seat: thickness make it 30 mm"] and r["gates"][0]["pass"] is True
     assert r["renders"][0]["url"].endswith("turntable_00.png")
     assert d["model"]["selected"] == "v1" and d["spend"].endswith("this model") and d["budget"].startswith("Today $")
@@ -886,8 +894,8 @@ def test_a_deleted_versions_number_is_not_used_again():
 
 def _no_architect(monkeypatch):
     async def architect_change(*a, **k):
-        raise AssertionError("a routed change does not go to the architect")
-    monkeypatch.setattr(pipeline, "_architect_change", architect_change)
+        raise AssertionError("a routed change does not go to the car's architect")
+    monkeypatch.setattr(pipeline, "_shell_architect_change", architect_change)
 
 
 def _finished_model(name):
@@ -917,11 +925,12 @@ def test_a_change_the_router_cannot_place_is_planned_by_the_architect_as_before(
     name = scored_project(status="needs_changes", score=55.0, passed=False)
     seen = _fake_build(monkeypatch, name, [70.0])
 
-    async def architect_change(project, spec, plan, changes, library):
+    async def architect_change(project, spec, plan, changes, library, base_dir):
         return plan, {"seat"}
-    monkeypatch.setattr(pipeline, "_architect_change", architect_change)
+    monkeypatch.setattr(pipeline, "_shell_architect_change", architect_change)
     asyncio.run(pipeline._run(name, None, "add a backrest"))
-    assert set(seen["notes"][0]) == {"seat", "assembly", "materials"} and "30 mm" not in str(seen["notes"][0])
+    # a car's placement follows its sheet: the change reaches the part and the materials
+    assert set(seen["notes"][0]) == {"seat", "materials"} and "30 mm" not in str(seen["notes"][0])
 
 
 def test_a_colour_change_runs_the_materials_agent_alone(monkeypatch):
@@ -933,33 +942,6 @@ def test_a_colour_change_runs_the_materials_agent_alone(monkeypatch):
     asyncio.run(pipeline._run(name, None, "paint it red"))
     assert seen["notes"] == []                                   # no builder ran
     assert [r[0] for r in seen["ran"]] == ["materials"] and "paint it red" in seen["ran"][0][1][0]
-
-
-def test_rebuilt_parts_keep_the_assembly_and_materials_that_still_fit(monkeypatch):
-    name = scored_project(status="needs_changes", score=55.0, passed=False)
-    seen = _fake_build(monkeypatch, name, [70.0, 70.0])
-    _no_architect(monkeypatch)
-    _finished_model(name)
-    seen["route"] = {"parts": ["seat"], "assembly": False, "materials": False, "motion": False, "why": ""}
-    asyncio.run(pipeline._run(name, None, "make the seat round"))
-    assert seen["ran"] == ["check assembly", "check materials"]  # checked, and no agent redid them
-    files = _finished_model(name)
-    db.update_project(name, base_version=1)
-    seen["ran"].clear()
-    seen["faults"] = {"assembly": ["Check no_floaters failed: 1 piece"], "materials": "slot wood is gone"}
-    asyncio.run(pipeline._run(name, None, "make the seat round"))
-    assert seen["ran"] == ["check assembly", ("assembler", ["Check no_floaters failed: 1 piece"]),
-                           "check materials", ("materials", ["slot wood is gone"])]
-    assert files.exists("assembly.py")
-
-
-def test_a_rebuilt_part_that_changed_size_goes_back_to_the_assembler():
-    rnd = pipeline.Round(project="p", number=2, dir=None, files=None, spec={}, plan={})
-    rnd.part_reports = {"seat": {"size_m": {"x": 0.40, "y": 0.40, "z": 0.03}},
-                        "leg": {"size_m": {"x": 0.04, "y": 0.04, "z": 0.451}}}
-    before = {"seat": {"x": 0.30, "y": 0.40, "z": 0.03}, "leg": {"x": 0.04, "y": 0.04, "z": 0.45}}
-    notes = pipeline._size_notes(rnd, ["seat", "leg"], before)
-    assert len(notes) == 1 and "seat" in notes[0] and "0.300 x 0.400 x 0.030" in notes[0]
 
 
 def test_the_router_answers_what_a_change_needs_or_leaves_it_to_the_architect(monkeypatch):
@@ -1087,8 +1069,8 @@ def test_review_again_marks_the_old_change_list_only_for_a_version_built_from_it
     db.update_version(name, 2, status="done", score=None, passed=0, review=None)
     seen = {}
 
-    async def critic(rnd, outcome, last_review, prev_dir=None, judge=True):
-        seen.update(judge=judge, last=last_review)
+    async def critic(rnd, outcome, last_review, prev_dir=None, judge_last=True):
+        seen.update(judge=judge_last, last=last_review)
         return {"score": 70.0, "summary": "fine", "changes": [], "scores": {}}
     monkeypatch.setattr(pipeline, "_critic", critic)
     out = asyncio.run(pipeline.run(name, review=2))

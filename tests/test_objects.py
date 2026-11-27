@@ -61,14 +61,6 @@ def test_the_kit_reference_shows_only_the_familys_functions():
     assert at.kits_reference("furniture") == "" and at.kits_reference("general") == ""
 
 
-def test_family_rules_and_the_triangle_limit_reach_the_architect_and_the_builder():
-    spec = {"object": "mug", "family": "container", "use": "game", "dimensions": {}}
-    prompt = pipeline._architect_prompt(spec)
-    assert "This is a container" in prompt and "k.vessel(" in prompt and "at most about 5000 triangles" in prompt
-    render = pipeline._architect_prompt({**spec, "use": "render"})
-    assert "This is a container" in render and "triangles for the whole model" not in render
-
-
 # --- checks -----------------------------------------------------------------------------
 
 def _measure(parts, floaters=()):
@@ -76,14 +68,16 @@ def _measure(parts, floaters=()):
 
 
 def test_a_game_asset_gets_its_triangles_against_its_familys_limit():
-    parts = [{"object": "a", "part": "a", "triangles": 4000, "non_manifold_edges": 0},
-             {"object": "b", "part": "b", "triangles": 3000, "non_manifold_edges": 0}]
+    parts = [{"object": "a", "part": "a", "triangles": 5000, "non_manifold_edges": 0},
+             {"object": "b", "part": "b", "triangles": 4000, "non_manifold_edges": 0}]
     spec = {"object": "mug", "use": "game", "dimensions": {"width": 1, "depth": 1, "height": 1}}
     found = checks.evaluate(_measure(parts), spec)
-    assert found["triangles"] == 7000 and found["triangle_budget"] == 5000 and found["over_budget"] is True
-    assert found["passed"] and not found["warnings"]  # over the limit is told to the critic, not a failed gate
+    assert found["triangles"] == 9000 and found["triangle_budget"] == families.budget("container") == 8000
+    assert found["over_budget"] is True
+    assert found["passed"] and not found["warnings"]  # over the limit caps the clean build, not a failed gate
     render = checks.evaluate(_measure(parts), {**spec, "use": "render"})
-    assert render["triangles"] == 7000 and "triangle_budget" not in render
+    assert render["triangles"] == 9000 and "triangle_budget" not in render
+
 
 
 def test_a_ready_made_part_is_not_held_to_watertight_or_floaters():
@@ -129,13 +123,15 @@ def test_a_reference_image_only_comes_from_a_named_public_web_address(url):
     assert out["ok"] is False and not sink.get("images")
 
 
-def test_only_the_researcher_gets_the_web_tools():
+def test_only_the_researcher_and_the_acceptance_lead_get_the_web_tools():
     echo = runner.AgentTool("echo", "", {"type": "object", "properties": {}}, lambda a: {})
-    web = runner.build_options(runner.load_agent("researcher"), [echo])
-    assert web.builtin_tools == ["WebSearch", "WebFetch"] and [t.name for t in web.tools] == ["echo"]
-    for name in ("brief", "architect", "builder", "critic", "caster", "director"):
+    for name in ("researcher", "acceptance"):
+        web = runner.build_options(runner.load_agent(name), [echo])
+        assert web.builtin_tools == ["WebSearch", "WebFetch"] and [t.name for t in web.tools] == ["echo"]
+    for name in ("brief", "builder", "critic", "caster", "director", "forms_designer", "sheet_designer"):
         plain = runner.build_options(runner.load_agent(name), [echo])
         assert plain.builtin_tools == [] and [t.name for t in plain.tools] == ["echo"]
+
 
 
 def test_research_reaches_the_spec_and_a_failed_research_does_not_stop_the_brief(monkeypatch):
@@ -244,17 +240,6 @@ def test_the_team_builds_it_when_nothing_fits_or_the_person_wants_an_original(in
     assert not db.versions(name)
 
 
-def test_an_architect_may_only_name_a_ready_made_part_the_catalogue_has(instant):
-    sink = {}
-    tools = {t.name: t for t in at.architect_tools(sink, assets=True)}
-    assert "search_assets" in tools and "search_assets" not in {t.name for t in at.architect_tools({})}
-    part = {"name": "barrel", "method": "asset", "dimensions": {"height": 0.9}}
-    out = tools["submit_plan"].fn({"plan": {"parts": [{**part, "asset": "polyhaven/nope"}]}})
-    assert "not in the catalogue" in out["error"]
-    assert tools["submit_plan"].fn({"plan": {"parts": [{**part, "asset": "polyhaven/Barrel_01"}]}})["ok"]
-    assert pipeline.asset_parts(sink["plan"]) == ["barrel"]
-
-
 # --- the game-ready export (Blender) -----------------------------------------------------
 
 @pytest.mark.blender
@@ -342,53 +327,6 @@ def _round(tmp_path, spec=None, parts=("body", "handle")):
                           spec=spec or {"object": "mug", "use": "game"}, plan=plan)
 
 
-def test_a_game_asset_is_scored_by_the_game_rubric_and_a_render_by_the_old_one():
-    game = at.load_rubric(None, {"use": "game"})
-    plain = at.load_rubric(None, {"use": "render"})
-    assert {c["id"] for c in game["criteria"]} == {c["id"] for c in plain["criteria"]}  # scores stay comparable
-    assert "product photo" in json.dumps(plain)
-    assert "product photo" not in " ".join(c["guide"] for c in game["criteria"])
-    assert at.rubric_file({"kind": "shell", "template": "car"}, {"use": "game"}) == config.SHELL_RUBRICS["car"]
-    weights = {c["id"]: c["weight"] for c in game["criteria"]}
-    assert weights["proportions"] > weights["materials"]
-
-
-def test_the_critic_can_send_a_change_to_the_plan_and_must_check_the_researchs_proportions(tmp_path):
-    spec = {"object": "mug", "use": "game", "research": {"proportions": ["handle 14 x 10 mm", "wall 4 mm"]}}
-    rnd = _round(tmp_path, spec)
-    tools = {t.name: t for t in at.critic_tools(rnd, {"turntable": "t.jpg", "turntable_large": ["a.jpg", "b.jpg"]})}
-    assert tools["view_renders"].fn({})["_images"] == ["a.jpg", "b.jpg"]  # the large views replace the small sheet
-    scores = {"silhouette": 7, "parts": 5, "proportions": 7, "materials": 7, "surface": 7}
-    change = [{"target": "plan", "change": "add a saucer part 150 mm across under the mug", "short": "Add a saucer",
-               "criterion": "parts"}]
-    out = tools["submit_review"].fn({"scores": scores, "summary": "s", "changes": change})
-    assert "accuracy" in out["error"] and out["proportions"] == {1: "handle 14 x 10 mm", 2: "wall 4 mm"}
-    accuracy = [{"item": 1, "met": True, "measured": "14.1 x 10 mm"}, {"item": 2, "met": False, "measured": "6 mm"}]
-    out = tools["submit_review"].fn({"scores": scores, "summary": "s", "changes": change, "accuracy": accuracy})
-    assert out["ok"] and rnd.sink["review"]["accuracy"] == accuracy
-    notes = pipeline._route_changes(rnd.sink["review"], {"checks": {"gates": {}}, "measure": {}}, ["body", "handle"])
-    assert notes["plan"] == ["add a saucer part 150 mm across under the mug"]
-    assert pipeline._role_of("plan") == "architect"
-
-
-def test_a_plan_change_goes_to_the_architect_before_the_builders(monkeypatch):
-    plan = {"parts": [{"name": "body"}]}
-    new = {"parts": [{"name": "body"}, {"name": "saucer"}]}
-    asked = {}
-
-    async def fake_change(project, spec, old, text, library):
-        asked["text"] = text
-        return new, {"saucer"}
-
-    monkeypatch.setattr(pipeline, "_architect_change", fake_change)
-    notes = {"plan": ["add a saucer"], "body": ["taller"]}
-    got, rebuild = asyncio.run(pipeline._plan_changes("mug", {}, plan, notes, {"body"}, None))
-    assert got is new and rebuild == {"body", "saucer"} and "add a saucer" in asked["text"]
-    assert "plan" not in notes and notes["assembly"] and notes["materials"]
-    same, kept = asyncio.run(pipeline._plan_changes("mug", {}, plan, {"body": ["x"]}, {"body"}, None))
-    assert same is plan and kept == {"body"}
-
-
 def test_a_builder_is_held_to_three_percent_a_second_attempt_and_the_references(tmp_path):
     measure = {"parts": [{"size": [0.1, 0.1, 0.0965], "faces": 10, "islands": 1, "non_manifold_edges": 0}]}
     report = checks.part_report(measure, {"width": 0.1, "depth": 0.1, "height": 0.1})
@@ -410,17 +348,6 @@ def test_a_builder_is_held_to_three_percent_a_second_attempt_and_the_references(
     assert finish.fn({"notes": "done", "research_check": check})["ok"]
 
 
-def test_the_architect_must_give_every_research_feature_a_part():
-    sink = {}
-    submit = {t.name: t for t in at.architect_tools(sink, features=["rim", "foot ring"])}["submit_plan"]
-    plan = {"parts": [{"name": "body", "method": "k.vessel", "dimensions": {}}],
-            "research_features": [{"feature": 1, "part": "body"}, {"feature": 2, "part": "nowhere"}]}
-    out = submit.fn({"plan": plan})
-    assert out["features"] == {2: "foot ring"} and "plan" not in sink
-    plan["research_features"][1]["part"] = "body"
-    assert submit.fn({"plan": plan})["ok"] and sink["plan"] is plan
-
-
 def test_the_main_part_goes_to_the_lead_builder_and_a_scene_has_none(tmp_path, monkeypatch):
     rnd = _round(tmp_path, parts=("handle", "body"))  # body is the larger
     assert pipeline._lead_part(rnd.plan, rnd.spec) == "body"
@@ -437,17 +364,8 @@ def test_the_main_part_goes_to_the_lead_builder_and_a_scene_has_none(tmp_path, m
     assert calls["body"]["caps"] == config.caps("lead_builder") and "model" not in calls["handle"]
 
 
-def test_a_game_assets_parts_have_triangle_shares_that_fit_and_a_builder_keeps_to_its_share(tmp_path):
-    sink = {}
-    submit = {t.name: t for t in at.architect_tools(sink, budget=5000)}["submit_plan"]
-    part = {"name": "body", "method": "k.vessel", "dimensions": {}}
-    assert "no `triangles` share" in submit.fn({"plan": {"parts": [dict(part)]}})["error"]
-    sink.clear()
-    assert "over the model's limit" in submit.fn({"plan": {"parts": [{**part, "triangles": 9000}]}})["error"]
-    assert submit.fn({"plan": {"parts": [{**part, "triangles": 9000}]}})["ok"]  # asked once, then accepted
-    sink.clear()
-    assert submit.fn({"plan": {"parts": [{**part, "triangles": 4000}]}})["ok"]
-
+@pytest.mark.blender
+def test_a_car_parts_builder_keeps_to_its_triangle_share(tmp_path):
     rnd = _round(tmp_path)
     rnd.plan["parts"][0].update({"triangles": 600, "count": 4})
     rnd.files.write("parts/body.py", "def build():\n    pass\n")  # a part being changed: no second-attempt rule
@@ -457,6 +375,7 @@ def test_a_game_assets_parts_have_triangle_shares_that_fit_and_a_builder_keeps_t
     assert "1600 triangles over its 4 copies" in out["error"] and "share of the model's limit is 600" in out["error"]
     rnd.part_reports["body"] = {"triangles": 200}                   # 800: within half over the share
     assert finish.fn({"notes": "done"})["ok"]
+
 
 
 def test_a_proportion_names_its_source_and_a_guess_is_kept_apart(monkeypatch):
@@ -498,27 +417,20 @@ def test_a_proportion_names_its_source_and_a_guess_is_kept_apart(monkeypatch):
     assert submit.fn(research(published, unverified=["hood length, guess: 1.6 m"]))["ok"]
 
 
-def test_guesses_never_reach_the_spec_as_facts_and_the_critic_is_told_they_are_guesses(tmp_path):
+@pytest.mark.real_judge
+def test_guesses_never_reach_the_spec_or_the_acceptance_list_as_facts(monkeypatch):
     import inspect
+    from modelgen import judge
     source = inspect.getsource(pipeline._brief)
     assert '"unverified"' in source and "never copy one into the spec" in source
-    spec = {"object": "bus", "use": "game", "family": "vehicle",
-            "research": {"proportions": ["hood ends at 14% [measured on a kept photo]"],
-                         "unverified": ["hood height, guess: 1.4 m"]}}
-    rnd = _round(tmp_path, spec)
     seen = {}
 
     async def fake_run_agent(agent, prompt, tools, **kw):
         seen["prompt"] = prompt
-        rnd.sink["review"] = {"scores": {}, "summary": "", "changes": [], "score": 0}
+        return runner.RunResult(agent=agent, ok=False, error="no")
 
-    import modelgen.pipeline as pl
-    old = pl.runner.run_agent
-    pl.runner.run_agent = fake_run_agent
-    try:
-        asyncio.run(pipeline._critic(rnd, {"checks": {"gates": {}}, "sheets": {}}, None))
-    finally:
-        pl.runner.run_agent = old
-    assert "Guessed, not known" in seen["prompt"] and "hood height, guess: 1.4 m" in seen["prompt"]
-    assert "1. hood ends at 14% [measured on a kept photo]" in seen["prompt"]
-
+    monkeypatch.setattr(judge.runner, "run_agent", fake_run_agent)
+    research = {"proportions": ["hood ends at 14% [measured on a kept photo]"], "unverified": ["hood height, guess: 1.4 m"]}
+    with pytest.raises(judge.JudgeError):
+        asyncio.run(judge.ensure_acceptance(db.create_project("bus", "a bus")["name"], "a bus", research))
+    assert "hood height, guess: 1.4 m" in seen["prompt"] and "never give one of them as a size's source" in seen["prompt"]

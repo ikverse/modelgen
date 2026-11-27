@@ -77,9 +77,10 @@ CHARACTER_LABELS = {"character_face": "face, front", "character_relaxed_front": 
                     "character_hand_left": "left hand", "character_hand_right": "right hand"}
 
 
-def final_steps(out_dir, car=False, motion=False, views=(), studio=None, character=False):
+def final_steps(out_dir, car=False, motion=False, views=(), studio=None, character=False, features=()):
     """views: a family's flat views, rendered as one more set; studio: "vehicle" for the car studio;
-    character: a person's own pictures too (the face from the front, standing at ease, the hands)."""
+    character: a person's own pictures too (the face from the front, standing at ease, the hands);
+    features: [{label, lo, hi}], one close-up each (the acceptance list's features, measured)."""
     size = int(config.get("render", "size", 768))
     samples = int(config.get("render", "samples", 96))
     common = {"kind": "render", "dir": str(out_dir), "size": size, "samples": samples, "studio": studio}
@@ -99,7 +100,25 @@ def final_steps(out_dir, car=False, motion=False, views=(), studio=None, charact
         steps.append({**frames_step(out_dir), "studio": studio})
     if character:
         steps.append({**common, "set": "character_views", "key": "character", "label": "render the face, pose and hands"})
+    if features:
+        steps.append({**common, "set": "features", "boxes": [dict(b) for b in features],
+                      "label": "render a close-up of each listed feature"})
     return steps
+
+
+def feature_steps(out_dir, features, studio=None):
+    """Only the listed features' close-ups (a version rendered before they were known)."""
+    size = int(config.get("render", "size", 768))
+    samples = int(config.get("render", "samples", 96))
+    return [{"kind": "render", "dir": str(out_dir), "size": size, "samples": samples, "studio": studio,
+             "set": "features", "boxes": [dict(b) for b in features], "label": "render a close-up of each listed feature"}]
+
+
+def feature_sheet(paths, out_dir, features):
+    """The listed features' close-ups as one labelled sheet (sheet_features.jpg), or None."""
+    labels = [str(b.get("label") or "")[:44] for b in features][:len(paths)]
+    return contact_sheet(paths, Path(out_dir) / "sheet_features.jpg", columns=min(3, max(1, len(paths))), tile=448,
+                         labels=labels)
 
 
 def contact_sheet(paths, out_path, columns=None, tile=384, labels=None):
@@ -155,7 +174,7 @@ def reference_pairs(reference_views, references, renders_by_view):
 
 
 async def render_version(blend_path, out_dir, car=False, reference_views=None, references=(), motion=False,
-                         views=(), studio=None, character=False):
+                         views=(), studio=None, character=False, features=()):
     """Render the final sets of a saved version and build its contact sheets. A car also gets its car
     views and, with reference images paired to views, a sheet of each reference beside its view; a
     model with motion gets a strip of frames across one loop; a character its face, a relaxed pose
@@ -163,7 +182,7 @@ async def render_version(blend_path, out_dir, car=False, reference_views=None, r
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     result = await blender.run_job_async(final_steps(out_dir, car=car, motion=motion, views=views, studio=studio,
-                                                     character=character),
+                                                     character=character, features=features),
                                          open_blend=blend_path)
     renders = result.outputs.get("renders", {}) if result.ok else {}
     sheets = {}
@@ -198,6 +217,9 @@ async def render_version(blend_path, out_dir, car=False, reference_views=None, r
     if frames:
         sheets["motion"] = contact_sheet(frames, out_dir / "sheet_motion.jpg", columns=3,
                                          labels=frame_labels(frames))
+    shots = renders.get("features") or []
+    if shots:
+        sheets["features"] = feature_sheet(shots, out_dir, list(features))
     own = renders.get("character") or []
     if own:
         sheets["character"] = contact_sheet(own, out_dir / "sheet_character.jpg", columns=min(3, len(own)), tile=512,

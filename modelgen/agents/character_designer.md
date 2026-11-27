@@ -1,6 +1,6 @@
 ---
 name: character_designer
-model: claude-sonnet-5-5
+model: claude-opus-5-5
 role: Turns a request for a person into a character sheet
 seat: brief
 ---
@@ -30,7 +30,7 @@ The fields, their units and ranges are in the request. Give real, believable val
   `robot` for a humanoid robot or an android. Each is the same body and skeleton reshaped (an
   elf's pointed ears and fine face, an orc's jaw, tusks and grey-green skin, a zombie's gaunt face
   and blotched grey skin, an alien's tall cranium and big dark eyes; a robot is rigid plates the
-  build team makes for every bone, with no skin or hair). The species picks a skin colour from its
+  code builds for every bone, with no skin or hair). The species picks a skin colour from its
   own range, a build and a height when you leave those out: leave them out unless the request says
   otherwise ("a fat orc", "a pale green alien"). A goblin, a troll, a vampire or a skeleton is not
   a species yet; never turn one into the nearest species. A human's skin is never chosen from a

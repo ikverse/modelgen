@@ -235,6 +235,13 @@ button.vcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .bar .good { background: var(--done); } .bar .meh { background: var(--wait); }
 .changes { margin: 0 0 12px; padding-left: 18px; }
 .changes li { padding: 2px 0; }
+.checklist { list-style: none; margin: 6px 0 12px; padding: 0; }
+.checklist li { padding: 2px 0 2px 14px; position: relative; }
+.checklist li::before { content: ''; position: absolute; left: 0; top: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--mu, #888); }
+.checklist li.ck-present::before { background: #3c9a5f; }
+.checklist li.ck-faint::before, .checklist li.ck-crude::before, .checklist li.ck-judged::before { background: #c9a227; }
+.checklist li.ck-missing::before, .checklist li.ck-off::before { background: #c0463b; }
+.ck-id { display: inline-block; min-width: 2.2em; }
 .changes.clist { list-style: none; padding-left: 0; }
 .changes summary, .changes-card > summary { list-style: none; display: flex; align-items: flex-start; gap: 6px; cursor: pointer; border-radius: 6px; transition: color .15s; }
 .changes summary::-webkit-details-marker, .changes-card > summary::-webkit-details-marker { display: none; }

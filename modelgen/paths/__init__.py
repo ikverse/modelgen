@@ -36,8 +36,9 @@ class SheetPath:
         plan kind's `path`, unless sheet_key / source say otherwise.
     family: the object family its models belong to (families.py): their triangle limit, flat views,
         studio light and the team's rules for custom parts. `family_entry` adds to or creates it:
-        {what, words, budget, views, studio, plan, build, materials, review, kit}. Its `words` are
-        how a request in plain words finds the path (families.guess).
+        {what, words, budget, views, studio, plan, build, materials, kit}. Its `words` are
+        how a request in plain words finds the path (families.guess). Every path's models are judged by
+        the one critic (tools/review.py): a path has no rubric or critic words of its own.
     clean(raw) -> (sheet, assumed): the sheet checked and filled in; raises SheetError naming the
         field. `assumed` lists what was filled in, in plain words.
     scripts(sheet, detail) -> {relative path: code}: "parts/<name>.py" (each with build()),
@@ -59,12 +60,10 @@ class SheetPath:
     noun: Optional[str] = None              # what one is called in messages ("building"); name by default
     sheet_key: Optional[str] = None
     source: Optional[str] = None
-    rubric: Optional[str] = None            # a rubric file in modelgen/ (rubric_building.yaml); else the game rubric
     before_library: bool = False            # tried before the ready-made catalogue (a creature) or after it
     plan_entries: Optional[Callable] = None  # sheet -> the plan's part entries; else one per part script
     checks: Optional[Callable] = None       # (sheet, measure, report) -> {gate: {pass, detail}, "warnings": [...]}
-    review: str = ""                        # what the critic is told about this kind of object
-    targets: tuple = TARGETS                # what the critic's changes may be about (words for the designer)
+    targets: tuple = TARGETS                # what a sheet change may be about (words for the designer)
     size: Optional[Callable] = None         # sheet -> (width, depth, height) in metres, for the size gate
     key: Optional[Callable] = None          # sheet -> a key that is the same for the same model
     kinds: Optional[Callable] = None        # () -> what GET /v1/kinds shows (types, styles); else the schema
@@ -73,6 +72,13 @@ class SheetPath:
     # dog" is the creature path's, not the team's); False: its family word is ours but the path cannot
     # make it ("a table lamp" is no table), so it is handed on to the team; None: the family decides
     accepts: Optional[Callable] = None
+    # sheet -> the inventory rows of what the code builds from it (tools/inventory.py): every named
+    # feature with its pieces, box, surface and colour. The acceptance list is checked against it, and
+    # the critic may only call a feature missing when no row makes it.
+    inventory: Optional[Callable] = None
+    # () -> the features this path's code can build at all, in plain words (what the designer may
+    # promise); the acceptance list's items no word here covers are gaps, known before any build
+    can_make: Optional[Callable] = None
 
     def __post_init__(self):
         self.noun = self.noun or self.name.replace("_", " ")
@@ -86,6 +92,15 @@ class SheetPath:
         code = code if code is not None else self.scripts(sheet, "full")
         return [{"name": Path(rel).stem, "description": f"built by the {self.noun} path from its sheet"}
                 for rel in sorted(code) if rel.startswith("parts/")]
+
+    def inventory_of(self, sheet):
+        """What the code builds from this sheet, by feature; [] when the path cannot say."""
+        if self.inventory is None:
+            return []
+        try:
+            return list(self.inventory(sheet) or [])
+        except Exception:
+            return []
 
     def sheet_key_of(self, sheet):
         if self.key:
@@ -176,10 +191,14 @@ def unregister(name):
         families.remove_path(path)
 
 
+ALWAYS_ON = ("forms",)  # where every object no kit makes is built: never off, so nothing falls to an old build
+
+
 def enabled(path):
-    """A path can be turned off in config.yaml: `paths: {<name>: false}`."""
+    """A path can be turned off in config.yaml: `paths: {<name>: false}` (its requests then go to the
+    ready-made catalogue and then the forms path). The forms path is always on."""
     from .. import config
-    return bool(config.get("paths", path.name, True))
+    return path.name in ALWAYS_ON or bool(config.get("paths", path.name, True))
 
 
 def for_text(text, early):

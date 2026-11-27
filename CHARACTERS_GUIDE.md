@@ -161,5 +161,6 @@ Every character is measured before it is kept: its height, standing on the floor
 skeleton, every vertex skinned to at most four bones, skin that does not tear in test poses,
 clothes covering the skin at rest, in test poses and as each clip plays (`clothes_cover_moving`,
 hands left out), hair covering the scalp, feet that stay planted in the loops, and an idle stance
-with the feet under the hips. A job can also ask for the critic's review (`review: true`): a score
-and its words only, judged against photos of real people like the character.
+with the feet under the hips. A job can also ask for the one critic's review (`review: true`): its
+acceptance list, three independent reviews and their verdict (see API.md, Reviews), judged against
+photos of real people like the character; one version only.

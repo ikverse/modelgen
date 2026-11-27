@@ -11,6 +11,7 @@ the team decide as before (a figure may turn out to be a person).
 
 from ..paths import SheetPath
 from ..tools import creature as c
+from ..tools import inventory
 
 GUIDE = """- Pick the `type` closest to the request (dragon, wyvern, minotaur, golem, robot, slime...): it
   sets the body plan and the usual looks. Then change only what the request asks for: a fire dragon gets red
@@ -24,11 +25,6 @@ GUIDE = """- Pick the `type` closest to the request (dragon, wyvern, minotaur, g
 - No faces or marks of a known character or brand: an original creature in the type's general look.
 - A piece the sheet cannot make (a saddle, a rider, armour plates, a held weapon) is a custom part."""
 
-REVIEW = """- Judge the outline first: from the side the body plan must read at once (four legs and wings for a dragon,
-  the neck, the tail), from the front both sides must match.
-- Check the proportions against the type's usual ones: head size, neck and tail length, wingspan, leg thickness.
-  Ask for a change with the measure's name and the share you see ("measures.neck 0.6").
-- Every joint must be closed (no gap where a leg, a wing or the tail meets the body) and the feet on the ground."""
 
 WORDS = (r"dragons?(?! ?ball)|monsters?|creatures?|(?<!humanoid )robots?|mechs?|wyverns?|gr[iy]ff?[io]ns?|gryphons?|hippogriffs?|hydras?|krakens?|basilisks?|chimeras?|manticores?|"
          r"beasts?|minotaurs?|demons?|devils?|imps?|fiends?|golems?|liches?|"
@@ -58,5 +54,7 @@ PATH = SheetPath(
     name="creature", family="creature", clean=c.clean, scripts=c.scripts, describe=c.describe, schema=c.schema,
     family_entry={"what": "a creature that is not a person or a real animal: dragon, monster, mummy, skeleton, robot "
                           "beast, golem", "words": WORDS, "budget": 15000, "kit": []},
-    guide=GUIDE, review=REVIEW, checks=c.checks, kinds=c.kinds,
-    plan_entries=c.plan_entries, before_library=True, accepts=_accepts, targets=("shape", "proportions", "details", "materials"))
+    guide=GUIDE, checks=c.checks, kinds=c.kinds,
+    plan_entries=c.plan_entries, before_library=True, accepts=_accepts, targets=("shape", "proportions", "details", "materials"),
+    inventory=lambda sheet: inventory.creature(sheet, c.layout(sheet)),
+    can_make=lambda: inventory.vocabulary("creature", [{"type": t} for t in c.kinds()["types"]]))

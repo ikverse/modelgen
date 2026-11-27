@@ -23,6 +23,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+from . import features
 from . import helpers as h
 from . import kits as k
 from . import materials as m
@@ -179,6 +180,7 @@ def build_part(spec):
         _bake(obj)
         if piece["kind"] not in OWN_SLOTS:
             _set_slot(obj, piece.get("slot") or "body")
+        features.record(obj, spec.get("name"), piece.get("feature"), piece.get("slot"))
         obj.data.transform(Matrix.Translation(-at))
         obj[h.NO_BEVEL_KEY] = 1
         out.append(obj)

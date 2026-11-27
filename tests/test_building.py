@@ -39,7 +39,7 @@ def test_the_hardest_cases_are_closed_solids_within_the_limit(file):
 
 def test_the_path_is_registered_and_found_by_its_words():
     path = paths.get("building")
-    assert path is not None and path.family == "building" and path.rubric == "rubric_building.yaml"
+    assert path is not None and path.family == "building" and not hasattr(path, "rubric")  # judged by the one critic
     assert families.guess("a Mamluk mosque with a dome and one minaret") == "building"
     assert families.guess("an Amsterdam canal house") == "building"
     kinds = path.catalogue()

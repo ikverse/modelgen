@@ -1,7 +1,7 @@
 # ModelGen: the missing object paths
 
-Research and design, written 2026-11-24. Nothing here is built yet. Each stage below is a change
-list that needs its own "approve" before any source file is edited.
+Research and design, written 2026-11-24; the stages are built (each section says so). The section
+"One critic, and no old build for objects" says how every model is judged and routed today.
 
 Covers: buildings, environment (scenes with terrain), non-car vehicles, creatures and stylised
 characters, furniture, general props, devices. Cars, people, real animals, containers and
@@ -173,6 +173,65 @@ Branch `claude/objects-joining-3d5794`. Each batch had its own approved change l
 - People: the waistband's weights above, and the "muscular" body lacks definition.
 - Devices: `offset_block` is the phone back least like any maker's, so it suits being the default
   (`corner_pill` is the closest to real makers, `twin_stack` holds two lenses at most).
+
+## One critic, and no old build for objects (as built, 2026-11-27)
+
+This replaces what the stages below say about the critic, rubrics, the team building custom parts,
+and requests that "stay with the team". Where a stage below says otherwise, this section is right.
+
+**Routing.** An object request is built by code from a sheet, always: the mechanism tools, the
+character path, the pack animals, the nine sheet paths (building, environment, vehicle, creature,
+furniture, prop, device, container, forms) or a ready-made model. What no kit makes goes to the
+**forms path** (`paths/forms.py`, `tools/forms_sheet.py`, `agents/forms_designer.md`): the object as
+parts, each one tested form (turned, lofted, box, tube, cylinder, ball, slab, ring) with real sizes,
+a surface and an optional mirror. It cannot be switched off; a switched-off path's requests go to
+the catalogue and then forms; "build it from scratch" means "not ready-made". Containers have their
+own path on the vessel and handle kit (`paths/container.py`, `tools/container.py`). Custom parts of
+any path, a character's pieces and a mechanism's parts with no tool are each a forms sheet the forms
+designer writes and code builds (`pipeline._forms_piece`). The architect agent is gone
+(`agents/architect.md` deleted); the builder, assembler, materials, animator, librarian, router and
+brief agents remain for **cars only** (the car builder, `pipeline._run` after `is_car_build`).
+
+**What a build records.** Every path names what its code builds (`SheetPath.inventory`,
+`tools/inventory.py`): one row per feature with its pieces, its box (measured on its own pieces in
+the Blender run: `bpy_lib/features.py`, measure.json `features`), its surface and colour, and
+whether it can be seen (too small, too shallow or too close in colour to what it sits on).
+`SheetPath.can_make` lists every feature name the path's code can make.
+
+**The acceptance list** (`tools/acceptance.py`, `agents/acceptance.md`, `acceptance.json` in the
+project and every version): written before the designer runs, from the request and the research,
+about the real object: 8 to 15 features, the key sizes (ranges in metres, each with its source), the
+colours, the pose. Only the person's words add to it. The acceptance agent matches each feature to
+the inventory rows that make it; a feature nothing makes is a gap, logged to `data/sheet_gaps.jsonl`
+(with its kind and feature, once per project) and told before anything is built, and the designer
+gets one chance to make it with the sheet.
+
+**Measured before rendering.** After the one Blender run the listed sizes and colours are measured
+(`acceptance.table`); while the designer's fixes raise the measured result the model is built again
+with no render and no review (`paths.measured_fixes`). The size gate holds the model to the list's
+real sizes (a vehicle's spec used to copy its size from the model), and custom parts that float,
+pass through the model unattached or wear no material fail `custom_parts_fit`.
+
+**The one critic** (`agents/critic.md`, `review_kinds.yaml`, `tools/review.py`, `judge.py`). Every
+kind (objects, scenes, cars, people, mechanisms, ready-made models) is scored the same way:
+silhouette 3 and clean build 2 judged; proportions 3, features 2 and colours 1 computed from the
+measurements; a kind adds only data (a person's face and rig, a mechanism's meshing and motion, a
+car's six areas). Three reviewers look independently at the turntable, the flat views and one
+close-up per listed feature; each marks every feature present, faint, crude or missing with the
+picture it saw it on. A built feature cannot be "missing" and an unbuilt one cannot be "present"
+(refused once, then corrected), and a reviewer never gives a size. The middle score and the middle
+mark are taken. The verdict: the sheet changes (measured ones, and judged ones two reviewers agree
+on, each tied to an item F3, S2, C1...), the kit's gaps, and pass or fail (every gate, every must
+feature, the pass mark). A failed hard gate caps the whole score (`score_caps` in
+review_kinds.yaml), and a pose the request names is a feature of the list the critics mark. A
+further round is built only while the measured result rises.
+`review.json` keeps scores, score, summary, changes, tool_faults and areas, and adds the verdict,
+the acceptance results, the three reviews and the measured score.
+
+**Calibration** (`python -m modelgen.calibrate`, `tests/calibration/`): fourteen saved real-job
+versions reviewed again against fixed lists, with rules the critic must hold (same version twice
+within two points, identical models alike, the broken excavator at 30 or less, the right order, no
+"missing" for built features). Its report proposes the pass mark.
 
 ## How to run a stage (read first)
 

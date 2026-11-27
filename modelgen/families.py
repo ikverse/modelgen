@@ -47,11 +47,6 @@ FAMILIES = {
         "materials": (
             "- The body carries the slots `outside` and `inside`: fill each with `m.assign_slot(obj, slot, "
             "material)`. `m.assign` would wipe both and paint the inside like the outside."),
-        "review": (
-            "- Look into the opening: there must be a real hollow with the inner wall and floor visible, a rim "
-            "rounded and flush with the wall, and a handle that flows into the body. A flat disc just below the "
-            "rim, a ring wider than the wall, or a notch or knob where the handle joins are faults of the part's "
-            "construction: ask for the body to be rebuilt as one vessel, not for numbers to be nudged."),
     },
     "device": {
         "what": "a cased electronic device: phone, tablet, laptop, TV, monitor, console, handheld, camera, speaker, "
@@ -90,10 +85,6 @@ FAMILIES = {
             "- A screen that is on takes `m.screen`; a lens or dark cover takes `m.window_glass`; moulded cases "
             "take `m.plastic` with a roughness of 0.4 to 0.6. Kit pieces carry slots: fill them with "
             "`m.assign_slot`."),
-        "review": (
-            "- Check the case is one piece with no step where halves meet, that every button sits in a well, and "
-            "that the back and sides have their details. The screen must read as a screen (lit or a dark glass "
-            "with a bezel), never a blank black slab."),
     },
     "furniture": {
         "what": "furniture: chair, table, desk, shelf, cabinet, bed, sofa, stool, wardrobe",
@@ -111,7 +102,6 @@ FAMILIES = {
             "- Say each wooden part's grain direction (along its length) for the materials agent."),
         "build": "- Round or chamfer every board edge yourself (2 to 3 mm); taper legs; keep joints tight (parts touch).",
         "materials": "- One `m.wood` per grain direction (`grain_axis` along each part's length), grain_scale 8 to 14.",
-        "review": "- Judge the thicknesses against real furniture: legs or tops that are too fat read as a toy.",
     },
     "building": {
         "what": "a building: house, tower, shop, church, barn, castle, garage, apartment block",
@@ -141,9 +131,6 @@ FAMILIES = {
             "- Walls: `m.brick`, `m.concrete` or `m.stone`; roofs: `m.roof_tiles`; window panes: `m.window_glass` "
             "(dark and opaque; `m.glass` shows the empty inside as white). Kit parts carry slots (`wall`, "
             "`reveal`, `frame`, `glass`, `sill`, `door`, `roof`...): fill them with `m.assign_slot`."),
-        "review": (
-            "- Walk round it: the flat views sheet shows all four sides. Every side must have its openings; glass "
-            "must be dark, set back in a reveal; brick must read as brick at turntable distance (not pink)."),
     },
     "scene": {
         "what": "several objects on a ground: park, playground, street corner, plaza, garden, courtyard, diorama",
@@ -167,9 +154,6 @@ FAMILIES = {
             "- Grounds: `m.grass`, `m.concrete`, `m.rubber`, `m.stone`; crowns `m.foliage`. Kit props carry slots "
             "(`trunk`, `leaves`, `wood`, `metal`, `post`, `rail`, `lamp`): fill them with `m.assign_slot`. A part "
             "that is a ready-made model keeps its own textures; leave it alone."),
-        "review": (
-            "- Judge the props from the close-ups, not only the wide views: lollipop trees, slab benches and "
-            "ribbon-thin slides are faults. Check scale between props (a bench against a tree against a fence)."),
     },
     "vehicle": {
         "what": "a wheeled vehicle that is not a car: bus, truck, train, locomotive, tram, tractor, trailer, "
@@ -223,14 +207,6 @@ FAMILIES = {
             "and `lamp_clear` (`m.lamp` in red, amber and near-white). Fill every one with `m.assign_slot`; "
             "`m.assign` on the body would paint over its glass and lamps. Tyres are the wheel's `tyre` slot "
             "(`m.rubber`), rims its `rim` slot."),
-        "review": (
-            "- Use the flat side view to judge wheelbase, overhangs and wheel size against the real vehicle before "
-            "anything else. Look hard at the hood or nose: compare its share of the length, and its height "
-            "against the windshield, with the side-view photo; a hood that is too long or too tall is the first "
-            "change, with the length you see in the photo. Then the glass: every window, the windshield and the doors' panes must read as dark "
-            "glass sunk into the body, and red, amber and clear lamps must each be their own colour. Glass or "
-            "lamps that show the body's colour mean they were built as plates: ask for the body to be rebuilt "
-            "with them as openings (target `plan` when they are separate parts)."),
     },
     "person": {
         "what": "a person as a rigged, animated game character: any age from a baby to an old person, any sex and "
@@ -282,7 +258,6 @@ FAMILIES = {
             "raised hem or belt where they end, not a second shell."),
         "build": "- Keep forms soft (subdivision), sink each form 10 to 20 percent into its neighbour so no gap shows.",
         "materials": "- Matte, toy-like colours (`m.matte`, `m.plastic` at roughness 0.5 or more); no skin gloss.",
-        "review": "- Judge the silhouette and the pose first; then that no gap or floating piece shows at a joint.",
     },
     # A real animal, made by the animal path (tools.animals): a rigged, animated pack animal or the
     # four-legged skeleton. No words of its own here, so guess() never names it: the animal path
@@ -320,10 +295,6 @@ FAMILIES = {
             "- Gears and shafts carry the slots `tooth_face`, `hub` and `bore` (a shaft `shaft`): fill each with "
             "`m.assign_slot`. Machined steel is `m.brushed_metal` (roughness 0.3 to 0.45), brass a warm "
             "`m.brushed_metal`, a cast housing `m.painted` or `m.matte`. No rust or grime unless asked."),
-        "review": (
-            "- Judge tooth shape and meshing first: involute flanks, the tooth count and depth of the sheet, teeth "
-            "sitting in each other's gaps all through the motion strip, never cutting into or floating off their "
-            "mate (the mesh check measures this). Then speeds and directions, then proportions, then the look."),
     },
     "general": {
         "what": "anything else", "words": "", "budget": 12000, "kit": [],
@@ -611,11 +582,14 @@ def of(spec):
 
 
 def rules(family, role):
-    """This family's rules for one role (plan, build, materials, review) as a prompt section, or ""."""
+    """This family's rules for one role (plan, build, materials) as a prompt section, or "". The review
+    has no family rules: every model is judged by the one critic against its acceptance list."""
     text = (FAMILIES.get(family) or {}).get(role)
     if not text:
         return ""
-    title = {"plan": "planning", "build": "building", "materials": "the materials", "review": "the review"}[role]
+    title = {"plan": "planning", "build": "building", "materials": "the materials"}.get(role)
+    if title is None:
+        return ""
     return f"## This is a {family}: rules for {title}\n{text}\n"
 
 

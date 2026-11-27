@@ -50,11 +50,15 @@ def get(section, key, default=None):
     return (settings().get(section) or {}).get(key, default)
 
 
+NO_CAP_USD = 50.0  # the most ClaudeIn lets one run spend: cost never holds a run back (the user's own rule)
+
+
 def caps(agent_name):
-    """The turn and dollar caps for one run of this agent."""
+    """The turns one run of this agent may take (config.yaml `caps`). There is no dollar cap: every
+    run gets the most ClaudeIn allows, so cost never stops an agent before its work is done."""
     table = settings().get("caps") or {}
-    base = {"max_turns": 12, "max_budget_usd": 1.0, **(table.get("default") or {})}
-    return {**base, **(table.get(agent_name) or {})}
+    turns = {**{"max_turns": 12}, **(table.get("default") or {}), **(table.get(agent_name) or {})}["max_turns"]
+    return {"max_turns": int(turns), "max_budget_usd": NO_CAP_USD}
 
 
 def blender_path():

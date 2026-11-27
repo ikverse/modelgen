@@ -19,12 +19,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import budget, change_router, config, db, families, runner
+from . import budget, change_router, config, db, families, judge, runner
 from . import paths as path_registry
 from .bpy_lib.shells import car_sheet
 from .tools import agent_tools as at
 from .tools import animals, asset_catalog, blender, car_library, car_request, character, checks, mechanism, render
-from .tools import sheet_paths
+from .tools import acceptance, sheet_paths
 from .tools import clips as clip_lib
 from .tools.files import ProjectFiles
 from .tools.library import Library
@@ -201,7 +201,7 @@ def _saved_sheets(renders):
     critic's tools take them."""
     sheets = {}
     for name in ("turntable", "wireframe", "closeups", "car_views", "reference_pairs", "family_views", "motion",
-                 "character", "clips"):
+                 "character", "clips", "features"):
         f = renders / f"sheet_{name}.jpg"
         if f.is_file():
             sheets[name] = str(f)
@@ -223,7 +223,7 @@ def _built_for_changes(project, number):
     return False
 
 
-async def _review_again(project, number):
+async def _review_again(project, number, sheets=None):
     """Have the critic review a built version again (one it could not review, or to check it anew):
     nothing is rebuilt; the version gets the new score and review."""
     v = db.get_version(project, number)
@@ -236,17 +236,16 @@ async def _review_again(project, number):
     plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
     rnd = Round(project=project, number=number, dir=folder, files=ProjectFiles(folder), spec=spec, plan=plan)
     found = json.loads(checks_file.read_text(encoding="utf-8"))
-    outcome = {"ok": True, "checks": found, "sheets": _saved_sheets(renders)}
+    outcome = {"ok": True, "checks": found, "sheets": {**_saved_sheets(renders), **(sheets or {})}}
     earlier = [x for x in db.versions(project) if x["number"] < number and x.get("review")]
     last_review = earlier[-1]["review"] if earlier else None
     prev_dir = version_dir(project, earlier[-1]["number"]) if earlier else None
     _phase(project, f"The critic is reviewing v{number} again", step="review", version=number)
     # a version built for the person's own changes was not built from the earlier change list: the
     # critic sees that list for what it is and marks none of it, as when the version was built
-    review = await _critic(rnd, outcome, last_review, prev_dir, judge=not _built_for_changes(project, number))
+    review = await _critic(rnd, outcome, last_review, prev_dir, judge_last=not _built_for_changes(project, number))
     reviewed = review.get("score") is not None
-    pass_score = float(config.get("loop", "pass_score", 80))
-    passed = reviewed and found["passed"] and review["score"] >= pass_score
+    passed = reviewed and review_passed(review, found)
     rnd.files.write("review.json", _json(review))
     db.update_version(project, number, score=review["score"], passed=int(passed),
                       review=review if reviewed else None)
@@ -258,6 +257,7 @@ async def _review_again(project, number):
     return {"ok": True, "version": number, "score": review["score"], "passed": passed, "summary": review["summary"],
             "changes": (review.get("changes") or [])[:3], "gates": found.get("gates"),
             "tool_faults": list(review.get("tool_faults") or []),
+            "verdict": review.get("verdict"), "measured_score": review.get("measured_score"),
             **({} if reviewed else {"not_reviewed": True})}
 
 STEPS = ["catalog", "research", "spec", "plan", "build", "assemble", "materials", "render", "review", "library"]
@@ -289,40 +289,40 @@ async def _run(project, request, changes, next_version=False):
         return {"ok": False, "error": "blender_missing"}
     proj = db.get_project(project)
     existing = db.versions(project)
-    sheet, custom = None, []  # a mechanism the team builds (a part has no tool): every agent gets its sheet
+    sheet, custom = None, []  # no object is planned for builder agents any more: these stay empty
     made = await _try_parts(project, request, changes, next_version)
-    if made is not None and made.get("team"):
-        sheet, custom = made["sheet"], made.get("custom") or []
-    elif made is not None:
+    if made is not None:
         return made
-    if sheet is None and _carried_sheet(project):  # a program sent a path's sheet: straight to its path
+    if _carried_sheet(project):  # a program sent a path's sheet: straight to its path
         made = await _try_sheet_path(project, request, changes, next_version, early=True)
         if made is not None:
             return made
-    if sheet is None:
-        made = await _try_character(project, request, changes, next_version)
-        if made is not None:
-            return made
-        made = await _try_animal(project, request, changes, next_version)
-        if made is not None:
-            return made
-        made = await _try_sheet_path(project, request, changes, next_version, early=True)
-        if made is not None:
-            return made
+    made = await _try_character(project, request, changes, next_version)
+    if made is not None:
+        return made
+    made = await _try_animal(project, request, changes, next_version)
+    if made is not None:
+        return made
+    made = await _try_sheet_path(project, request, changes, next_version, early=True)
+    if made is not None:
+        return made
     if uses_remix(project, request, changes or next_version):
         return await _run_remix(project, request, changes, next_version)
     made = await _try_library(project, request, changes, next_version)
     if made is not None:
         return made
-    if sheet is None:
-        made = await _try_sheet_path(project, request, changes, next_version, early=False)
-        if made is not None:
-            return made
-    # a ready-made model the person wants built by the team instead: a first build, with their words
+    made = await _try_sheet_path(project, request, changes, next_version, early=False)
+    if made is not None:
+        return made
+    if not is_car_build(project, request, bool(changes or next_version)):
+        # every object that is not a car: its own sheet path, or the forms path. No object is ever
+        # planned for builder agents writing Blender code by hand.
+        return await _try_forms(project, request, changes, next_version)
+    # a car: the car builder (shell architect, shell builder and the team's car stages)
     fresh = bool(existing) and library_asset(project, base_number(project)) is not None
     library = Library()
     start_from = None  # in next_version mode: the version this build starts from, to beat
-    judge = True  # the critic marks the last review's changes landed or not (not after the person's own changes)
+    judge_last = True  # the critic marks the last review's changes landed or not (not after the person's own changes)
 
     if (changes or next_version) and existing and not fresh:
         base = base_number(project)
@@ -346,17 +346,15 @@ async def _run(project, request, changes, next_version=False):
             else:
                 _handoff(project, "director", "architect", "your changes")
                 _phase(project, f"Planning the changes on top of v{base}", step="plan", base=base)
-                if at.shell_template(plan=plan):
-                    plan, rebuild = await _shell_architect_change(project, spec, plan, changes, library, base_dir)
-                    notes = {name: [note] for name in rebuild} | {"materials": [note]}  # the assembly follows the sheet
-                else:
-                    plan, rebuild = await _architect_change(project, spec, plan, changes, library)
-                    notes = {name: [note] for name in rebuild} | {"assembly": [note], "materials": [note]}
+                if not at.shell_template(plan=plan):
+                    raise PipelineError("only a car is planned for the car builder; this version's plan is not a car's")
+                plan, rebuild = await _shell_architect_change(project, spec, plan, changes, library, base_dir)
+                notes = {name: [note] for name in rebuild} | {"materials": [note]}  # the assembly follows the sheet
                 if at.has_motion(spec):
                     notes["motion"] = [note]
             # the person's own changes are built alone: the critic's open list waits for "Build next version"
             _, last_review = critic_notes_of(project, base, at.plan_parts(plan))
-            judge = False
+            judge_last = False
         else:
             _phase(project, f"Building the next version on top of v{base} with the critic's changes", step="plan",
                    base=base)
@@ -387,23 +385,26 @@ async def _run(project, request, changes, next_version=False):
                 return made
         if sheet:
             spec["mechanism_custom"] = custom
+        try:
+            _phase(project, "Writing down what the model must show", step="spec")
+            listing = await judge.ensure_acceptance(project, request, spec.get("research"),
+                                                    "car" if at.shell_template(spec=spec) else "object")
+            spec["acceptance"] = acceptance.lines(listing)
+        except judge.JudgeError as exc:
+            db.add_event("warning", project=project, agent="acceptance", data={"text": str(exc)})
         db.update_project(project, spec=spec, status="planning")
         _handoff(project, "brief", "architect", f"spec: {spec.get('object', 'the model')}")
-        if at.shell_template(spec=spec):
-            _phase(project, "Planning the car as one body from a sheet", step="plan", object=spec.get("object"))
-            plan = await _shell_architect(project, spec, library)
-        else:
-            _phase(project, "Planning how each part is built", step="plan", object=spec.get("object"))
-            plan = await _architect(project, spec, library)
-        if spec.get("mechanism"):
-            plan = with_tool_parts(plan, spec["mechanism"])
+        if not at.shell_template(spec=spec):
+            # the brief did not find a car after all: its words decide the path, as for any object
+            return await _try_forms(project, request, None, False)
+        _phase(project, "Planning the car as one body from a sheet", step="plan", object=spec.get("object"))
+        plan = await _shell_architect(project, spec, library)
         rebuild, notes, prev_dir, last_review = set(at.plan_parts(plan)), {}, None, None
     if rebuild or not prev_dir:
         _handoff(project, "architect", "builder", f"plan: {len(at.plan_parts(plan))} parts")
 
     db.update_project(project, spec=spec, status="building")
     max_rounds = max(1, int(config.get("loop", "max_rounds", 1)))
-    pass_score = float(config.get("loop", "pass_score", 80))
     best = None
     anchor = start_from  # the best version so far: a next round starts from it, never from a worse one
 
@@ -421,7 +422,7 @@ async def _run(project, request, changes, next_version=False):
         # checked against how they came out before, and an agent redoes one only when it has notes or
         # the check finds it no longer fits. `before` is read while the builders work.
         carried = bool(prev_dir) and all(rnd.files.exists(f) for f in ("assembly.py", "materials.py"))
-        before, sizes = None, {p: (rnd.part_reports.get(p) or {}).get("size_m") for p in todo}
+        before = None
         if todo:
             _phase(project, f"Builders are writing {len(todo)} part(s): {', '.join(todo)}", step="build",
                    version=n, parts=todo)
@@ -429,21 +430,10 @@ async def _run(project, request, changes, next_version=False):
                                              _stage_report(_round_of(project, prev_dir)) if carried else _none())
             _handoff(project, "builder", "assembler", f"{len(todo)} built part{'s' if len(todo) != 1 else ''}")
         asm_notes, assembled = list(notes.get("assembly", [])), False
-        if at.shell_template(plan=plan):
-            if todo or asm_notes or not rnd.files.exists("assembly.py"):
-                _phase(project, "Assembling the parts", step="assemble", version=n)
-                assembled = await _assemble_shell(rnd, asm_notes)
-        elif asm_notes or not rnd.files.exists("assembly.py"):
+        # a car's pieces are placed by its sheet: placed again (and checked) whenever a part changed
+        if todo or asm_notes or not rnd.files.exists("assembly.py"):
             _phase(project, "Assembling the parts", step="assemble", version=n)
-            await _assemble(rnd, asm_notes)
-            assembled = True
-        elif todo:
-            _phase(project, "Checking that the rebuilt parts still fit the model", step="assemble", version=n)
-            faults = await _assembly_faults(rnd) + _size_notes(rnd, todo, sizes)
-            if faults:
-                _phase(project, "Assembling the parts again", step="assemble", version=n)
-                await _assemble(rnd, faults)
-                assembled = True
+            assembled = await _assemble_shell(rnd, asm_notes)
         if todo or assembled:
             _handoff(project, "assembler", "materials", "the assembled model")
         if notes.get("materials") or not rnd.files.exists("materials.py"):
@@ -490,10 +480,10 @@ async def _run(project, request, changes, next_version=False):
         _handoff(project, "animator" if moved else "materials", "critic",
                  f"v{n} with {'motion' if moved else 'materials'}")
         _phase(project, "The critic is reviewing the renders", step="review", version=n)
-        review = await _critic(rnd, outcome, last_review, prev_dir, judge=judge)
-        judge = True  # a further round in this build works on this review's own changes
+        review = await _critic(rnd, outcome, last_review, prev_dir, judge_last=judge_last)
+        judge_last = True  # a further round in this build works on this review's own changes
         reviewed = review.get("score") is not None
-        passed = reviewed and outcome["checks"]["passed"] and review["score"] >= pass_score
+        passed = reviewed and review_passed(review, outcome["checks"])
         rnd.files.write("review.json", _json(review))
         # a version the critic could not review keeps no score and no review: "review again" can give it one
         db.update_version(project, n, status="done", score=review["score"], passed=int(passed),
@@ -709,8 +699,29 @@ async def _try_library(project, request, changes, next_version):
     db.add_event("version_done", project=project,
                  data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
     db.update_project(project, status="done" if found["passed"] else "needs_changes", base_version=n)
-    return {"ok": True, "library": True, "version": n, "score": None, "passed": found["passed"], "summary": summary,
-            "changes": [], "gates": found["gates"], "more": len(candidates) > 1}
+    return await _review_finished(project, {"ok": True, "library": True, "version": n, "score": None,
+                                            "passed": found["passed"], "summary": summary, "changes": [],
+                                            "gates": found["gates"], "more": len(candidates) > 1})
+
+
+async def _review_finished(project, out):
+    """The one critic's review of a version a code path finished (a ready-made model, a pack animal, a
+    mechanism), added to its outcome. A /v1 job is reviewed only when it asks (review: true): the same
+    numbers must give the same model there. Never fails the build."""
+    proj = db.get_project(project) or {}
+    if not out.get("ok") or (db.project_client(project) and not (proj.get("options") or {}).get("review")):
+        return out
+    try:
+        got = await _review_again(project, out["version"])
+    except Exception as exc:
+        db.add_event("warning", project=project, agent="critic", data={"text": f"v{out['version']} could not be "
+                                                                               f"reviewed: {exc}"})
+        return out
+    if got.get("ok") and not got.get("not_reviewed"):
+        out.update(score=got["score"], passed=got["passed"], changes=got.get("changes") or [],
+                   review=got.get("summary") or "", tool_faults=got.get("tool_faults") or [],
+                   verdict=got.get("verdict"), measured_score=got.get("measured_score"))
+    return out
 
 
 def _report_library(project, outcome):
@@ -718,9 +729,10 @@ def _report_library(project, outcome):
     from . import director  # director imports this module
     another = ("\"Build next version\" tries another ready-made model for the same request; " if outcome.get("more")
                else "")
-    text = (f"v{outcome['version']} is ready. {outcome['summary']} It is a free ready-made model, not one the team "
-            f"built. {another}tell me a colour or a size to change it, or say \"build it from scratch\" for an "
-            "original from the team.")
+    text = (f"v{outcome['version']} is ready. {outcome['summary']} It is a free ready-made model."
+            + verdict_words(outcome)
+            + f" {another}tell me a colour or a size to change it, or say \"build it from scratch\" for one built "
+            "by code from a sheet instead.")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta={"version": card} if card else None)
 
@@ -737,7 +749,7 @@ def animal_made(project, number):
 
 def _animal_designer_caps():
     table = (config.settings().get("caps") or {}).get("animal_designer") or {}
-    return {"max_turns": 6, "max_budget_usd": 0.30, **table}
+    return {"max_turns": 6, **table, "max_budget_usd": config.NO_CAP_USD}
 
 
 async def _animal_designer(project, text, before=None):
@@ -911,7 +923,7 @@ async def _run_animal(project, made, candidates):
                               "made from a free pack animal", what)
     if out.get("ok"):
         out.update(pack=made["pack_name"], more=len(candidates) > 1)
-    return out
+    return await _review_finished(project, out)
 
 
 async def _run_quadruped(project, sheet, assumed, notes=""):
@@ -944,7 +956,7 @@ def _report_animal(project, outcome):
         another = "\"Build next version\" tries the next closest pack animal; " if outcome.get("more") else ""
         tail = (f" It is a free pack animal ({outcome.get('pack')}, CC0), not one the team built. {another}tell me a "
                 "colour or a size to change it, or say \"build it from scratch\" for the team.")
-    text = f"v{outcome['version']} is ready. {outcome['summary']}{tail}"
+    text = f"v{outcome['version']} is ready. {outcome['summary']}{verdict_words(outcome)}{tail}"
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta={"version": card} if card else None)
 
@@ -960,10 +972,10 @@ def sheet_made(project, number):
 
 def _sheet_caps(agent):
     table = (config.settings().get("caps") or {}).get(agent) or {}
-    return {"max_turns": 6, "max_budget_usd": 0.30, **table}
+    return {"max_turns": 6, **table, "max_budget_usd": config.NO_CAP_USD}
 
 
-async def _sheet_designer(project, path, text, before=None, research=None, built=None, changes=0):
+async def _sheet_designer(project, path, text, before=None, research=None, built=None, changes=0, listing=None):
     """The path's designer turns a request (or changes to a model) into the path's sheet. Returns
     {"sheet", "assumed", "custom", "notes", "answers"}. built: where the last version's parts are
     (sheet_paths.part_boxes), for placing a custom part. changes: how many numbered changes the
@@ -982,6 +994,11 @@ async def _sheet_designer(project, path, text, before=None, research=None, built
                    "`field` when a sheet field makes it (say which), `custom_part` when a custom part makes it, "
                    "`cannot` when neither can (say what the sheet lacks). Be honest: a change answered `cannot` is "
                    "recorded so the field can be added; a custom part is for a whole piece, not for reshaping one.", ""]
+    if listing:
+        prompt += ["## The acceptance list: what the finished model must show (fixed; every version is judged "
+                   "against it)", *acceptance.lines(listing),
+                   "Design the sheet so it builds every one of these features at these sizes and colours. A feature "
+                   "the sheet has no field for is a custom part; say plainly in `notes` what neither can make.", ""]
     prompt += [f"## What the {path.noun} sheet takes", _json(path.schema()), ""]
     if path.guide:
         prompt += [f"## Rules for a {path.noun}", path.guide, ""]
@@ -1090,66 +1107,137 @@ async def _try_sheet_path(project, request, changes, next_version, early):
         path = path_registry.for_text(proj["title"], early)
     if path is None:
         return None
+    return await _design_and_build(project, path, text)
+
+
+async def _design_and_build(project, path, text):
+    """A first build on a sheet path from a request in words: the research when the path wants it,
+    the acceptance list, the designer's sheet, then the build (_run_sheet)."""
     db.update_project(project, status="briefing")
     _handoff(project, "director", path.designer, "your request")
     research = await _research(project, text) if path.research and path.research(text) else None
+    listing = None
+    if config.get("paths", "review", True) and not db.project_client(project):
+        _phase(project, "Writing down what the model must show", step="spec")
+        listing = await judge.ensure_acceptance(project, text, research,
+                                                "scene" if path.family == "scene" else "object")
     _phase(project, f"The designer is working out the {path.noun}", step="spec")
-    found = await _sheet_designer(project, path, text, research=research)
+    found = await _sheet_designer(project, path, text, research=research, listing=listing)
     return await _run_sheet(project, path, found["sheet"], found["assumed"], found["notes"], found["custom"])
 
 
+async def _forms_piece(project, n, folder, name, about, size=None, frame="", recentre=True):
+    """One custom piece of another model (a sheet path's ornament, a character's sword, a mechanism's
+    housing) described by the forms designer as a forms sheet and built by code (tools/forms_sheet):
+    no agent writes Blender code by hand. Returns the piece's part file, or None when no sheet could
+    be made for it (the piece is then left out and said so)."""
+    from .tools import forms_sheet
+    path = path_registry.get("forms")
+    text = [f"Design ONE piece for another model: `{name}`.", "", f"What it is: {about}"]
+    if size:
+        text.append(f"Its size: {size[0]:g} x {size[1]:g} x {size[2]:g} m (width, depth, height).")
+    if frame:
+        text += ["", frame]
+    text.append("Build it round the origin as the frame above says; give it real sizes and its own surfaces.")
+    try:
+        found = await _sheet_designer(project, path, "\n".join(text))
+    except PipelineError as exc:
+        db.add_event("warning", project=project, agent="forms_designer", data={"text": f"{name}: {exc}"})
+        return None
+    files = ProjectFiles(folder)
+    rel = f"parts/{name}.py"
+    files.write(rel, forms_sheet.one_file(found["sheet"], recentre=recentre))
+    files.write(f"pieces/{name}.json", _json({"sheet": found["sheet"], "notes": found["notes"]}))
+    return files.path(rel)
+
+
+def is_car_build(project, request=None, follow_up=False):
+    """Whether this build is the car builder's: a request that names a car, or a change to a version
+    the car builder made. Nothing else ever reaches the builder agents."""
+    proj = db.get_project(project) or {}
+    if follow_up and db.versions(project):
+        number = base_number(project)
+        plan_file = version_dir(project, number) / "plan.json" if number else None
+        plan = json.loads(plan_file.read_text(encoding="utf-8")) if plan_file and plan_file.is_file() else {}
+        if at.shell_template(plan=plan):
+            return True
+    return bool(at.looks_like_car(request or proj.get("request")) or at.looks_like_car(proj.get("title")))
+
+
+async def _try_forms(project, request, changes, next_version):
+    """Every object no other route made: a real animal no pack has goes to the creature path; a
+    change to a version an old build made starts again on the sheet path its words belong to;
+    anything else is described as forms and built by code (the forms path, which cannot be turned
+    off). Returns the build's outcome."""
+    proj = db.get_project(project) or {}
+    text = request or proj.get("request") or ""
+    if changes:
+        text = f"{text}\n\nThe person also asked for these changes: {changes}" if text else changes
+    elif next_version and db.versions(project):
+        words = sheet_paths.changes_text(_sheet_review(project, base_number(project)), "model")
+        text = f"{text}\n\n{words}" if words else text
+    path = None
+    if families.guess(text) in ("character", "general") and character.available() and not changes \
+            and not at.looks_like_car(text) and await _sort_request(project, text, proj.get("title")) == "person":
+        # a figure that is really a person ("a dancing figure for my game"): the character path's, never forms
+        made = await _try_character(project, request, None, False, force=True)
+        if made is not None:
+            return made
+    if families.animal_word(text) or families.animal_word(proj.get("title")):
+        creature = path_registry.get("creature")
+        path = creature if creature and path_registry.enabled(creature) else None
+    if path is None:
+        path = path_registry.for_text(text, early=True) or path_registry.for_text(text, early=False)
+    if path is None or path.name == "forms" or at.looks_like_car(text):
+        path = path_registry.get("forms")
+    if path is None:
+        return {"ok": False, "error": "the forms path (modelgen\\paths\\forms.py) is missing"}
+    _phase(project, f"No kit of its own makes this: the {path.noun} path builds it from a sheet"
+           if path.name == "forms" else f"Built by the {path.noun} path", step="spec")
+    return await _design_and_build(project, path, text)
+
+
 async def _build_custom(project, n, folder, path, spec, custom):
-    """The custom parts of a sheet (pieces the path's code does not make), each built by a builder
-    agent exactly as a model's parts are. Returns (those built, the names of those that were not)."""
+    """The custom parts of a sheet (pieces the path's code does not make), each described as a forms
+    sheet by the forms designer and built by code, its base centre at the origin; ModelGen places it.
+    Returns (those built, the names of those that were not)."""
     if not custom:
         return [], []
-    _phase(project, f"The build team is making {len(custom)} custom part{'s' if len(custom) != 1 else ''}: "
+    _phase(project, f"Designing {len(custom)} custom part{'s' if len(custom) != 1 else ''} as forms: "
            + ", ".join(c["name"].replace("_", " ") for c in custom), step="build", version=n)
-    plan = {"kind": "sheet_custom", "parts": sheet_paths.custom_entries(custom, families.budget(path.family))}
-    files = ProjectFiles(folder)
-    files.write("custom_plan.json", _json(plan))
-    rnd = Round(project=project, number=n, dir=folder, files=files, spec={**spec, "family": path.family}, plan=plan)
-    _handoff(project, path.designer, "builder", f"{len(custom)} custom parts to build")
-    await _build_parts(rnd, [c["name"] for c in custom], {}, Library(), None)
+    _handoff(project, path.designer, "forms_designer", f"{len(custom)} custom parts")
     built, missing = [], []
     for c in custom:
-        if rnd.part_ok.get(c["name"]) and files.exists(f"parts/{c['name']}.py"):
-            built.append(c)
-        else:
-            missing.append(c["name"])
+        made = await _forms_piece(project, n, folder, c["name"], c["description"], c.get("size"))
+        (built if made else missing).append(c if made else c["name"])
     if missing:
-        db.add_event("warning", project=project, agent="builder",
-                     data={"text": "left out of the model (not built): " + ", ".join(missing)})
+        db.add_event("warning", project=project, agent="forms_designer",
+                     data={"text": "left out of the model (no forms sheet could be made): " + ", ".join(missing)})
     return built, missing
 
 
 async def _run_sheet(project, path, sheet, assumed, notes="", custom=(), rounds=None):
-    """Build a model straight from its path's sheet: the path's scripts (and any custom parts the
-    team builds), one Blender run that builds, saves, measures and exports it, the path's checks,
-    then the renders and game files side by side. Then the critic scores it on the path's rubric
-    (paths.review in config.yaml; a program's job only when it asks), and until it passes or
-    paths.max_rounds versions are built, the designer makes the critic's changes and the next
-    version is built (_next_sheet_round). rounds: the versions this build made before this one."""
+    """Build a model straight from its path's sheet (OBJECTS_PLAN.md, "One critic"):
+
+    1. what the sheet builds (its inventory) is matched to the project's acceptance list, and any
+       listed feature no inventory row makes is a gap, logged and told before anything is built;
+       the designer gets one chance to make those with the sheet;
+    2. one Blender run builds, saves, measures and exports it, with the path's checks;
+    3. the listed sizes and colours are measured against the list, and while the designer's fixes
+       make them closer the model is built again, with no render and no review;
+    4. the renders (with a close-up of each listed feature) and the game files;
+    5. the one critic's three reviews and their verdict; then, until it passes or paths.max_rounds
+       versions are built and only while the measured result improves, the designer makes the
+       verdict's sheet changes and the next version is built (_next_sheet_round).
+    A /v1 job with no review asked for skips 1, 3 and 5: the same sheet always gives the same model."""
     proj = db.get_project(project) or {}
-    spec = sheet_paths.spec_of(path, sheet, proj.get("request"))
-    what = spec["summary"]
+    api = bool(db.project_client(project))
+    reviewing = config.get("paths", "review", True) and (not api or (proj.get("options") or {}).get("review"))
     custom = list(custom or [])
     n = db.highest_version_number(project) + 1
     folder = version_dir(project, n)
     (folder / "exports").mkdir(parents=True, exist_ok=True)
     files = ProjectFiles(folder)
-    key = path.sheet_key_of(sheet)
-    entries = path.entries(sheet)
-    custom_plan = sheet_paths.custom_entries(custom, families.budget(path.family))
-    files.write("spec.json", _json(spec))
-    files.write("plan.json", _json({"kind": "sheet", "path": path.name, "parts": entries + custom_plan,
-                                    "sheet": sheet, "custom": custom, "key": key}))
-    files.write("sheet.json", _json({"path": path.name, "sheet": sheet, "custom": custom,
-                                     "assumed": list(assumed or []), "notes": notes, "key": key}))
-    db.update_project(project, spec=spec, status="building")
-    db.add_version(project, n, note=f"built by the {path.noun} path")
-    db.add_event("version_started", project=project, data={"version": n, "round": len(rounds or []) + 1})
-    _phase(project, f"Building {what}", step="build", version=n)
 
     def failed(error):
         db.update_version(project, n, status="failed", note=error[:500])
@@ -1157,30 +1245,158 @@ async def _run_sheet(project, path, sheet, assumed, notes="", custom=(), rounds=
         db.update_project(project, status="failed")
         return {"ok": False, "error": error[:500]}
 
+    listing = None
+    if reviewing:
+        listing = judge.saved_acceptance(project) or await judge.ensure_acceptance(
+            project, proj.get("request") or path.describe(sheet), None, "scene" if path.family == "scene" else "object")
+    mapping, gap_rows = None, []
+    if listing:
+        rows = judge.rows_of_plan({"kind": "sheet", "path": path.name, "sheet": sheet, "custom": custom})
+        mapping = await judge.map_acceptance(project, listing, rows, path.describe(sheet))
+        gap_rows = acceptance.gaps(listing, mapping)
+        if gap_rows and not api:  # one chance for the designer to make the missing features with the sheet
+            _phase(project, f"{len(gap_rows)} listed feature(s) are not built yet: the designer looks again",
+                   step="spec")
+            text = ("These features of the acceptance list are not built by the sheet as it is:\n"
+                    + "\n".join(f"{i}. F{g['feature']} {g['name']}" + (f" ({g['note']})" if g["note"] else "")
+                                for i, g in enumerate(gap_rows, 1))
+                    + "\nChange the sheet so it builds them where a field or a custom part can, and answer each.")
+            try:
+                found = await _sheet_designer(project, path, text, sheet, listing=listing, changes=len(gap_rows))
+                _log_sheet_gaps(project, path, n, found["answers"], [f"F{g['feature']} {g['name']}" for g in gap_rows])
+                if found["sheet"] != sheet or found["custom"]:
+                    sheet, custom = found["sheet"], found["custom"] or custom
+                    assumed = list(assumed or []) + found["assumed"]
+                    rows = judge.rows_of_plan({"kind": "sheet", "path": path.name, "sheet": sheet, "custom": custom})
+                    mapping = await judge.map_acceptance(project, listing, rows, path.describe(sheet))
+                    gap_rows = acceptance.gaps(listing, mapping)
+            except PipelineError as exc:
+                db.add_event("warning", project=project, agent=path.designer, data={"text": str(exc)})
+        if gap_rows:
+            sheet_paths.log_gaps(config.data_dir(), path.name, project, n,
+                                 [{"source": "acceptance", "text": f"F{g['feature']} {g['name']}"
+                                   + (f": {g['note']}" if g["note"] else ""), "feature": g["name"],
+                                   "kind": path.name} for g in gap_rows])
+            db.add_event("warning", project=project, agent="acceptance",
+                         data={"text": "the kit cannot build these listed features: "
+                                       + "; ".join(g["name"] for g in gap_rows), "gaps": gap_rows})
+    spec = sheet_paths.spec_of(path, sheet, proj.get("request"))
+    what = spec["summary"]
+    db.update_project(project, spec=spec, status="building")
+    db.add_version(project, n, note=f"built by the {path.noun} path")
+    db.add_event("version_started", project=project, data={"version": n, "round": len(rounds or []) + 1})
     built, missing = await _build_custom(project, n, folder, path, spec, custom)
-    try:
-        code = sheet_paths.version_code(path, sheet, built)
-    except Exception as exc:  # the path's own code failed on a sheet it accepted: its fault, said plainly
-        return failed(f"the {path.noun} path could not write the model's scripts ({type(exc).__name__}: {exc})")
-    for rel, text in code.items():
-        files.write(rel, text)
-    names = sheet_paths.part_names(code) + [c["name"] for c in built]
-    with runner.acting("assembler", project, f"building {what} for v{n}", "full_build") as act:
-        result = await blender.run_job_async(sheet_paths.steps(folder, names, project))
-        act.ok = result.ok
-    if not result.ok:
-        info = result.summary()
-        return failed(info.get("traceback") or info.get("error") or "Blender failed")
-    measure = result.outputs.get("measure") or {}
-    report = sheet_paths.read_report(folder)
-    files.write("measure.json", _json(measure))
+
+    async def build(sheet_now):
+        """One Blender run of the sheet: the files written, built, saved, measured, exported. Returns
+        (measure, report, None) or (None, None, error)."""
+        key = path.sheet_key_of(sheet_now)
+        entries = path.entries(sheet_now)
+        custom_plan = sheet_paths.custom_entries(custom, families.budget(path.family))
+        files.write("spec.json", _json(sheet_paths.spec_of(path, sheet_now, proj.get("request"))))
+        files.write("plan.json", _json({"kind": "sheet", "path": path.name, "parts": entries + custom_plan,
+                                        "sheet": sheet_now, "custom": custom, "key": key}))
+        files.write("sheet.json", _json({"path": path.name, "sheet": sheet_now, "custom": custom,
+                                         "assumed": list(assumed or []), "notes": notes, "key": key}))
+        try:
+            code = sheet_paths.version_code(path, sheet_now, built)
+        except Exception as exc:  # the path's own code failed on a sheet it accepted: its fault, said plainly
+            return None, None, f"the {path.noun} path could not write the model's scripts ({type(exc).__name__}: {exc})"
+        for stale in (folder / "parts").glob("*.py") if (folder / "parts").is_dir() else []:
+            if stale.stem not in sheet_paths.part_names(code) and stale.stem not in {c["name"] for c in built}:
+                stale.unlink()
+        for rel, text in code.items():
+            files.write(rel, text)
+        names = sheet_paths.part_names(code) + [c["name"] for c in built]
+        with runner.acting("assembler", project, f"building {path.describe(sheet_now)} for v{n}", "full_build") as act:
+            result = await blender.run_job_async(sheet_paths.steps(folder, names, project))
+            act.ok = result.ok
+        if not result.ok:
+            info = result.summary()
+            return None, None, info.get("traceback") or info.get("error") or "Blender failed"
+        measure = result.outputs.get("measure") or {}
+        files.write("measure.json", _json(measure))
+        files.write("material_report.json", _json(result.outputs.get("material_report") or {}))
+        return measure, sheet_paths.read_report(folder), None
+
+    def measured(sheet_now, measure):
+        if not listing:
+            return [], None
+        rows = judge.version_rows(folder, {"kind": "sheet", "path": path.name, "sheet": sheet_now, "custom": custom},
+                                  spec, measure)
+        return rows, acceptance.table(listing, mapping, rows, judge.whole_size(measure, spec),
+                                      judge.surface_colours(folder))
+
+    _phase(project, f"Building {what}", step="build", version=n)
+    measure, report, error = await build(sheet)
+    if error:
+        return failed(error)
+    rows, tab = measured(sheet, measure)
+    # measured fixes before any render: sizes and colours against the list, while the designer's fixes help
+    tries = int(config.get("paths", "measured_fixes", 3) or 0)
+    while listing and tab and not api and tries > 0:
+        off = acceptance.off_list(tab)
+        off = [o for o in off if not o.endswith(": not built")]
+        if not off:
+            break
+        tries -= 1
+        _phase(project, f"Measured against the list: {len(off)} size(s) or colour(s) off; the designer fixes the "
+                        "sheet before anything is rendered", step="spec")
+        text = ("The model was built and measured. These do not match the acceptance list yet:\n"
+                + "\n".join(f"{i}. {o}" for i, o in enumerate(off, 1))
+                + (f"\nThe list's pose: {listing['pose']} (a pose changes the overall sizes: set it first)."
+                   if listing.get("pose") else "")
+                + "\nChange the sheet's numbers, colours or pose so the model matches them, and answer each.")
+        try:
+            found = await _sheet_designer(project, path, text, sheet, listing=listing, changes=len(off),
+                                          built=sheet_paths.part_boxes(measure))
+        except PipelineError as exc:
+            db.add_event("warning", project=project, agent=path.designer, data={"text": f"no measured fix: {exc}"})
+            break
+        if found["sheet"] == sheet:
+            break
+        before = acceptance.measured_score(tab)
+        old = (sheet, measure, report, rows, tab)
+        measure, report, error = await build(found["sheet"])
+        if error:
+            sheet, measure, report, rows, tab = old
+            await build(sheet)
+            break
+        new_rows, new_tab = measured(found["sheet"], measure)
+        if acceptance.measured_score(new_tab) > before:
+            sheet, rows, tab = found["sheet"], new_rows, new_tab
+            assumed = list(assumed or []) + found["assumed"]
+            db.add_event("phase", project=project, data={"text": f"the measured result rose from {before:g} to "
+                                                                 f"{acceptance.measured_score(new_tab):g}"})
+        else:  # worse or no better: the version keeps the sheet it had
+            sheet, measure, report, rows, tab = old
+            await build(sheet)
+            break
+    spec = sheet_paths.spec_of(path, sheet, proj.get("request"))
+    what = spec["summary"]
+    db.update_project(project, spec=spec)
+    boxes = judge.feature_boxes(listing, mapping, rows) if listing else []
+    if listing:
+        judge.save_features(folder, rows, mapping, tab, listing)
     _phase(project, f"Rendering the {path.noun}", step="render", version=n)
     (rendered, _, sheets), game = await asyncio.gather(
         _render(project, n, folder / "model.blend", folder / "renders", views=families.views(path.family),
-                studio=families.studio(path.family)),
+                studio=families.studio(path.family), features=boxes),
         _game_export(folder, project, spec))
     # after the renders: a path's check may read them (a scene's washed-out check)
     found = checks.path_checks(path, sheet, measure, report, spec)
+    real = acceptance.size_gate(tab, float(config.get("model", "size_tolerance", 0.05))) if tab else None
+    if real:  # held to the real object's size from the list, not to a size taken from the model itself
+        found["gates"]["correct_size"] = real
+        found["passed"] = all(g["pass"] for g in found["gates"].values())
+    fits = checks.custom_parts_gate([c["name"] for c in built], measure,
+                                    json.loads(files.read("material_report.json") or "null")
+                                    if files.exists("material_report.json") else None)
+    if fits:
+        found["gates"]["custom_parts_fit"] = fits
+        found["passed"] = found["passed"] and fits["pass"]
+        if not fits["pass"]:
+            found["unmaterialled"] = "no material" in fits["detail"]
     if game:
         found["game"] = game
         found["triangles"] = (game.get("triangles") or {}).get("game") or found.get("triangles")
@@ -1193,23 +1409,25 @@ async def _run_sheet(project, path, sheet, assumed, notes="", custom=(), rounds=
     db.update_project(project, status="done" if found["passed"] else "needs_changes", base_version=n)
     out = {"ok": True, "sheet_path": path.name, "noun": path.noun, "version": n, "score": None,
            "passed": found["passed"], "summary": summary, "changes": [], "gates": found["gates"],
-           "assumed": list(assumed or []), "missing": missing}
+           "assumed": list(assumed or []), "missing": missing, "gaps": [g["name"] for g in gap_rows],
+           "measured_score": acceptance.measured_score(tab) if tab else None}
     reviewed = None
-    api = bool(db.project_client(project))
-    if config.get("paths", "review", True) and (not api or (proj.get("options") or {}).get("review")):
+    if reviewing:
         try:  # the checks measure; only eyes can judge the look. Never fails the build.
-            reviewed = await _review_again(project, n)
+            reviewed = await _review_again(project, n, sheets=sheets)
         except Exception as exc:
             db.add_event("warning", project=project, agent="critic",
                          data={"text": f"the {path.noun} could not be reviewed: {exc}"})
     if reviewed and reviewed.get("ok") and not reviewed.get("not_reviewed"):
         out.update(score=reviewed["score"], passed=reviewed["passed"], changes=reviewed.get("changes") or [],
-                   review=reviewed.get("summary") or "", tool_faults=reviewed.get("tool_faults") or [])
+                   review=reviewed.get("summary") or "", tool_faults=reviewed.get("tool_faults") or [],
+                   verdict=reviewed.get("verdict"), measured_score=reviewed.get("measured_score"))
         _log_sheet_gaps(project, path, n, faults=out["tool_faults"])
     elif not (reviewed and reviewed.get("ok")):
         db.add_event("version_done", project=project,
                      data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
-    rounds = list(rounds or []) + [{"version": n, "score": out["score"], "passed": bool(out["passed"])}]
+    rounds = list(rounds or []) + [{"version": n, "score": out["score"], "passed": bool(out["passed"]),
+                                    "measured": out.get("measured_score")}]
     out["rounds"] = rounds
     if not api and out["score"] is not None:
         after = await _next_sheet_round(project, path, sheet, custom, out, rounds)
@@ -1218,12 +1436,23 @@ async def _run_sheet(project, path, sheet, assumed, notes="", custom=(), rounds=
     return _keep_best_round(project, out, rounds)
 
 
+def _measured_better(rounds):
+    """Whether the latest round's measured result is higher than the one before it (True for the
+    first): a further round is built only while what is measured against the list improves."""
+    if len(rounds) < 2:
+        return True
+    a, b = rounds[-2].get("measured"), rounds[-1].get("measured")
+    if a is None or b is None:
+        return _better_than_last(rounds)
+    return b > a
+
+
 async def _next_sheet_round(project, path, sheet, custom, out, rounds):
     """The next automatic round of a sheet path's model, or None: it passed, it has had
     paths.max_rounds versions, the last round scored no higher than the one before, or the critic
     asks for nothing the designer changes. Never fails the build."""
     limit = max(1, int(config.get("paths", "max_rounds", 2) or 1))
-    if out.get("passed") or len(rounds) >= limit or not _better_than_last(rounds):
+    if out.get("passed") or len(rounds) >= limit or not _measured_better(rounds):
         return None
     changes = sheet_changes(project)
     if not changes:
@@ -1233,7 +1462,7 @@ async def _next_sheet_round(project, path, sheet, custom, out, rounds):
     lines = sheet_paths.changes(_sheet_review(project, out["version"]))
     try:
         found = await _sheet_designer(project, path, changes, sheet, built=_built_parts(project, out["version"]),
-                                      changes=len(lines))
+                                      changes=len(lines), listing=judge.saved_acceptance(project))
     except PipelineError as exc:
         db.add_event("warning", project=project, agent=path.designer, data={"text": f"no next round: {exc}"})
         return None
@@ -1267,11 +1496,12 @@ def _report_sheet(project, outcome):
             + (" Rounds: " + " → ".join(f"v{r['version']} {r['score']:.0f}" for r in rounds) + "."
                if len(rounds) > 1 else "")
             + (f" v{best} scored best, so the next change builds on it." if best else "")
-            + (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
-            + (" Could not be made with the current tools: " + "; ".join(faults) + "." if faults else "")
+            + (verdict_words(outcome) if outcome.get("verdict") or outcome.get("gaps") else
+               (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
+               + (" Could not be made with the current tools: " + "; ".join(faults) + "." if faults else "")
+               + (" Its first changes: " + "; ".join(w for w in wants[:3] if w)
+                  + ". \"Build next version\" makes them." if any(wants) else ""))
             + (f" I stopped there ({outcome['no_round']})." if outcome.get("no_round") else "")
-            + (" Its first changes: " + "; ".join(w for w in wants[:3] if w) + ". \"Build next version\" makes them."
-               if any(wants) else "")
             + f" Or tell me what to change on the {outcome.get('noun') or 'model'} for the next version.")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta={"version": card} if card else None)
@@ -1289,7 +1519,7 @@ def parts_sheet(project, number):
 def _engineer_caps():
     """The engineer's turn and dollar caps: config.yaml's caps.engineer line, else these."""
     table = (config.settings().get("caps") or {}).get("engineer") or {}
-    return {"max_turns": 6, "max_budget_usd": 0.30, **table}
+    return {"max_turns": 6, **table, "max_budget_usd": config.NO_CAP_USD}
 
 
 async def _engineer(project, text, before=None):
@@ -1328,6 +1558,8 @@ async def _try_parts(project, request, changes, next_version):
         if before is None:
             return None
         if not changes:
+            changes = sheet_paths.changes_text(_sheet_review(project, base_number(project)), "mechanism")
+        if not changes:
             return {"ok": False, "error": "this mechanism was built exactly from its numbers, so another version "
                                           "would be the same: say what to change (\"make the big gear 30 teeth\")"}
         direct = change_router.direct_mechanism(changes, before)
@@ -1336,24 +1568,21 @@ async def _try_parts(project, request, changes, next_version):
             return await _run_parts(project, direct, [])
         _phase(project, "The engineer is changing the mechanism", step="spec")
         found = await _engineer(project, changes, before)
-        if found["custom"]:
-            return {"team": True, **found}
-        return await _run_parts(project, found["sheet"], found["assumed"])
+        return await _run_parts(project, found["sheet"], found["assumed"], custom=found["custom"])
     if options.get("mechanism"):
         return await _run_parts(project, options["mechanism"], options.get("assumed") or [])
     text = request or proj.get("request") or ""
-    if families.guess(text) != "mechanical" or FROM_SCRATCH.search(text):
+    if families.guess(text) != "mechanical":
         return None
     db.update_project(project, status="briefing")
     _handoff(project, "director", "engineer", "your request")
     _phase(project, "The engineer is working out the mechanism", step="spec")
     found = await _engineer(project, text)
     if found["custom"]:
-        db.add_event("warning", project=project, agent="engineer",
+        db.add_event("phase", project=project, agent="engineer",
                      data={"text": "no part tool makes " + ", ".join(c.get("name", "?") for c in found["custom"])
-                                   + ": the team builds those from the mechanism sheet"})
-        return {"team": True, **found}
-    return await _run_parts(project, found["sheet"], found["assumed"])
+                                   + ": the forms designer describes each as forms, built by code"})
+    return await _run_parts(project, found["sheet"], found["assumed"], custom=found["custom"])
 
 
 def with_tool_parts(plan, sheet):
@@ -1378,10 +1607,12 @@ def tool_parts(plan):
     return [p["name"] for p in (plan or {}).get("parts", []) if p.get("tool")]
 
 
-async def _run_parts(project, sheet, assumed, note=""):
+async def _run_parts(project, sheet, assumed, note="", custom=()):
     """Build a mechanism straight from the part tools: the scripts are written from the sheet, one
     Blender run builds, moves, measures and runs the mesh check, then the game files and the
-    renders. The measured checks stand in for the critic. No agent runs."""
+    renders, then the one critic's review. custom: the parts no tool makes (a housing, a bracket),
+    each described as forms by the forms designer in the mechanism's own frame and built by code;
+    they stand still while the mechanism moves."""
     proj = db.get_project(project) or {}
     what = mechanism.describe(sheet)
     files_code, lay = mechanism.scripts(sheet)
@@ -1404,6 +1635,29 @@ async def _run_parts(project, sheet, assumed, note=""):
     db.update_project(project, spec=spec, status="building")
     db.add_version(project, n, note="built by the part tools")
     db.add_event("version_started", project=project, data={"version": n, "round": 1})
+    extra, left_out = [], []
+    if custom:
+        frame = ("Build it in the mechanism's own frame (metres, z up), as it sits round these parts; it stands still "
+                 "while they move, so leave them room to turn. The mechanism's parts: "
+                 + _json([{k: p.get(k) for k in ("name", "type", "at", "teeth", "module", "diameter", "length")
+                           if p.get(k) is not None} for p in sheet["parts"]])
+                 + f"; sizes in mm: {_json(record['sizes_mm'])}")
+        for c in custom:
+            name = re.sub(r"[^a-z0-9_]", "_", str(c.get("name") or "part").lower())[:40].strip("_") or "part"
+            made = await _forms_piece(project, n, folder, name, str(c.get("description") or name), None, frame=frame,
+                                      recentre=False)
+            (extra if made else left_out).append(name)
+        if extra:
+            places = {name: {"at": [0.0, 0.0, 0.0], "rotation_deg": 0.0} for name in extra}
+            files.write(sheet_paths.PATH_ASSEMBLY, files.read("assembly.py"))
+            files.write("assembly.py", sheet_paths.WRAPPER.format(noun="mechanism", places=_json(places),
+                                                                  own=sheet_paths.PATH_ASSEMBLY))
+            files.write(sheet_paths.PATH_MATERIALS, files.read("materials.py"))
+            files.write("materials.py", sheet_paths.PAINTER.format(noun="mechanism", surfaces=_json({n_: "" for n_ in extra}),
+                                                                   own=sheet_paths.PATH_MATERIALS))
+        if left_out:
+            db.add_event("warning", project=project, agent="forms_designer",
+                         data={"text": "left out of the mechanism (no forms sheet could be made): " + ", ".join(left_out)})
     _phase(project, f"Building {what} from its numbers", step="build", version=n)
 
     def failed(error):
@@ -1414,6 +1668,7 @@ async def _run_parts(project, sheet, assumed, note=""):
 
     blend = folder / "model.blend"
     steps = [blender.part_step(p["name"], files.path(f"parts/{p['name']}.py")) for p in sheet["parts"]]
+    steps += [blender.part_step(name, files.path(f"parts/{name}.py")) for name in extra]
     steps += [blender.assembly_step(files.path("assembly.py")), blender.materials_step(files.path("materials.py"))]
     if files.exists("motion.py"):
         steps.append(blender.motion_step(files.path("motion.py")))
@@ -1454,8 +1709,33 @@ async def _run_parts(project, sheet, assumed, note=""):
     db.add_event("version_done", project=project,
                  data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
     db.update_project(project, status="done" if found["passed"] else "needs_changes", base_version=n)
-    return {"ok": True, "parts": True, "version": n, "score": None, "passed": found["passed"], "summary": summary,
-            "changes": [], "gates": found["gates"], "assumed": list(assumed or [])}
+    return await _review_finished(project, {"ok": True, "parts": True, "version": n, "score": None,
+                                            "passed": found["passed"], "summary": summary, "changes": [],
+                                            "gates": found["gates"], "assumed": list(assumed or [])})
+
+
+def verdict_words(outcome):
+    """The one critic's verdict in plain words for the chat: the score and pass or fail with why,
+    the features the kit cannot build (known before the build), what the sheet will change next, and
+    what the kit makes wrong. "" for a version that was not reviewed."""
+    v = outcome.get("verdict")
+    gaps = [g for g in outcome.get("gaps") or []]
+    if not v:
+        return (" Not built by the current tools: " + "; ".join(gaps) + ".") if gaps else ""
+    score = outcome.get("score")
+    out = (f" The critic scored it {score:.0f}/100 and it {'passes' if v.get('passed') else 'does not pass'}"
+           + (f" ({v.get('why')})" if not v.get("passed") and v.get("why") else "") + ".")
+    if outcome.get("review"):
+        out += f" {outcome['review']}"
+    if gaps:
+        out += " Known before the build, the kit cannot make: " + "; ".join(gaps) + "."
+    kit = [g for g in v.get("kit_gaps") or [] if not any(g.endswith(f"{x}: the kit does not build it") for x in gaps)]
+    if kit:
+        out += " Kit gaps: " + "; ".join(str(g).rstrip(".") for g in kit[:6]) + "."
+    changes = [c.get("short") or c.get("change") for c in v.get("sheet_changes") or []]
+    if changes:
+        out += " Next sheet changes: " + "; ".join(changes[:4]) + ". \"Build next version\" makes them."
+    return out
 
 
 def _report_parts(project, outcome):
@@ -1464,6 +1744,7 @@ def _report_parts(project, outcome):
     filled = outcome.get("assumed") or []
     text = (f"v{outcome['version']} is ready. {outcome['summary']}"
             + (f" Numbers I chose: {'; '.join(filled[:8])}." if filled else "")
+            + verdict_words(outcome)
             + " Tell me what to change (a tooth count, a size, the speed) for the next version.")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta={"version": card} if card else None)
@@ -1481,7 +1762,7 @@ def character_sheet(project, number):
 def _designer_caps():
     """The character designer's turn and dollar caps: config.yaml's caps.character_designer line, else these."""
     table = (config.settings().get("caps") or {}).get("character_designer") or {}
-    return {"max_turns": 6, "max_budget_usd": 0.30, **table}
+    return {"max_turns": 6, **table, "max_budget_usd": config.NO_CAP_USD}
 
 
 async def _designer(project, text, before=None):
@@ -1507,7 +1788,7 @@ async def _designer(project, text, before=None):
 
 def _look_caps(name):
     table = (config.settings().get("caps") or {}).get(name) or {}
-    return {"max_turns": 5, "max_budget_usd": 0.25, **table}
+    return {"max_turns": 5, **table, "max_budget_usd": config.NO_CAP_USD}
 
 
 async def _dress(project, text, sheet):
@@ -1581,7 +1862,7 @@ async def _sort_request(project, text, title=None):
         res = await asyncio.wait_for(
             runner.run_agent("sorter", prompt, at.sorter_tools(sink), project=project,
                              doing="telling whether this is a person",
-                             caps={"max_turns": 2, "max_budget_usd": 0.03}), limit)
+                             caps={"max_turns": 2, "max_budget_usd": config.NO_CAP_USD}), limit)
     except asyncio.TimeoutError:
         res = None
     kind = sink.get("kind")
@@ -1635,11 +1916,15 @@ async def _try_character(project, request, changes, next_version, force=False):
     if not person:
         return None
     if not character.available():
-        db.add_event("warning", project=project, agent="director",
-                     data={"text": "the body data (assets_cc0\\anny_body) is missing: the team builds a stylised "
-                                   "figure instead"})
-        return None
+        db.update_project(project, status="failed")
+        return {"ok": False, "error": "a person is built from the free body data in assets_cc0\\anny_body, which is "
+                                      "missing on this PC: run Setup-ModelGen.bat again to fetch it"}
     db.update_project(project, status="briefing")
+    if config.get("characters", "review", True) and not db.project_client(project):
+        _phase(project, "Writing down what the character must show", step="spec")
+        listing = await judge.ensure_acceptance(project, text, None, "person")
+        text = text + "\n\n## The acceptance list: what the finished character must show\n" + "\n".join(
+            acceptance.lines(listing))
     _handoff(project, "director", "character_designer", "your request")
     _phase(project, "The character designer is working out the character", step="spec")
     found = await _designer(project, text)
@@ -1707,39 +1992,36 @@ def _piece_entry(piece, frames, bounded=True):
 
 
 async def _build_pieces(project, n, folder, sheet):
-    """The pieces no garment makes (a sword, a custom helmet, a robot's plates), each built from
-    scratch by a builder agent exactly as a model's parts are (write_part, previews, checks), sized
-    from the body measured around its bone. Returns (the pieces built, each with its code file, and
-    the names of those that were not)."""
+    """The pieces no garment makes (a sword, a custom helmet, a robot's plates), each described as a
+    forms sheet by the forms designer in its bone's frame, sized from the body measured around its
+    bone, and built by code. Returns (the pieces built, each with its code file, and the names of
+    those that were not)."""
     pieces = sheet.get("pieces") or []
     if not pieces:
         return [], []
-    _phase(project, f"The build team is making {len(pieces)} piece{'s' if len(pieces) != 1 else ''}: "
+    _phase(project, f"Designing {len(pieces)} piece{'s' if len(pieces) != 1 else ''} as forms: "
            + ", ".join(p["name"].replace("_", " ") for p in pieces), step="build", version=n)
     bounded = sheet.get("species") != "robot"  # a robot's plates are its body: built to their own size
     measured = await blender.run_job_async([{**character.build_step(sheet), "frames_only": True,
                                              "label": "measure the body round each bone"}])
     frames = ((measured.outputs or {}).get("character") or {}).get("frames") or {} if measured.ok else {}
     plan = {"kind": "character_pieces", "parts": [_piece_entry(p, frames, bounded) for p in pieces]}
-    spec = {"object": f"the pieces for {character.who(sheet)}", "category": "prop", "family": "general",
-            "use": "game", "summary": "; ".join(f"{p['name']}: {p['about']}" for p in pieces),
-            "request": (db.get_project(project) or {}).get("request")}
     files = ProjectFiles(folder)
     files.write("pieces_plan.json", _json(plan))
-    rnd = Round(project=project, number=n, dir=folder, files=files, spec=spec, plan=plan)
-    _handoff(project, "character_designer", "builder", f"{len(pieces)} pieces to build")
-    await _build_parts(rnd, [p["name"] for p in pieces], {}, Library(), None)
+    _handoff(project, "character_designer", "forms_designer", f"{len(pieces)} pieces to build")
     built, missing = [], []
-    for p in pieces:
-        path = files.path(f"parts/{p['name']}.py")
-        if rnd.part_ok.get(p["name"]) and path.is_file():
+    for p, entry in zip(pieces, plan["parts"]):
+        size = [entry["dimensions"][k] for k in ("width", "depth", "height")] if entry.get("dimensions") else None
+        path = await _forms_piece(project, n, folder, p["name"], p["about"], size, frame=entry["description"],
+                                  recentre=False)
+        if path and path.is_file():
             most = character.piece_bounds(frames.get(p["bone"]) or {}) if bounded and not p["held"] else None
             built.append({**p, "file": str(path), "material": character.piece_material(p),
                           **({"max_m": most} if most else {})})
         else:
             missing.append(p["name"])
     if missing:
-        db.add_event("warning", project=project, agent="builder",
+        db.add_event("warning", project=project, agent="forms_designer",
                      data={"text": "left out of the character (not built): " + ", ".join(missing)})
     return built, missing
 
@@ -1844,7 +2126,8 @@ async def _run_character(project, sheet, assumed, notes="", rounds=None):
                          data={"text": f"the character could not be reviewed: {exc}"})
     if reviewed and reviewed.get("ok") and not reviewed.get("not_reviewed"):
         out.update(score=reviewed["score"], passed=reviewed["passed"], changes=reviewed.get("changes") or [],
-                   review=reviewed.get("summary") or "", tool_faults=reviewed.get("tool_faults") or [])
+                   review=reviewed.get("summary") or "", tool_faults=reviewed.get("tool_faults") or [],
+                   verdict=reviewed.get("verdict"), measured_score=reviewed.get("measured_score"))
     elif not (reviewed and reviewed.get("ok")):  # no review ran (or it was refused): the build's own word
         db.add_event("version_done", project=project,
                      data={"version": n, "passed": found["passed"], "summary": summary, "changes": 0})
@@ -1998,10 +2281,11 @@ def _report_character(project, outcome):
             + (" Rounds: " + " → ".join(f"v{r['version']} {r['score']:.0f}" for r in rounds) + "."
                if len(rounds) > 1 else "")
             + (f" v{best} scored best, so the next change builds on it." if best else "")
-            + (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
-            + (" Could not be made with the current tools: " + "; ".join(faults) + "." if faults else "")
-            + (" Its first changes: " + "; ".join(w for w in wants[:3] if w) + ". \"Build next version\" makes them."
-               if any(wants) else "")
+            + (verdict_words(outcome) if outcome.get("verdict") else
+               (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
+               + (" Could not be made with the current tools: " + "; ".join(faults) + "." if faults else "")
+               + (" Its first changes: " + "; ".join(w for w in wants[:3] if w)
+                  + ". \"Build next version\" makes them." if any(wants) else ""))
             + " Or tell me what to change (age, build, clothes, hair, face) for the next version.")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta={"version": card} if card else None)
@@ -2515,61 +2799,6 @@ async def _brief(project, request, sheet=None):
     raise PipelineError("the brief agent did not submit a spec" + _reason(res))
 
 
-def _architect_prompt(spec):
-    family = families.of(spec)
-    features = list((spec.get("research") or {}).get("features") or [])
-    listed = (["## The real object's features (from the research): every one needs a part",
-               *[f"{i}. {f}" for i, f in enumerate(features, 1)],
-               "List each in `research_features` with the part that carries it.", ""] if features else [])
-    tooled = []
-    if spec.get("mechanism"):
-        names = [p["name"] for p in spec["mechanism"]["parts"]]
-        custom = [c.get("name") for c in spec.get("mechanism_custom") or []]
-        tooled = ["## Parts the part tools make (already in the plan: do not plan them again)",
-                  f"{', '.join(names)} are built by the part tools from the mechanism sheet, under exactly these "
-                  "names. Never add another entry for any of them under another name (no second shaft, wheel, "
-                  "gear, bearing or housing). Plan only the parts no tool makes"
-                  + (f": {', '.join(custom)}" if custom else "") + ", and use the names above in attaches_to.", ""]
-    extra = "\n".join([*listed, *tooled, *_family_lines(spec, "plan"), at.kits_reference(family)])
-    return (f"Make the build plan for this spec.\n\n## Spec\n{_json(spec)}\n\n{extra}\n\n"
-            f"## The helper library the builders use (as h)\n{at.helpers_reference()}")
-
-
-async def _architect(project, spec, library):
-    sink = {}
-    prompt = _architect_prompt(spec) + "\n\n" + _options_text(project)
-    res = None
-    for attempt in range(2):
-        game = str(spec.get("use") or "").lower() == "game"
-        tools = at.architect_tools(sink, library, assets=families.of(spec) == "scene",
-                                   features=(spec.get("research") or {}).get("features"),
-                                   budget=families.budget(families.of(spec)) if game else None)
-        res = await runner.run_agent("architect", prompt, tools + at.reference_tools(project),
-                                     project=project, doing="planning the parts", step=True)
-        if sink.get("plan"):
-            return sink["plan"]
-        if _out_of_usage(res):
-            break
-        prompt += "\n\nYou must call submit_plan with the whole plan." + (f" Last error: {res.error}" if res.error else "")
-    raise PipelineError("the architect did not submit a plan" + _reason(res))
-
-
-async def _architect_change(project, spec, plan, changes, library):
-    sink = {}
-    prompt = (f"The person wants changes to a finished model. Update the plan.\n\n## Change request\n{changes}\n\n"
-              f"## Spec\n{_json(spec)}\n\n## Current plan\n{_json(plan)}\n\n"
-              "Return the whole updated plan with submit_plan, and list in `rebuild` every part whose code must "
-              "change. If the spec's overall dimensions change, say so in assembly_notes.")
-    res = await runner.run_agent("architect", prompt, at.architect_tools(sink, library) + at.reference_tools(project),
-                                 project=project, doing="planning the changes", step=True)
-    new = sink.get("plan")
-    if not new:
-        raise PipelineError("the architect did not submit an updated plan" + (_reason(res) or " (no reason given)"))
-    names = at.plan_parts(new)
-    rebuild = {n for n in new.get("rebuild", []) if n in names} | (set(names) - set(at.plan_parts(plan)))
-    return new, rebuild
-
-
 async def _shell_architect(project, spec, library):
     sink = {}
     prompt = (f"Plan this car.\n\n## Spec\n{_json(spec)}\n\n## Car sheets\n{at.car_reference()}\n\n"
@@ -2619,29 +2848,10 @@ async def _shell_architect_change(project, spec, plan, changes, library, base_di
 
 
 async def _plan_changes(project, spec, plan, notes, rebuild, library):
-    """The critic's changes to the plan itself (a part to add, merge or split) go to the architect
-    before anyone builds: the plan is updated, the parts it adds or changes join the ones to build,
-    and the assembler and the materials agent are told. `notes` loses its plan entry. Returns the
-    plan and the parts to build; both unchanged when there is nothing for the architect, or it
-    could not do it (then the version is built from the plan as it was)."""
-    asked = notes.pop(at.PLAN_TARGET, None)
-    if not asked or at.shell_template(plan=plan):
-        return plan, rebuild
-    _handoff(project, "critic", "architect", f"{len(asked)} change{'s' if len(asked) != 1 else ''} to the plan")
-    _phase(project, "Changing the plan as the review asks", step="plan")
-    text = ("The critic's review of the last version asks for these changes to the plan itself (a part to add, "
-            "merge, split or re-plan). Make exactly these and leave every other part as it is:\n"
-            + "\n".join(f"- {item}" for item in asked))
-    try:
-        new, changed = await _architect_change(project, spec, plan, text, library)
-    except PipelineError as exc:
-        db.add_event("warning", project=project, agent="architect",
-                     data={"text": f"the plan was not changed ({exc}); this version is built from the plan as it was"})
-        return plan, rebuild
-    note = "The plan changed since the last version (" + "; ".join(asked)[:600] + "): place and fit what is new."
-    notes.setdefault("assembly", []).append(note)
-    notes.setdefault("materials", []).append(note.replace("place and fit", "give materials to"))
-    return new, set(rebuild) | set(changed)
+    """A car's plan is its car sheet: nothing in a review changes the plan itself, so a `plan` note
+    is dropped (the car's changes go to its body). Returns the plan and the parts to build."""
+    notes.pop(at.PLAN_TARGET, None)
+    return plan, rebuild
 
 
 def _parent(plan, part):
@@ -2902,24 +3112,6 @@ async def _assembly_faults(rnd, doing="checking the parts still fit"):
     return [f"Check {k} failed: {g['detail']}" for k, g in found["gates"].items() if not g["pass"]]
 
 
-def _size_notes(rnd, parts, before):
-    """Notes for the assembler about rebuilt parts whose measured size changed by more than the
-    part size tolerance: their neighbours were placed around the old size."""
-    tol = float(config.get("model", "part_size_tolerance", 0.03))
-    notes = []
-    for part in parts:
-        old, new = before.get(part) or {}, (rnd.part_reports.get(part) or {}).get("size_m") or {}
-        if not old or not new:
-            continue
-        if any(abs(float(new.get(a) or 0) - float(old.get(a) or 0)) > tol * max(abs(float(old.get(a) or 0)), 1e-6)
-               for a in ("x", "y", "z")):
-            was, now = (" x ".join(f"{float(s.get(a) or 0):.3f}" for a in ("x", "y", "z")) for s in (old, new))
-            notes.append(f"The part {part} was rebuilt and its size changed from {was} m to {now} m (x, y, z): "
-                         "place it again so it still meets what it attaches to, and move its neighbours only "
-                         "where they no longer fit it. Leave every other part where it is.")
-    return notes
-
-
 def _materials_shape(report):
     """A material report in a form two builds can be compared by: every slot with what it is and
     which parts carry it."""
@@ -3111,189 +3303,28 @@ async def _final_build(rnd):
             "exports": result.outputs.get("exports", {}), "device": rendered.outputs.get("device")}
 
 
-async def _critic(rnd, outcome, last_review, prev_dir=None, judge=True):
-    """judge=False: this version carries the person's own changes, not the last review's change
-    list, so that list is shown for what it is and none of it is marked landed or missed."""
-    rubric_text = at.rubric_file(rnd.plan, rnd.spec).read_text(encoding="utf-8")
-    plan_summary = [{k: p.get(k) for k in ("name", "description", "dimensions", "material")} for p in rnd.plan["parts"]]
-    lines = [f"Review version {rnd.number}.", "", "## Spec", _json(rnd.spec), "", "## Plan (parts)",
-             _json(plan_summary), "", "## Rubric", rubric_text, "", "## Geometric checks", _json(outcome["checks"]), "",
-             "Give any colour as a hex code (e.g. #2F5D3A) or as 0-1 RGB the way a colour picker shows it, never as "
-             "Blender's internal linear values or a glTF baseColorFactor: the material recipes take picker colours "
-             "and would convert a linear value a second time, which turns it near-black.", ""]
-    lines += _family_lines(rnd.spec, "review")
-    person = families.of(rnd.spec) == "person"
-    if person:
-        lines += _person_review_lines()
-    sheet_path = path_registry.get((rnd.spec or {}).get("sheet_path"))
-    if sheet_path:
-        lines += _sheet_review_lines(sheet_path)
-    words = person or bool(sheet_path)  # the changes are words for a designer, not work for builders
-    proportions = list((rnd.spec.get("research") or {}).get("proportions") or [])
-    if proportions:
-        lines += ["## The real object's proportions (from the research): check every one",
-                  *[f"{i}. {p}" for i, p in enumerate(proportions, 1)],
-                  "In `accuracy`, answer each by its number: met or not, and what you measured (measure_part) or "
-                  "saw. One that is not met should have a change, the worst first.", ""]
-    unverified = list((rnd.spec.get("research") or {}).get("unverified") or [])
-    if unverified:
-        lines += ["## Guessed, not known (the research could neither find nor measure these)",
-                  *[f"- {u}" for u in unverified],
-                  "Never score the model against these numbers and never ask for one of them. Judge what they are "
-                  "about by eye against the reference photos (view_reference) and the flat views; with no photo "
-                  "of it, say in the summary that it is unverified.", ""]
-    if not at.shell_template(plan=rnd.plan) and not words:
-        lines += [f"A change can also target `{at.PLAN_TARGET}`: use it when the fault is in the plan itself, not in "
-                  "one part's shape: a feature of the spec or the research that no part carries (a part must be "
-                  "added), parts that should be one piece because the real thing is one surface, or one part that "
-                  "should be several. It goes to the architect, who changes the plan before the builders start. Say "
-                  "what to add, merge or split, with sizes and where it sits.", ""]
-    if families.views(families.of(rnd.spec)) and not at.shell_template(plan=rnd.plan) and not person:
-        lines += ["view_renders also shows a flat views sheet (no perspective): use it to judge proportions and "
-                  "to see every side.", ""]
-    ready = [] if words else asset_parts(rnd.plan)
-    if ready:
-        lines += [f"These parts are ready-made models placed whole ({', '.join(ready)}): they cannot be reshaped "
-                  "or given materials. A change to one can only move, turn or resize it (target `assembly`).", ""]
-    if not at.shell_template(plan=rnd.plan) and not person:
-        lines += ["Before any material change, call inspect_materials: it reads what every material really is. "
-                  "Drop a change it shows is already set.", ""]
-    lines += _mechanism_lines(rnd, "review")
-    if at.has_motion(rnd.spec) and not rnd.spec.get("mechanism"):
-        lines += ["## This model moves",
-                  f"The spec's motion entry: {_json(rnd.spec.get('motion'))}. view_renders ends with the motion "
-                  "strip: frames across one loop, from the side close up on the biggest spinning wheel, then a "
-                  "close-up of each smoke or steam marker as a ball (grey smoke, white steam). Smoke and steam are drawn by the "
-                  "page at those balls and never appear in a render, so never ask for them to show: judge only "
-                  "where the balls sit. The criteria score the still model as always; judge the motion only "
-                  "through changes with target `motion` (a wheel whose spokes do not move or that turns the wrong "
-                  "way, a ball in the wrong place, a part left behind by the bounce), which go to the animator.", ""]
-    if at.shell_template(plan=rnd.plan):
-        code = rnd.files.read("parts/body.py") if rnd.files.exists("parts/body.py") else ""
-        sheet = body_sheet(code) or rnd.plan.get("sheet") or {}
-        names = [f["name"] for f in car_sheet.features(car_sheet.resolve(sheet))]
-        notes = car_sheet.proportion_notes(car_sheet.resolve(sheet))
-        lines += ["## This is a car: its body is one skin built from this sheet", _json(sheet), "",
-                  *(["Its proportions against usual cars of its kind (advice, measured from the sheet): "
-                     + " ".join(notes), ""] if notes else []),
-                  f"Its details (features): {', '.join(names)}.",
-                  "For a change to the body, target `body` and name in `parameter` the sheet number (e.g. "
-                  "roof_rear, wheel_diameter, belt_z) or the detail (e.g. feature headlights) to change, with the new "
-                  "value where you can measure it. The car views sheet shows flat side, front, rear and top views "
-                  "and four low three-quarter views; the reference pairs sheet sets each reference image beside the "
-                  "same view of the model.",
-                  "The car is shot in a car studio: bright streaks and highlight lines on glossy paint and glass are "
-                  "reflections of its light strips, not the paint's colour and not holes in the glass. Judge the paint "
-                  "colour on the side panels away from a highlight, and do not count a reflection as a material or "
-                  "surface fault.",
-                  "Score each area of the car in `areas` (nose, lamps, glasshouse, doors_panels, arches_wheels, tail) "
-                  "on its own, against the real car or the references, and give every change the `area` it improves. "
-                  "At least one change must aim at one of your two weakest areas: the next version works on what "
-                  "looks worst, and areas that already look right are left alone. Before any material change, call "
-                  "inspect_materials and drop what is already set.", ""]
-    listed = (last_review or {}).get("changes") or []
-    previous_changes = listed if judge else []
-    previous_sheet = Path(prev_dir) / "renders" / "sheet_turntable.jpg" if prev_dir else None
-    previous_sheet = previous_sheet if previous_sheet and previous_sheet.is_file() else None
-    if last_review:
-        lines += ["## The version this one was built from, and its review",
-                  f"It scored {last_review['score']}: {last_review.get('summary', '')}",
-                  "Its change list, by number:" if judge else
-                  "This version was built for changes the person asked for themselves, so nobody worked on that "
-                  "review's change list. Here it is for what it is worth: put on your new list whichever of these "
-                  "still apply to what you see, and do not treat any as tried.",
-                  *[f"{i}. {c.get('target')} | {c.get('parameter', '')}: {c.get('change', '')}"
-                    + (f" (already missed {c['misses']} time{'s' if c['misses'] != 1 else ''}: if it missed again it "
-                       "is stuck and leaves the list by itself)" if c.get("misses") and judge else "")
-                    for i, c in enumerate(listed, 1)], ""]
-        stuck = last_review.get("stuck") or []
-        if stuck:
-            lines += ["These changes are stuck: they missed twice, so the builders cannot make them with the tools "
-                      "they have. Do not ask for them again; ask for something else that improves the same area.",
-                      *[f"- {s.get('target')} | {s.get('parameter', '')}: {s.get('change', '')}" for s in stuck], ""]
-        if previous_sheet:
-            lines.append("view_renders also shows that version's turntable after this one's: compare the two, and "
-                         "score this version against it (worse than it means lower scores than it got).")
-        if previous_changes:
-            lines.append("In `landed`, mark every one of those changes by its number: landed true or false. Each "
-                         "change that did not land goes back at the top of your new change list.")
-    refs = at.reference_tools(rnd.project)
-    if refs:
-        lines.append("\nThis character has reference photos of real people like it (the person's own, or ones the "
-                     "research kept): look at them with view_reference and judge the face, body, hair and clothes "
-                     "against them, not against the body model's average." if person else
-                     "\nThis model has reference images (the person's, or photos the research kept): compare "
-                     "with them too (view_reference).")
-    waits = list(CRITIC_RETRY_S)
-    reminded = False
-    error = None
-    while True:
-        tools = at.critic_tools(rnd, outcome["sheets"], previous_sheet, previous_changes,
-                                (last_review or {}).get("stuck") or []) + refs
-        res = await runner.run_agent("critic", "\n".join(lines), tools,
-                                     project=rnd.project, version=rnd.number, doing=f"reviewing v{rnd.number}",
-                                     step=True)
-        if rnd.sink.get("review"):
-            return rnd.sink["review"]
-        error = getattr(res, "error", None)
-        if error and runner.account_limit(error):
-            break  # out of usage: trying again before the reset fails the same way
-        if error and not getattr(res, "turns", None):
-            # the run stopped before the critic said anything (Claude Code crashed): wait, then ask again
-            if not waits:
-                break
-            await asyncio.sleep(waits.pop(0))
-            continue
-        if reminded:
-            break
-        reminded = True  # it answered but did not submit: once more, with a reminder
-        lines.append("\nYou must look with view_renders and then call submit_review.")
-    return not_reviewed(error)
-
-
-def _sheet_review_lines(path):
-    """What the critic is told about a model a sheet path built from its sheet."""
-    return [f"## This {path.noun} was built whole by code from a sheet of numbers",
-            *([path.review] if path.review else []),
-            f"Each change targets one of {', '.join(path.targets)} and says in plain words, with sizes where you can "
-            f"measure them, what to change on the {path.noun} (\"the roof 10 degrees steeper\", \"two more bays on "
-            "the front\"). The designer changes the sheet and the code builds it again. Something the sheet cannot "
-            "change, because the code makes it wrong whatever the sheet says, is not a change: put it in "
-            "`tool_faults`, one plain sentence each.", "",
-            f"## What the {path.noun} sheet takes (all the designer can change)",
-            "Before you write a change, find the field here that makes it. A fault no field can mend (a shape the "
-            "code always draws the same way, a piece the sheet has no word for) goes in `tool_faults`, never in "
-            "`changes`: a change the sheet cannot make spends a whole version and mends nothing. Never ask for "
-            "a different seed: it only redraws what was left open, and mends no fault you can name.",
-            _json(path.schema()), ""]
-
-
-def _person_review_lines():
-    """What the critic is told about a person (the character path), in place of the lines about
-    parts, plans, ready-made pieces and materials, which a character sheet does not have."""
-    return ["## This is a person: a rigged game character built from a character sheet",
-            "view_renders shows, after the turntable, the character's own pictures: the face close up from the "
-            "front, the body standing at ease with the arms down (front and three-quarter) and each hand close up; "
-            "and last the clip strips, four frames of every animation clip. Score `face` on the face close-up, "
-            "`hair_clothes` on the turntable and the pose, and `rig` on the clip strips: how the skin and clothes "
-            "follow the skeleton and whether the character stands and moves like a person.",
-            "Judge it against real people of the sheet's age, sex and build, never against an earlier version or "
-            "the average body model.",
-            f"Each change targets one of {', '.join(at.PERSON_TARGETS)} and says in plain words what to change on the "
-            "character sheet (\"ten years older\", \"a red coat instead of the cardigan\", \"spikier hair\"). "
-            "Something the sheet cannot change, because the tools make it wrong whatever the sheet says (\"the boots "
-            "garment makes low shoes\", \"the hands' fingers are splayed\"), is not a change: put it in "
-            "`tool_faults`, one plain sentence each. The person is told those could not be made.", ""]
-
-
-CRITIC_RETRY_S = (30, 120)  # waits before asking the critic again after a run that stopped without an answer
+async def _critic(rnd, outcome, last_review, prev_dir=None, judge_last=True):
+    """The one critic (judge.review_version): three independent reviews of the version against its
+    acceptance list, made one with the measured tables. Every kind of model is reviewed here: a
+    sheet path's, a car, a person, a mechanism, a ready-made model. prev_dir and judge are kept for
+    the callers; what landed of the last review's changes is computed from the two versions'
+    measurements, not judged."""
+    return await judge.review_version(rnd, outcome, last_review if judge_last else None)
 
 
 def not_reviewed(error=None):
     """The review of a version the critic could not review: no score (never a 0), no changes."""
-    why = runner.account_limit(error) if error else None
-    return {"scores": {}, "changes": [], "score": None, "reviewed": False,
-            "summary": "The critic could not review this version" + (f" ({why})" if why else "") + "."}
+    return judge.not_reviewed(error)
+
+
+def review_passed(review, checks):
+    """Whether a reviewed version passes: its verdict (every gate, every must feature, the pass mark)."""
+    if not review or review.get("score") is None:
+        return False
+    verdict = review.get("verdict")
+    if verdict is not None:
+        return bool(verdict.get("passed")) and bool((checks or {}).get("passed", True))
+    return bool((checks or {}).get("passed")) and review["score"] >= float(config.get("loop", "pass_score", 80))
 
 
 async def _librarian(project, number, library):

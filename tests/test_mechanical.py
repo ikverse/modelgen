@@ -250,9 +250,17 @@ def test_a_mechanical_request_skips_the_ready_made_catalogue(monkeypatch):
     assert asyncio.run(pipeline._try_library(proj["name"], "a spur gear with 30 teeth", None, False)) is None
 
 
-def test_the_mechanical_rubric_is_used_for_a_mechanism():
-    assert at.rubric_file(None, {"family": "mechanical"}).name == "rubric_mechanical.yaml"
-    assert at.rubric_file(None, {"family": "furniture"}).name == "rubric.yaml"
+def test_a_mechanism_is_scored_by_the_one_critic_with_its_meshing_measured():
+    from modelgen.tools import review
+    assert at.load_rubric(None, {"family": "mechanical"})["kind"] == "mechanism"
+    assert at.load_rubric(None, {"family": "furniture"})["kind"] == "object"
+    meshing = next(c for c in review.criteria("mechanism") if c["id"] == "meshing")
+    assert meshing["how"] == "computed"
+    gates = {"teeth_clear": {"pass": True}, "teeth_engaged": {"pass": False}, "parts_on_their_mounts": {"pass": True}}
+    assert review._computed("meshing", {"features": []}, {}, {}, {"gates": gates}) == 6.67
+    gates["parts_on_their_mounts"] = {"pass": False}
+    assert review._computed("meshing", {"features": []}, {}, {}, {"gates": gates}) == 0.0
+
 
 
 # --- the engineer's tool ----------------------------------------------------------------------------

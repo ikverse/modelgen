@@ -10,6 +10,8 @@ Conventions: metres, Z up, the model stands on z = 0, centred on x = 0, its fron
 weapon stands upright on its butt with the flat of its blade or head toward -Y.
 """
 
+import contextlib
+import functools
 import json
 import math
 import random
@@ -180,6 +182,25 @@ def kit(fn, args, ops=(), move=(0, 0, 0)):
     return {"kind": "kit", "fn": fn, "args": args, "ops": list(ops), "move": _p(move)}
 
 
+def smooth(points, per=6):
+    """A smooth curve through the points (centripetal Catmull-Rom), `per` points between each pair:
+    a tube or a profile with no kink at the points it is given. Works in 2 or 3 dimensions."""
+    pts = [tuple(float(v) for v in p) for p in points]
+    if len(pts) < 3:
+        return [list(p) for p in pts]
+    ext = [tuple(2 * a - b for a, b in zip(pts[0], pts[1]))] + pts + [tuple(2 * a - b for a, b in zip(pts[-1], pts[-2]))]
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        for k in range(per):
+            t = k / per
+            t2, t3 = t * t, t * t * t
+            out.append([0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
+                        for a, b, c, d in zip(p0, p1, p2, p3)])
+    out.append(list(pts[-1]))
+    return [[_r(v) for v in p] for p in out]
+
+
 def circle(r, n=16, c=(0.0, 0.0), start=0.0):
     return [(c[0] + r * math.cos(start + 2 * math.pi * i / n), c[1] + r * math.sin(start + 2 * math.pi * i / n))
             for i in range(n)]
@@ -205,8 +226,14 @@ class Model:
         self.facts = {}
         self.roles = {}
         self.smooth = {}  # part -> the angle in degrees under which its edges shade smooth (buttoned upholstery)
+        self.tag = None    # the feature the pieces added from here on make ("castors"): tools/inventory.py
+        self.notes = []    # features that are a shape inside a piece (a fuller, a cushion's crown), with their numbers
 
-    def add(self, part, *pieces, role=None):
+    def add(self, part, *pieces, role=None, feature=None):
+        name = feature or self.tag
+        if name:
+            for pc in pieces:
+                pc.setdefault("feature", name)
         self.parts.setdefault(part, []).extend(pieces)
         if role:
             self.roles.setdefault(role, [])
@@ -218,11 +245,38 @@ class Model:
         if (a, b) not in self.joins and (b, a) not in self.joins:
             self.joins.append((a, b))
 
+    @contextlib.contextmanager
+    def named(self, name):
+        """The pieces added inside are the feature `name` (an inner name wins over an outer one)."""
+        old, self.tag = self.tag, name
+        try:
+            yield self
+        finally:
+            self.tag = old
+
+    def note(self, name, part=None, surface=None, **numbers):
+        """A feature that is a shape inside a piece, not a piece of its own, with the numbers that make it."""
+        self.notes.append({"name": name, "part": part, "surface": surface, **numbers})
+
     def layout(self, paint):
         names = [n for n, p in self.parts.items() if p]
         joins = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]]  # one object: its parts are all joined
         return {"parts": {n: {"pieces": self.parts[n]} for n in names}, "joins": joins,
-                "facts": self.facts, "roles": self.roles, "paint": paint, "smooth": self.smooth}
+                "facts": self.facts, "roles": self.roles, "paint": paint, "smooth": self.smooth,
+                "features": self.notes}
+
+
+def feature(name):
+    """A builder helper whose pieces are one feature: @feature("castors"), or a function of the
+    helper's own arguments (after the model) for a name that depends on them."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def inner(b, *args, **kwargs):
+            model = getattr(b, "m", b)  # a Device carries its Model as .m
+            with model.named(name(*args, **kwargs) if callable(name) else name):
+                return fn(b, *args, **kwargs)
+        return inner
+    return deco
 
 
 def _json(obj):
@@ -276,7 +330,8 @@ def write_scripts(lay, what, noun, module="prop"):
     for name, p in lay["parts"].items():
         code[f"parts/{name}.py"] = PART.format(what=what, noun=noun, module=module, spec=_json({"name": name, **p}))
     code["assembly.py"] = ASSEMBLY.format(what=title, module=module,
-                                          spec=_json({"joins": lay["joins"], "smooth": lay.get("smooth") or {}}))
+                                          spec=_json({"joins": lay["joins"], "smooth": lay.get("smooth") or {},
+                                                      "floor": bool(lay.get("floor"))}))
     code["materials.py"] = MATERIALS.format(what=title, module=module, spec=_json(lay["paint"]))
     return code
 
@@ -703,9 +758,14 @@ def _sword(b, s):
         z = z_guard1 + t * blade - (0.004 if t == 0 else 0)
         f = half * 0.22 if (s["fuller"] and t < fuller_end) else 0.0
         rings.append(_blade_ring(z, w, tk, f))
-    b.add("blade", loft(rings, "blade"), role="steel")
+    b.add("blade", loft(rings, "blade"), role="steel", feature="blade")
+    if s["fuller"]:
+        b.note("fuller", part="blade", surface="blade", width=_r(2 * half * 0.22),
+               depth=_r(thick / 2 * 0.92 * (1 - FULLER_WEB)), length=_r(fuller_end * blade), share_of_blade=fuller_end,
+               faces=2)
     # the tang hidden inside grip and pommel holds it together as one sword
-    b.add("blade", box((0.012, 0.0045, z_guard1 - z_grip0 + 0.006), (0, 0, (z_guard1 + z_grip0) / 2), "blade"))
+    b.add("blade", box((0.012, 0.0045, z_guard1 - z_grip0 + 0.006), (0, 0, (z_guard1 + z_grip0) / 2), "blade"),
+          feature="tang (hidden in the grip)")
     # the cross guard: square bar, slightly thicker at the ends, drooping a little
     gw = s["guard"] / 2 * st
     ends = 0.012 * st
@@ -716,20 +776,20 @@ def _sword(b, s):
         zc = z_grip1 + guard_t / 2 - droop
         g_rings.append([(x, -t, zc - guard_t / 2), (x, t, zc - guard_t / 2), (x, t, zc + guard_t / 2),
                         (x, -t, zc + guard_t / 2)])
-    b.add("guard", loft(g_rings, "guard", r=0.0025), role="steel")
+    b.add("guard", loft(g_rings, "guard", r=0.0025), role="steel", feature="crossguard")
     # the grip: an oval swell wrapped in leather, ferrules at both ends
     g = []
     for t in (0.0, 0.08, 0.3, 0.5, 0.7, 0.92, 1.0):
         r = (0.0125 + 0.002 * math.sin(math.pi * t)) * st
         z = z_grip0 + t * grip
         g.append([(r * math.cos(a), r * 0.78 * math.sin(a), z) for a in (2 * math.pi * i / 12 for i in range(12))])
-    b.add("grip", loft(g, "grip"), role="wood")
+    b.add("grip", loft(g, "grip"), role="wood", feature="grip")
     for z in (z_grip0 + 0.004, z_grip1 - 0.004):
-        b.add("grip", cyl((0, 0, z - 0.005), (0, 0, z + 0.005), 0.0142 * st, "guard", seg=14))
+        b.add("grip", cyl((0, 0, z - 0.005), (0, 0, z + 0.005), 0.0142 * st, "guard", seg=14), feature="grip ferrules")
     # the pommel: a wheel pommel, its axis along y, sized so the sword balances where real ones do
     pt = s["pommel"] * 0.55 * st
     prof = [(0.0, -pt / 2), (pr * 0.72, -pt / 2), (pr, -pt / 4), (pr, pt / 4), (pr * 0.72, pt / 2), (0.0, pt / 2)]
-    b.add("pommel", lathe(prof, "pommel", base=(0, 0, pr), axis="y", seg=24), role="foot")
+    b.add("pommel", lathe(prof, "pommel", base=(0, 0, pr), axis="y", seg=24), role="foot", feature="wheel pommel")
     for n in ("guard", "grip", "pommel"):
         b.join("blade", n)
     b.join("grip", "guard")

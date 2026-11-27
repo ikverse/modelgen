@@ -32,10 +32,10 @@ def test_the_path_joins_the_device_family_and_its_words_route_to_it():
         assert path_registry.for_text(text, early=False) is p, text
 
 
-def test_things_that_are_not_slabs_are_left_to_the_team():
+def test_things_that_are_not_slabs_go_to_the_forms_path():
     for text in ("wireless headphones", "earbuds", "a game controller", "a gamepad", "a wrist watch"):
         assert families.guess(text) == "general", text
-        assert path_registry.for_text(text, early=False) is None
+        assert path_registry.for_text(text, early=False).name == "forms"
 
 
 def test_the_port_table_is_the_kits_and_usb_c_is_its_real_size():
