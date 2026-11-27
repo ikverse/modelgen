@@ -29,10 +29,25 @@ the path's own rules. Use only those fields.
 If the request needs a piece the sheet cannot express (a gable ornament, a statue on a plinth, a
 ship's figurehead), list it in `custom_parts` with a one-line description, its size in metres
 `[width, depth, height]`, where its base centre sits on the model `at: [x, y, z]` and its turn about
-the vertical in `rotation_deg`. The team builds only those, at most four. Leave `custom_parts` empty
-when the sheet covers everything.
+the vertical in `rotation_deg` (or `[x, y, z]` degrees for a piece that leans or lies over). The team
+builds only those, at most four. Leave `custom_parts` empty when the sheet covers everything.
+
+- Give each one a `surface`: the name of the sheet surface whose material it wears (a name from the
+  sheet's colours, such as the body or the wood). Without one it wears the model's main material.
+- A custom part that stands in for a piece the code built names that piece in `replaces`, and the
+  built piece is removed. Never lay a new piece over the old one: the old one shows through.
+- When you are shown where the built parts are, take `at` and `size` from those numbers. A custom
+  part placed by guess floats beside the model or cuts through it, and the version scores worse than
+  the one before.
+- A custom part is a whole piece (a hood, a figurehead). It cannot reshape a piece the code built: a
+  taper, a bevel or a different curve on a built part is something the sheet cannot make.
 
 ## Changes to an existing sheet
 When you are given the sheet as it is now, change only what the request or the critic asks and keep
 every other value the same, so the rest of the model stays as it was. A change you cannot make with
 the sheet's fields goes in `notes`, in one plain sentence, for the person.
+
+When the changes are numbered, answer every one in `answers`: `field` with the field you set,
+`custom_part` with the part you added, or `cannot` with what the sheet lacks. Answer honestly: when
+most are `cannot`, no version is built, which is better than one that looks the same or worse, and
+each `cannot` is recorded so the field can be added to the sheet.

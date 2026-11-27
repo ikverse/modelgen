@@ -146,6 +146,15 @@ def test_a_sword_that_balances_at_the_tip_fails_its_balance_check():
     assert not found["balance"]["pass"] and "cm in front of the guard" in found["balance"]["detail"]
 
 
+def test_a_fuller_is_cut_two_thirds_through_each_flat():
+    ring = tp._blade_ring(0.5, 0.025, 0.003, 0.0055)
+    plain = tp._blade_ring(0.5, 0.025, 0.003, 0.0)
+    assert len(ring) == len(plain) == 12
+    depth = 0.003 * 0.92 - min(abs(y) for x, y, z in ring if x == 0.0)
+    assert depth == pytest.approx(0.003 * 0.59, rel=0.01)  # about 1.8 mm on a 6 mm blade: it shows
+    assert min(abs(y) for x, y, z in plain if x == 0.0) == 0.003
+
+
 def test_the_fixture_sheets_clean():
     files = sorted(FIXTURES.glob("prop_*.json"))
     assert {f.stem for f in files} >= {"prop_arming_sword", "prop_treasure_chest"}

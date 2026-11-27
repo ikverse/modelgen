@@ -654,15 +654,19 @@ def _st(sheet):
     return 1.0 if sheet["style"] == "realistic" else 1.35  # stylised props are chunkier
 
 
+FULLER_WEB = 0.33  # the steel left at the bottom of a fuller, as a share of the blade's thickness there: a
+# third, as on a real blade (at 0.62 the groove was about 1 mm deep and did not show)
+
+
 def _blade_ring(z, half_w, half_t, fuller):
     """A blade's section at height z: a flattened diamond (lens) from edge to edge, with a fuller (a
     shallow groove) down both flats when `fuller` is its half-width. Twelve points always, so the
     loft through the sections cannot tear."""
     if fuller:
         f = fuller
-        pts = [(half_w, 0.0), (f * 1.6, -half_t * 0.92), (f, -half_t * 0.92), (0.0, -half_t * 0.62),
+        pts = [(half_w, 0.0), (f * 1.6, -half_t * 0.92), (f, -half_t * 0.92), (0.0, -half_t * FULLER_WEB),
                (-f, -half_t * 0.92), (-f * 1.6, -half_t * 0.92), (-half_w, 0.0),
-               (-f * 1.6, half_t * 0.92), (-f, half_t * 0.92), (0.0, half_t * 0.62), (f, half_t * 0.92),
+               (-f * 1.6, half_t * 0.92), (-f, half_t * 0.92), (0.0, half_t * FULLER_WEB), (f, half_t * 0.92),
                (f * 1.6, half_t * 0.92)]
     else:
         pts = [(half_w, 0.0), (half_w * 0.55, -half_t * 0.9), (half_w * 0.2, -half_t), (0.0, -half_t),

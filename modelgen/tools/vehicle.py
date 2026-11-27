@@ -1352,9 +1352,35 @@ def _excavator(b, s):
     plan = [(-half, yF), (half, yF), (half, ys)] + [(x, y) for x, y in back[1:-1]] + [(-half, ys)]
     deck = cwc + 0.28 * sc
     b.prism("house", "body", plan, "xy", cwc, deck)
-    rear = [(-half, 0.15 * sc), (half, 0.15 * sc), (half, ys)] + [(x, y) for x, y in back[1:-1]] + [(-half, ys)]
-    b.prism("house", "body", rear, "xy", deck - 0.02, HT - 0.12 * sc)
-    b.prism("house", "accent", [(x * 0.97, y * 0.97 + 0.15 * sc * 0.03) for x, y in rear], "xy", HT - 0.14 * sc, HT)
+    # the engine house, then the counterweight: its own rounded block at the tail, a little lower,
+    # with a dark joint between the two
+    y_e = 0.15 * sc
+    y_c = max(y_e + 0.8 * sc, min(TR - 0.62 * sc, ys - 0.1 * sc))
+    engine = [(-half, y_e), (half, y_e), (half, y_c - 0.035), (-half, y_c - 0.035)]
+    b.prism("house", "body", engine, "xy", deck - 0.02, HT - 0.12 * sc)
+    b.prism("house", "accent", [(x * 0.97, y_e + 0.03 if y < y_c - 0.5 else y - 0.03) for x, y in engine], "xy",
+            HT - 0.14 * sc, HT)
+    weight = [(-half, y_c), (half, y_c), (half, ys)] + [(x, y) for x, y in back[1:-1]] + [(-half, ys)]
+    b.prism("house", "body", weight, "xy", deck - 0.02, HT - 0.24 * sc)
+    b.prism("house", "trim", [(-half * 0.985, y_c - 0.045), (half * 0.985, y_c - 0.045), (half * 0.985, y_c + 0.01),
+                              (-half * 0.985, y_c + 0.01)], "xy", deck - 0.02, HT - 0.26 * sc)
+    for sx in (-1, 1):  # the counterweight's lifting eyes
+        b.cyl("house", "metal", (sx * half * 0.5, (y_c + ys) / 2, HT - 0.25 * sc), (sx * half * 0.5, (y_c + ys) / 2, HT - 0.17 * sc),
+              0.07 * sc, seg=10)
+    # the right side: two service doors, each with its handle; the left side, behind the cab: the
+    # engine's grille, dark behind its louvres
+    z_lo, z_hi = deck + 0.1 * sc, HT - 0.26 * sc
+    run = y_c - 0.12 - (y_e + 0.1)
+    for i in range(2):
+        y0 = y_e + 0.1 + run * i / 2
+        b.box("house", "body", (half + 0.006, y0 + run / 4, (z_lo + z_hi) / 2), (0.014, run / 2 - 0.05, z_hi - z_lo))
+        b.box("house", "metal", (half + 0.02, y0 + run / 2 - 0.16 * sc, (z_lo + z_hi) / 2), (0.022, 0.13 * sc, 0.035))
+    g0, g1 = 0.62 * sc, y_c - 0.12
+    if g1 - g0 > 0.4:
+        b.box("house", "trim", (-half - 0.004, (g0 + g1) / 2, (z_lo + z_hi) / 2), (0.01, g1 - g0, z_hi - z_lo))
+        for i in range(5):
+            z = z_lo + (z_hi - z_lo) * (i + 0.5) / 5
+            b.box("house", "body", (-half - 0.012, (g0 + g1) / 2, z), (0.016, g1 - g0 - 0.05, (z_hi - z_lo) / 5 * 0.45))
     x_b = 0.18 * sc
     b.box("house", "body", ((x_b + 0.32 * sc + half) / 2, (yF + 0.15 * sc) / 2, deck + 0.38 * sc),
           (half - x_b - 0.32 * sc, 0.15 * sc - yF, 0.8 * sc))
@@ -1387,36 +1413,77 @@ def _excavator(b, s):
     b.facts.update({"boom": _r(B), "stick": _r(K), "boom_angle": _r(alpha), "pose": pose})
     b.part("boom", at=(x_b, pin_f[0], pin_f[1]), parent="house")
     bw = 0.56 * sc
-    b.beam("boom", "body", [pts["heel"], pts["knee"], pts["boom_end"]], x_b, bw, [0.62 * sc, 0.88 * sc, 0.5 * sc])
+    b.beam("boom", "body", pts["boom_path"], x_b, bw, pts["boom_depths"])  # a gooseneck: deepest at its bend
     for p in (pin_f, pts["tip"]):
         b.cyl("boom", "metal", (x_b - bw / 2 - 0.06, p[0], p[1]), (x_b + bw / 2 + 0.06, p[0], p[1]), 0.1 * sc, seg=12)
     b.part("stick", at=(x_b, pts["tip"][0], pts["tip"][1]), parent="boom")
-    b.beam("stick", "body", [pts["stick_rear"], pts["stick_mid"], pts["stick_end"]], x_b, 0.42 * sc, [0.58 * sc, 0.52 * sc, 0.34 * sc])
+    b.beam("stick", "body", pts["stick_path"], x_b, 0.42 * sc, [v * sc for v in STICK_DEPTHS])  # tapering to the bucket
     b.cyl("stick", "metal", (x_b - 0.28 * sc, pts["bucket_pin"][0], pts["bucket_pin"][1]),
           (x_b + 0.28 * sc, pts["bucket_pin"][0], pts["bucket_pin"][1]), 0.08 * sc, seg=12)
     b.part("bucket", at=(x_b, pts["bucket_pin"][0], pts["bucket_pin"][1]), parent="stick")
     bucket_shape(b, "bucket", pts["bucket_pin"], gamma, BW, BR, x_b)
-    # the hydraulic cylinders: a barrel from one pin, a rod to the other
+    # the hydraulic cylinders: a barrel from one pin, a rod to the other, an eye at each end, a cap on
+    # the barrel's foot and the gland where the rod leaves it
     def ram(part, a, c, x, r):
-        m = (a[0] + (c[0] - a[0]) * 0.58, a[1] + (c[1] - a[1]) * 0.58)
-        b.cyl(part, "metal", (x, a[0], a[1]), (x, m[0], m[1]), r, seg=12)
-        b.cyl(part, "chrome", (x, m[0], m[1]), (x, c[0], c[1]), r * 0.55, seg=10)
+        length = math.dist(a, c) or 1.0
+        u = ((c[0] - a[0]) / length, (c[1] - a[1]) / length)
+        at = lambda t: (x, a[0] + u[0] * t, a[1] + u[1] * t)
+        m = length * 0.58
+        b.cyl(part, "metal", at(0.0), at(m), r, seg=12)
+        b.cyl(part, "metal", at(0.0), at(0.1 * sc), r * 1.16, seg=12)
+        b.cyl(part, "metal", at(m - 0.12 * sc), at(m + 0.02 * sc), r * 1.2, seg=12)
+        b.cyl(part, "chrome", at(m), at(length), r * 0.55, seg=10)
+        for p in (a, c):
+            b.cyl(part, "metal", (x - r * 1.15, p[0], p[1]), (x + r * 1.15, p[0], p[1]), r * 0.85, seg=10)
+
+    def lugs(part, pin, feet, x, gap, r):
+        """Two bracket plates standing on `part` between two points of its surface, round a pin."""
+        n = math.dist(feet[0], feet[1]) or 1.0
+        u = ((feet[1][0] - feet[0][0]) / n, (feet[1][1] - feet[0][1]) / n)
+        outline = [feet[0], feet[1], (pin[0] + u[0] * r * 1.5, pin[1] + u[1] * r * 1.5),
+                   (pin[0] - u[0] * r * 1.5, pin[1] - u[1] * r * 1.5)]
+        for sx in (-1, 1):
+            b.prism(part, "body", outline, "yz", x + sx * gap - 0.02 * sc, x + sx * gap + 0.02 * sc)
+        b.cyl(part, "metal", (x - gap - 0.05 * sc, pin[0], pin[1]), (x + gap + 0.05 * sc, pin[0], pin[1]), r * 0.6, seg=10)
+
+    on_boom = lambda t, off: _along(pin_f, pts, t, off, alpha)
+    top = lambda t: _boom_depth(t / B) * sc / 2  # from the boom's centre line to its top (or bottom) face
+    # the boom's two cylinders stand on brackets at the front of the house, one each side of the boom,
+    # and push on a pin through the boom's sides
     ba = (pin_f[0] - 0.25 * sc, pin_f[1] - 0.72 * sc)
-    bb = _along(pin_f, pts, 0.42 * B, -0.36 * sc, alpha)
-    b.part("boom_cylinders", at=(x_b, ba[0], ba[1]), parent="house")
+    bb = on_boom(0.42 * B, -0.2 * sc)
+    b.part("boom_cylinders", at=(x_b, ba[0], ba[1]), parent="house", attach=["house", "boom"])
     for sx in (-1, 1):
-        ram("boom_cylinders", ba, bb, x_b + sx * 0.38 * sc, 0.09 * sc)
-    for p in (ba, bb):
-        b.box("boom_cylinders", "metal", (x_b, p[0], p[1]), (0.92 * sc, 0.16 * sc, 0.16 * sc))
-    sa = _along(pin_f, pts, 0.38 * B, 0.5 * sc, alpha)
+        x = x_b + sx * 0.4 * sc
+        ram("boom_cylinders", ba, bb, x, 0.09 * sc)
+        b.box("house", "body", (x, (ba[0] - 0.16 * sc + yF + 0.05) / 2, ba[1] - 0.06 * sc),
+              (0.3 * sc, yF + 0.05 - (ba[0] - 0.16 * sc), 0.34 * sc))
+        b.cyl("boom", "body", (x_b + sx * bw / 2, bb[0], bb[1]), (x_b + sx * (bw / 2 + 0.035 * sc), bb[0], bb[1]), 0.15 * sc, seg=12)
+    b.cyl("boom_cylinders", "metal", (x_b - 0.52 * sc, bb[0], bb[1]), (x_b + 0.52 * sc, bb[0], bb[1]), 0.05 * sc, seg=10)
+    # the stick's cylinder lies along the top of the boom, from a bracket there to the stick's rear end
+    t_s = 0.36 * B
+    sa = on_boom(t_s, top(t_s) + 0.17 * sc)
     sb = pts["stick_rear_top"]
-    b.part("stick_cylinder", at=(x_b, sa[0], sa[1]), parent="boom")
+    lugs("boom", sa, [on_boom(t_s - 0.24 * sc, top(t_s - 0.24 * sc) - 0.03), on_boom(t_s + 0.24 * sc, top(t_s + 0.24 * sc) - 0.03)],
+         x_b, 0.13 * sc, 0.085 * sc)
+    lugs("stick", sb, [pts["stick_lug_a"], pts["stick_lug_b"]], x_b, 0.13 * sc, 0.085 * sc)
+    b.part("stick_cylinder", at=(x_b, sa[0], sa[1]), parent="boom", attach=["boom", "stick"])
     ram("stick_cylinder", sa, sb, x_b, 0.085 * sc)
-    ka = pts["stick_bucket_a"]
-    kb = pts["stick_bucket_b"]
-    b.part("bucket_cylinder", at=(x_b, ka[0], ka[1]), parent="stick")
+    # the bucket's cylinder runs down the stick to a pair of links: one back to the stick, one on to
+    # the bucket, so the rod's push turns the bucket about its pin
+    ka, kb = pts["stick_bucket_a"], pts["stick_bucket_b"]
+    lugs("stick", ka, [pts["stick_lug_c"], pts["stick_lug_d"]], x_b, 0.11 * sc, 0.07 * sc)
+    b.part("bucket_cylinder", at=(x_b, ka[0], ka[1]), parent="stick", attach=["stick", "bucket"])
     ram("bucket_cylinder", ka, kb, x_b, 0.07 * sc)
-    b.box("bucket_cylinder", "metal", (x_b, kb[0], kb[1]), (0.46 * sc, 0.12 * sc, 0.12 * sc))
+    link = pts["stick_link"]
+    ear = bucket_point(pts["bucket_pin"], gamma, BR, (-0.34, 0.36))
+    b.cyl("stick", "metal", (x_b - 0.31 * sc, link[0], link[1]), (x_b + 0.31 * sc, link[0], link[1]), 0.05 * sc, seg=10)
+    lugs("bucket", ear, [bucket_point(pts["bucket_pin"], gamma, BR, (0.06, 0.22)),
+                         bucket_point(pts["bucket_pin"], gamma, BR, (-0.2, 0.16))], x_b, 0.19 * sc, 0.07 * sc)
+    for sx in (-1, 1):
+        b.beam("bucket_cylinder", "metal", [kb, link], x_b + sx * 0.27 * sc, 0.05 * sc, 0.12 * sc)
+        b.beam("bucket_cylinder", "metal", [kb, ear], x_b + sx * 0.12 * sc, 0.05 * sc, 0.12 * sc)
+    b.cyl("bucket_cylinder", "metal", (x_b - 0.31 * sc, kb[0], kb[1]), (x_b + 0.31 * sc, kb[0], kb[1]), 0.045 * sc, seg=10)
     b.facts["nose_range"] = None
     return b
 
@@ -1428,34 +1495,62 @@ def _arm_points(pin_f, alpha, beta, B, K, sc):
     nrm = (-math.sin(a), -math.cos(a))  # perpendicular to c
     if nrm[1] < 0:
         nrm = (-nrm[0], -nrm[1])  # pointing up, away from the ground
-    hump = 0.22 * B
     tip = (pin_f[0] + B * c[0], pin_f[1] + B * c[1])
-    knee = (pin_f[0] + 0.55 * B * c[0] + hump * nrm[0], pin_f[1] + 0.55 * B * c[1] + hump * nrm[1])
-    heel = (pin_f[0] - 0.2 * sc * c[0], pin_f[1] - 0.2 * sc * c[1])
-    boom_end = (tip[0] + 0.12 * sc * c[0], tip[1] + 0.12 * sc * c[1])
+    # the boom's centre line: a smooth curve standing off the line between its pins, most near the
+    # middle, with a short straight run past each pin
+    shares = [-0.2 * sc / B] + [i / 10 for i in range(11)] + [1 + 0.12 * sc / B]
+    boom_path = [(pin_f[0] + u * B * c[0] + BOOM_HUMP * B * _boom_bend(u) * nrm[0],
+                  pin_f[1] + u * B * c[1] + BOOM_HUMP * B * _boom_bend(u) * nrm[1]) for u in shares]
+    for end, near, far, reach in ((0, 1, 2, 0.2 * sc), (-1, -2, -3, 0.12 * sc)):  # the runs past the pins carry
+        run = math.dist(boom_path[far], boom_path[near]) or 1.0                       # straight on, with no kink
+        boom_path[end] = tuple(boom_path[near][i] + (boom_path[near][i] - boom_path[far][i]) / run * reach for i in (0, 1))
+    knee = boom_path[6]
     bt = math.radians(beta)
     d = (-math.cos(bt), math.sin(bt))
     dn = (math.sin(bt), math.cos(bt))  # the stick's outer side
     rear = (tip[0] - 0.62 * sc * d[0], tip[1] - 0.62 * sc * d[1])
     bucket_pin = (tip[0] + K * d[0], tip[1] + K * d[1])
-    mid = (tip[0] + 0.3 * K * d[0], tip[1] + 0.3 * K * d[1])
     end = (bucket_pin[0] + 0.08 * sc * d[0], bucket_pin[1] + 0.08 * sc * d[1])
     out = lambda p, t, o: (p[0] + t * d[0] + o * dn[0], p[1] + t * d[1] + o * dn[1])
-    return {"heel": heel, "knee": knee, "tip": tip, "boom_end": boom_end, "stick_rear": rear, "stick_mid": mid,
-            "stick_end": end, "bucket_pin": bucket_pin, "stick_rear_top": out(rear, 0.05 * sc, -0.36 * sc),
-            "stick_bucket_a": out(tip, -0.35 * sc, -0.4 * sc), "stick_bucket_b": out(bucket_pin, -0.45 * K, -0.22 * sc)}
+    stick_path = [rear, tip, out(tip, 0.3 * K, 0), out(tip, 0.65 * K, 0), end]
+    return {"knee": knee, "tip": tip, "boom_path": boom_path, "boom_depths": [_boom_depth(u) * sc for u in shares],
+            "stick_path": stick_path, "bucket_pin": bucket_pin,
+            # the stick cylinder's pin behind the stick's rear end, and where its bracket stands
+            "stick_rear_top": out(rear, 0.05 * sc, -0.36 * sc),
+            "stick_lug_a": out(rear, -0.02 * sc, -0.12 * sc), "stick_lug_b": out(rear, 0.32 * sc, -0.2 * sc),
+            # the bucket cylinder: its foot on the stick below the boom's end, its rod end at the links by the bucket
+            "stick_bucket_a": out(tip, 0.75 * sc, -0.46 * sc),
+            "stick_lug_c": out(tip, 0.53 * sc, -0.25 * sc), "stick_lug_d": out(tip, 0.97 * sc, -0.25 * sc),
+            "stick_bucket_b": out(bucket_pin, -0.5 * sc, -0.46 * sc), "stick_link": out(bucket_pin, -0.42 * sc, 0.0)}
+
+
+BOOM_HUMP = 0.16  # how far a boom's centre line stands off the line between its pins, as a share of its length
+STICK_DEPTHS = [0.36, 0.6, 0.56, 0.42, 0.3]  # a stick's depth at its rear end, the boom's pin, two points along and its end
+
+
+def _boom_bend(u):
+    """How far along its hump a boom is at share u of its length: 0 at each pin, 1 just past the middle."""
+    return math.sin(math.pi * u ** 1.15) if 0.0 < u < 1.0 else 0.0
+
+
+def _boom_depth(u):
+    """A 20-tonne boom's depth at share u of its length: 0.5 m at the foot, 0.87 m at the bend, 0.46 m at the tip."""
+    u = max(0.0, min(1.0, u))
+    return 0.5 - 0.04 * u + 0.38 * math.sin(math.pi * u ** 1.15)
+
+
+def bucket_point(pin, angle, radius, p):
+    """A point of the bucket's own (forward, up) drawing, where it is with the bucket on its pin."""
+    k = radius / 1.486
+    return rotate2((pin[0] - p[0] * k, pin[1] + p[1] * k), pin, -angle)
 
 
 def _along(pin_f, pts, t, off, alpha):
     a = math.radians(alpha)
     c = (-math.cos(a), math.sin(a))
     nrm = (math.sin(a), math.cos(a))
-    # follow the boom's bend: below the chord the hump is smaller
-    hump = (pts["knee"][0] - pin_f[0] - 0.55 * math.dist(pin_f, pts["tip"]) * c[0]) * nrm[0] + \
-           (pts["knee"][1] - pin_f[1] - 0.55 * math.dist(pin_f, pts["tip"]) * c[1]) * nrm[1]
     L = math.dist(pin_f, pts["tip"])
-    share = t / L
-    bend = hump * (share / 0.55 if share < 0.55 else (1 - share) / 0.45)
+    bend = BOOM_HUMP * L * _boom_bend(t / L)  # follow the boom's curve
     return (pin_f[0] + t * c[0] + (bend + off) * nrm[0], pin_f[1] + t * c[1] + (bend + off) * nrm[1])
 
 
