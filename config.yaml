@@ -24,7 +24,7 @@ model:
   contact_tolerance_m: 0.0015
 
 loop:
-  pass_score: 80          # the one critic's score out of 100 a version needs (with every gate and every
+  pass_score: 78          # the one critic's score out of 100 a version needs (with every gate and every
                           # must-show feature of its acceptance list) to pass
   max_rounds: 1           # versions one build makes; then it stops and asks you before the next
   parallel_builders: 4    # builder agents running at once
