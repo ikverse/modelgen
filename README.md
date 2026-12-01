@@ -20,6 +20,9 @@ The setup checks the PC and installs only what is missing:
 - ModelGen's packages.
 - Blender 5.2, from blender.org (about 400 MB), when the PC has no Blender or one older than 5.2.
   It goes into ModelGen's own folder; a Blender you installed yourself is left alone.
+- Motion from words (optional): the QtMesh T2M model and its two packages (about 740 MB, from
+  Hugging Face), which make a character's clip from a sentence. If this download fails the setup
+  still finishes, and such a clip takes the closest one from the animation library instead.
 
 ModelGen then updates itself: when a newer release is out, the top bar offers it.
 

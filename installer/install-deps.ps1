@@ -9,6 +9,10 @@
 #   4. Blender    - an installed Blender 5.2 or newer is used; otherwise (none, or an older one)
 #                   Blender 5.2 (blender.org) is downloaded, checked against blender.org's SHA-256
 #                   and unpacked into ModelGen's blender\ folder. The person's own Blender is left alone.
+#   5. Motion from words - optional (config.yaml characters.text_motion): the QtMesh T2M model's files
+#                   (about 740 MB, Hugging Face, each checked against its SHA-256) go into
+#                   data\text_motion\qtmesh_t2m, with ONNX Runtime and llama.cpp's Python package.
+#                   When this step fails the setup still finishes: ModelGen then uses library clips.
 # Then it writes installed.json, which marks this folder as an installed copy (for auto-update).
 # Windows PowerShell 5.1. Exit code 0 = ready, anything else = something is missing (see install.log).
 
@@ -186,6 +190,74 @@ if ($have -and $have -ge $BlenderMinimum) {
     Remove-Item -Force $zip
     if (-not (Test-Path (Join-Path $final "blender.exe"))) { Fail "Blender was unpacked but blender.exe is missing." }
     Say "Blender: installed ($final)."
+}
+
+# --- 5. Motion from words (optional) --------------------------------------------------------------
+# The files of modelgen\tools\text_motion.py, from one fixed revision of the model's repository.
+$MotionBase = "https://huggingface.co/fernandotonon/QtMeshEditor-t2m/resolve/1cbe103858dd1bb392474a9cd0f71fc8bd1d69bd"
+$MotionFiles = @(
+    @{ name = "t2m-text.json"; path = "qtmesh_t2m/t2m-text.json"; sha = "c850f82603308ccb4a4ba73556c519dd1e2ab38ffa1f8fb0952ac97b1327afd3" },
+    @{ name = "ATTRIBUTION.md"; path = "qtmesh_t2m/ATTRIBUTION.md"; sha = "c2040069dd0215bfa1fda5a84f1409964ba55628f048b0014a8641c4100b2818" },
+    @{ name = "LICENSES.md"; path = "LICENSES.md"; sha = "81d3a2d45d3be043ddb1fd1ebcfba404cffe272902d7ccbe26baad1cb1ac04d0" },
+    @{ name = "LICENSE-Qwen3-Embedding.txt"; path = "qtmesh_t2m/LICENSE-Qwen3-Embedding.txt"; sha = "d5dc751212c17408cc8c00035e2ee502b609803068f2e98f415d098efd0f1e03" },
+    @{ name = "t2m-text.onnx"; path = "qtmesh_t2m/t2m-text.onnx"; sha = "679854e2621536c413abafb1ddfdc3c33f8b8d774097c24ceb403799ba610da3" },
+    @{ name = "Qwen3-Embedding-0.6B-Q8_0.gguf"; path = "qtmesh_t2m/Qwen3-Embedding-0.6B-Q8_0.gguf"; sha = "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439" }
+)
+# llama.cpp's Python package has no Windows build on PyPI; this is its own release's (processor only)
+$LlamaWheel = "llama_cpp_python-0.3.36-py3-none-win_amd64.whl"
+$LlamaUrl = "https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.36/$LlamaWheel"
+$LlamaSha256 = "ae5e88a2cf464e5a2dde7c8898c2d5c71cc24d03cac6396bf7509456bde0b9fb"
+
+function Sha256-Is([string]$file, [string]$sha) {
+    return (Test-Path $file) -and ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -eq $sha)
+}
+
+function Motion-Packages {
+    try {
+        & $venvPython -c "import llama_cpp, onnxruntime" 2>$null
+        return ($LASTEXITCODE -eq 0)
+    } catch { return $false }
+}
+
+try {
+    $state = & $venvPython -c "import sys; sys.path.insert(0, sys.argv[1]); from modelgen.tools import text_motion as t; print(int(t.switched_on()), int(t.installed()), t.model_dir(), sep='|')" $AppDir 2>$null
+    $bits = "$state".Trim().Split("|")
+    if ($LASTEXITCODE -ne 0 -or $bits.Count -ne 3) { throw "ModelGen's settings could not be read" }
+    if ($bits[0] -ne "1") {
+        Say "Motion from words: switched off in config.yaml, so nothing to install."
+    } elseif ($bits[1] -eq "1") {
+        Say "Motion from words: found."
+    } else {
+        $modelDir = $bits[2]
+        if (-not (Motion-Packages)) {
+            $wheelFile = Join-Path $Temp $LlamaWheel
+            if (-not (Sha256-Is $wheelFile $LlamaSha256)) { Download $LlamaUrl $wheelFile }
+            if (-not (Sha256-Is $wheelFile $LlamaSha256)) {
+                Remove-Item -Force $wheelFile
+                throw "the llama.cpp package did not match its SHA-256, so it was deleted"
+            }
+            Say "Installing the packages for motion from words ..."
+            & $venvPython -m pip install --disable-pip-version-check --quiet $wheelFile onnxruntime
+            if ($LASTEXITCODE -ne 0 -or -not (Motion-Packages)) { throw "its packages could not be installed" }
+            Remove-Item -Force $wheelFile
+        }
+        New-Item -ItemType Directory -Force $modelDir | Out-Null
+        foreach ($f in $MotionFiles) {
+            $dest = Join-Path $modelDir $f.name
+            if (Sha256-Is $dest $f.sha) { continue }
+            if ($f.name -like "*.gguf") { Say "Downloading the motion model's text reader (about 640 MB) ..." }
+            $got = Join-Path $Temp $f.name
+            Download "$MotionBase/$($f.path)" $got
+            if (-not (Sha256-Is $got $f.sha)) {
+                Remove-Item -Force $got
+                throw "$($f.name) did not match its SHA-256, so it was deleted"
+            }
+            Move-Item -Force $got $dest
+        }
+        Say "Motion from words: installed ($modelDir)."
+    }
+} catch {
+    Say "Motion from words: not set up ($($_.Exception.Message)). ModelGen works without it: a motion asked for in words takes the closest library clip. Run the setup again to retry."
 }
 
 # --- done -----------------------------------------------------------------------------------------

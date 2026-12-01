@@ -6,4 +6,5 @@ uvicorn>=0.34
 websockets>=13
 pyyaml>=6
 pillow>=11
+numpy>=2              # the environment path's terrain; motion from words
 cryptography>=42      # checks the signature of an update before it is installed
