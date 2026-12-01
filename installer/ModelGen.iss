@@ -111,7 +111,7 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
-  WizardForm.StatusLabel.Caption := 'Checking this PC and installing what is missing (ClaudeIn, Python, packages, Blender) ...';
+  WizardForm.StatusLabel.Caption := 'Checking this PC and installing what is missing (ClaudeIn, Python, packages, Blender, motion from words) ...';
   Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\installer\install-deps.ps1') +
             '" -AppDir "' + ExpandConstant('{app}') + '" -Version "{#AppVersion}" -ClaudeInRepo "{#ClaudeInRepo}"';
   if WizardSilent then
