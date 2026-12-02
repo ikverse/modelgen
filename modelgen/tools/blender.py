@@ -80,6 +80,10 @@ try:
             from bpy_lib import game
             result["outputs"]["game"] = game.export_game(step["dir"], step.get("basename", "model"),
                                                          step.get("budget", 12000), step.get("lods", (0.5, 0.2)))
+        elif kind == "export_options":
+            from bpy_lib import export_options
+            result["outputs"]["export_options"] = export_options.export_with_options(
+                step["dir"], step.get("basename", "model"), step["options"])
         elif kind == "measure":
             result["outputs"]["measure"] = measure.measure_scene(step.get("floor_tolerance", 0.002),
                                                                  step.get("contact_tolerance", 0.0015))
@@ -321,6 +325,14 @@ def game_step(out_dir, basename, budget, lods=(0.5, 0.2)):
     its own on the saved .blend: it reduces the scene's meshes."""
     return {"kind": "game", "dir": str(out_dir), "basename": basename, "budget": int(budget),
             "lods": [float(v) for v in lods], "label": "game-ready export"}
+
+
+def export_options_step(out_dir, basename, options):
+    """Export the opened model with the person's options (bpy_lib.export_options): the chosen
+    formats, LODs, collision and materials. Run it in a job of its own on the saved .blend: it
+    changes the scene. The job's outputs["export_options"] lists the files written."""
+    return {"kind": "export_options", "dir": str(out_dir), "basename": basename, "options": dict(options),
+            "label": "export with options"}
 
 
 def asset_views_step(out_dir, camera="persp", style="realistic", only=("views",), turntable=0, size=1024,

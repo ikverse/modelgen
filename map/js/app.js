@@ -1,5 +1,8 @@
-// The app shell: screens, the chat with Hange, the open model's workspace with its four stages
-// (Brief, Build, Review, Export), the command menu, shortcuts, toasts and the theme. applyState(snapshot)
+// The app shell: screens, the chat with Hange (a bubble over the workspace), the open model's
+// workspace (the 3D view in the centre with the picture strip and the versions, and the tabs
+// Review, Build, Export, Shots and Brief on the right), the top bar with the model picker, the
+// bottom bar with the running builds, the command menu, shortcuts, toasts, notifications and the
+// theme. applyState(snapshot)
 // is the one entry point the engine calls; it fans the snapshot out to the studio and
 // to every panel that shows agent state. loadData(data) fills everything else.
 // Talking back to the engine goes through MG.app.handlers, which live.js sets (demo.js
@@ -61,27 +64,31 @@ window.MG = window.MG || {};
     handlers: {},
     feed: [],
     prev: {},
-    chatOpen: true,
+    chatOpen: false,
     chatScope: 'model',   // the chat shows this model's messages, or 'all'
     screen: 'studio',
-    tab: 'brief',         // the open stage: brief | build | review | export
-    tabs: {},             // the stage each model was last left on
+    tab: 'review',        // the open tab: review | build | export | shots | brief
+    tabs: {},             // the tab each model was last left on
     auto: {},             // what autoTab saw last, to notice a build starting, a score, an accept
     pending: [],          // reference images attached to the next chat message
-    newModel: { attachments: [], size: null, budget: null }
+    newModel: { attachments: [], size: null, budget: null, target: null, detail: 'game' },
+    pic: null,            // a picture of the selected version shown large in the viewer, else null
+    cmp: null,            // the compare in the viewer: { a, b } pictures of two versions, else null
+    shotsFilter: 'all', shotsPageFilter: 'all', modelsKind: 'All', modelsQ: '',
+    exports: {}           // the export options and past exports of each model
   };
 
   // ---------------------------------------------------------------------------------
   function initTheme() {
     let t = null;
     try { t = localStorage.getItem('mg-theme'); } catch (e) { /* storage blocked */ }
-    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    if (t !== 'light' && t !== 'dark') t = 'dark';   // dark the first time
     setTheme(t);
   }
   function setTheme(t) {
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem('mg-theme', t); } catch (e) { /* storage blocked */ }
-    $$('[data-act="theme"]').forEach(b => { b.title = t === 'dark' ? 'Light mode' : 'Dark mode'; b.innerHTML = MG.icon(t === 'dark' ? 'sun' : 'moon') + `<span class="rl">${b.title}</span>`; });
+    $$('[data-act="theme"]').forEach(b => { b.title = t === 'dark' ? 'Light theme' : 'Dark theme'; b.setAttribute('aria-label', b.title); b.innerHTML = MG.icon(t === 'dark' ? 'sun' : 'moon'); });
     $$('input[name="theme"]').forEach(r => { r.checked = r.value === t; });
     if (app.viewer && app.viewer.refreshBackground) requestAnimationFrame(() => app.viewer.refreshBackground());
   }
@@ -91,10 +98,11 @@ window.MG = window.MG || {};
   function show(screen) {
     app.screen = screen;
     $$('.screen').forEach(s => s.classList.toggle('on', s.dataset.screen === screen));
-    $$('.rail [data-screen]').forEach(b => { b.classList.toggle('on', b.dataset.screen === screen); b.setAttribute('aria-current', b.dataset.screen === screen ? 'page' : 'false'); });
+    $$('.topnav [data-screen]').forEach(b => { b.classList.toggle('on', b.dataset.screen === screen); b.setAttribute('aria-current', b.dataset.screen === screen ? 'page' : 'false'); });
     closeMenus();
     renderCrumb();
     if (screen === 'models') renderModels();
+    if (screen === 'shots') renderShotsPage();
     if (screen === 'parts') renderParts();
     if (screen === 'activity') renderActivityScreen();
     if (screen === 'new') renderNew();
@@ -110,13 +118,16 @@ window.MG = window.MG || {};
   }
   app.selectedVersion = selectedVersion;
 
+  // The model picker in the top bar: the open model, and a list of the recent ones to switch to.
   function renderCrumb() {
-    const m = app.data.model;
-    const names = { studio: null, models: 'Models', parts: 'Parts library', activity: 'Activity', settings: 'Settings', new: 'New model' };
-    const el = $('#crumb');
-    if (app.screen === 'studio' && m) {
-      el.innerHTML = `<button class="crumb-link" data-go="models">Models</button><span class="mu">/</span><span class="b5 ell">${esc(m.name)}</span>`;
-    } else el.innerHTML = `<span class="b5">${esc(names[app.screen] || 'Studio')}</span>`;
+    const el = $('#model-pick');
+    if (!el) return;
+    const m = app.data.model, list = app.data.models || [];
+    const open = el.querySelector('.menu.on');
+    const row = x => `<button class="menu-i${m && x.project === m.project ? ' on' : ''}" role="menuitem" data-go="studio" data-project="${esc(x.project || '')}"><span class="mi-pic">${MG.pic(x, 34)}</span><span class="grow"><span class="b5 block ell">${esc(x.name)}</span><span class="xs mu block ell"><span class="sq s-${esc(x.status)}"></span>${esc(x.meta || '')}</span></span></button>`;
+    const html = `<button class="model-btn" data-act="model-menu" aria-haspopup="true" aria-expanded="${!!open}" title="Switch model">${m ? `<span class="mpic">${MG.pic((m.versions || []).find(v => v.thumb) || m, 24)}</span><span class="ell">${esc(m.name)}</span>` : '<span class="mpic">' + MG.icon('box') + '</span><span class="mu">No model open</span>'}${MG.icon('chevron-down', 'mu')}</button>
+      <div class="menu model-menu${open ? ' on' : ''}" id="model-menu" role="menu"><div class="lbl" style="margin:6px 8px">Recent models</div>${list.slice(0, 12).map(row).join('') || '<div class="xs mu" style="padding:8px">No models yet.</div>'}<button class="menu-i mi-all" role="menuitem" data-go="models">See all ${list.length} models</button></div>`;
+    setHtml(el, html);
   }
 
   // ---- chat with Hange ------------------------------------------------------------
@@ -190,6 +201,7 @@ window.MG = window.MG || {};
     box.scrollTop = keepScroll ? before : box.scrollHeight;
     observeAsks();
     renderStrip();
+    updateBubble();
   }
   app.say = function (m) {
     if (m.project === undefined && app.data.model && app.data.model.project && app.screen === 'studio') m.project = app.data.model.project;
@@ -236,13 +248,37 @@ window.MG = window.MG || {};
     return `<details class="changes-card" data-open="${esc(k)}"${isOpen(k)}><summary class="b5">${MG.icon('chevron-right', 'chev')}<span>${esc(label)}</span></summary>${changeList(items, scope)}</details>`;
   }
 
+  // What the next version will change: Annie's changes, each with a tick (untick one to tell
+  // Hange to skip it), and a box for your own. Unticked and added changes go to Hange as one
+  // message; your words win where they disagree with Annie's.
+  app.skip = new Set();
+  app.mine = [];
   function nextSection(n) {
     if (!n) return '';
     const head = n.building ? `v${n.building} is changing` : 'Next version will change';
     const comments = n.comments ? `<div class="lbl">Your comments (they win where they disagree with Annie)</div><p class="xs" dir="auto">${esc(n.comments)}</p>` : '';
-    const list = (n.items || []).length ? changeList(n.items, 'panel-v' + n.from)
+    const items = n.items || [];
+    const ticks = !n.building && items.length ? `<ul class="landed">${items.map((i, k) => { const key = (i.short || i.target) + '|' + k; return `<li><input type="checkbox" data-skip="${esc(key)}"${app.skip.has(key) ? '' : ' checked'} aria-label="Keep this change"><span class="grow"><span class="b5">${esc(i.short || i.target)}</span>${i.auto ? ' <span class="badge">found by the checks</span>' : ''}<span class="xs mu block" dir="auto">${esc(i.text || '')}</span></span></li>`; }).join('')}</ul>` : '';
+    const list = items.length ? (ticks || changeList(items, 'panel-v' + n.from))
       : `<div class="xs mu">${n.comments ? 'Nothing from Annie on top of your comments.' : 'Nothing: Annie asked for no changes on v' + n.from + '.'}</div>`;
-    return `<section class="sec" id="next-changes"><div class="lbl">${esc(head)} <span class="mu">· starts from v${esc(n.from)}</span></div>${comments}${list}</section>`;
+    const mine = app.mine.length ? `<ul class="landed">${app.mine.map((t, k) => `<li class="ok">${MG.icon('plus')}<span class="grow" dir="auto">${esc(t)}</span><button class="icon-btn sm" data-act="mine-del" data-i="${k}" aria-label="Remove">${MG.icon('x')}</button></li>`).join('')}</ul>` : '';
+    const add = n.building ? '' : `<div class="my-change"><input id="my-change" dir="auto" placeholder="Add your own change" aria-label="Add your own change"><button class="btn sm" data-act="mine-add">Add</button></div>
+      ${app.skip.size || app.mine.length ? `<button class="btn sm primary" data-act="mine-send" style="margin-top:8px">${MG.icon('send')}Send ${app.skip.size + app.mine.length} change${app.skip.size + app.mine.length > 1 ? 's' : ''} to Hange</button>` : ''}`;
+    return `<section class="sec" id="next-changes"><div class="lbl">${esc(head)} <span class="mu">· starts from v${esc(n.from)}</span></div>${comments}${list}${mine}${add}</section>`;
+  }
+  function sendMine() {
+    const n = app.data.model && app.data.model.next, items = (n && n.items) || [];
+    const skip = items.filter((i, k) => app.skip.has((i.short || i.target) + '|' + k)).map(i => i.short || i.target);
+    const parts = [];
+    if (skip.length) parts.push('For the next version, skip: ' + skip.join('; ') + '.');
+    if (app.mine.length) parts.push((skip.length ? 'Also change: ' : 'For the next version, also change: ') + app.mine.join('; ') + '.');
+    if (!parts.length) return;
+    app.skip.clear(); app.mine = [];
+    const text = parts.join(' ');
+    app.say({ from: 'you', text, attachments: [], pending: true });
+    if (app.handlers.chatDirector) app.handlers.chatDirector(text, { attachments: [] });
+    toggleChat(true);
+    renderReview();
   }
 
   // ---- questions in the chat ------------------------------------------------------------------
@@ -357,25 +393,54 @@ window.MG = window.MG || {};
     after();
   }
 
-  // ---- the chat column and the navigation ------------------------------------------------
+  // ---- the chat bubble and the studio floor ------------------------------------------------
+  // The chat is a panel over the workspace, opened from the bubble at the viewer's corner. It
+  // opens by itself when a question needs you.
   function toggleChat(open) {
+    const was = app.chatOpen;
     app.chatOpen = open == null ? !app.chatOpen : open;
-    $('#work').classList.toggle('chat-closed', !app.chatOpen);
+    if (app.chatOpen && app.screen !== 'studio') show('studio');
+    $('#work').classList.toggle('chat-open', app.chatOpen);
     $('#chat').setAttribute('aria-hidden', String(!app.chatOpen));
-    savePref('chat', app.chatOpen);
+    if (app.chatOpen && !was) {
+      const box = $('#messages');
+      if (box) box.scrollTop = box.scrollHeight;
+      requestAnimationFrame(() => { observeAsks(); renderStrip(); });
+    }
+    updateBubble();
   }
   app.toggleChat = toggleChat;
-  function toggleNav(open) {
-    app.navOpen = open == null ? !app.navOpen : open;
-    $('#app').classList.toggle('nav-open', app.navOpen);
-    const b = $('[data-act="nav"]'), verb = app.navOpen ? 'Collapse' : 'Expand';
-    b.title = verb + ' navigation (Ctrl B)'; b.setAttribute('aria-label', verb + ' navigation'); b.setAttribute('aria-expanded', String(app.navOpen));
-    savePref('nav', app.navOpen);
+  // The bubble's count: the questions waiting on you.
+  function updateBubble() {
+    const n = $('#bubble-n');
+    if (!n) return;
+    const k = app.studio ? asking().length : 0;
+    n.hidden = !k;
+    n.textContent = k;
   }
-  // Keep the studio clear of the chips over the floor, so Fit frames it in the space that is left.
+  // The studio floor sits folded in the Build tab; it opens there at a small size, or over the
+  // whole workspace. Keep the studio clear of the chips over the floor, so Fit frames it.
   function relayout() {
     if (!app.studio) return;
-    app.studio.setInsets({ l: 12, r: 12, t: 52, b: 52 });
+    const big = $('#floor') && $('#floor').classList.contains('big');
+    app.studio.setInsets(big ? { l: 12, r: 12, t: 52, b: 52 } : { l: 6, r: 6, t: 6, b: 44 });
+  }
+  function showFloor(on) {
+    const f = $('#floor');
+    if (!f) return;
+    f.hidden = !on;
+    if (!on) f.classList.remove('big');
+    $('#floor-tog').setAttribute('aria-expanded', String(on));
+    savePref('floor', on);
+    if (on) requestAnimationFrame(() => { relayout(); app.studio.fit(); });
+  }
+  function floorBig(on) {
+    const f = $('#floor');
+    if (!f) return;
+    on = on == null ? !f.classList.contains('big') : on;
+    if (on) { showFloor(true); show('studio'); setTab('build'); }
+    f.classList.toggle('big', on);
+    requestAnimationFrame(() => { relayout(); app.studio.fit(); });
   }
   app.relayout = relayout;
 
@@ -404,11 +469,12 @@ window.MG = window.MG || {};
   }
   app.toast = toast;
 
-  // ---- the Build stage's run steps, and the one progress line in the top bar ---------------
+  // ---- the Build tab's run steps, and the running builds in the bottom bar -----------------
   function renderRun() {
     const run = MG.state && MG.state.runs && MG.state.runs[0];
     const box = $('#run');
-    if (!run) { setHtml(box, `<div class="sec-h">This build</div><div class="empty">No build is running. Describe a model to Hange and the team starts here.</div>`); setHtml($('#progress'), ''); return; }
+    renderBottom();
+    if (!run) { setHtml(box, `<div class="sec-h">This build</div><div class="empty">No build is running. Describe a model to Hange and the team starts here.</div>`); return; }
     const m = app.data.model;
     const other = m && m.project && run.project && run.project !== m.project;
     const runMeta = `${run.started ? 'started ' + MG.clock(run.started) : ''}${run.cost != null ? ' · $' + Number(run.cost).toFixed(2) + (run.finished ? '' : ' so far') : ''}`;
@@ -421,12 +487,27 @@ window.MG = window.MG || {};
       <ol class="steps">${run.steps.map(s => {
         const names = (Array.isArray(s.agent) ? s.agent : [s.agent]).map(a => { const w = app.studio.find(a); return w ? w.castId : null; }).filter(Boolean);
         return `<li class="step st-${s.state || 'todo'}"><span class="mark">${s.state === 'done' ? MG.icon('check') : ''}</span><div class="grow"><div><span class="b5">${esc(s.label)}</span> <span class="mu">· ${esc(names.map(n => MG.cast[n].name).filter((v, i, l) => l.indexOf(v) === i).join(', '))}</span></div>${s.note ? `<div class="xs mu" dir="auto">${esc(s.note)}</div>` : ''}</div><span class="xs mu">${esc(s.at ? MG.clock(s.at) : s.state === 'active' ? 'now' : s.state === 'waiting' ? 'needs you' : s.state === 'failed' ? 'failed' : '')}</span></li>`;
-      }).join('')}</ol>`);
-    const lead = run.busy ? `<span class="sq s-working"></span><span class="b5 ell">${esc(run.model || run.title)}</span><span class="mu">· ${esc(run.current || 'working')}</span>`
-      : `<span class="b5 ell">${esc(run.model || run.title)}</span><span class="mu">· ${esc(p.outcome)}</span>`;
-    setHtml($('#progress'), `<button class="prog-btn row" data-act="open-run" data-project="${esc(run.project || '')}" title="Open the Build stage of ${esc(run.model || run.title)}">${lead}
-      <span class="pline${run.busy ? ' busy' : ''}${failed ? ' failed' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.percent}" aria-label="Build progress"><span style="width:${run.busy || failed ? p.percent : 100}%"></span></span>
-      <span class="xs mu">${esc(run.busy ? [`step ${p.pos} of ${p.n}`, p.eta].filter(Boolean).join(' · ') : p.line)}</span></button>`);
+      }).join('')}</ol>${run.busy && app.handlers.stop && !other ? '<button class="btn sm" data-act="stop-build" style="align-self:flex-start;margin-top:8px">' + MG.icon('x') + 'Stop the build</button>' : ''}`);
+  }
+
+  // The bottom bar: every running build (model, version, step, progress) and every model waiting
+  // for you; a click opens that model on Build or Review.
+  function renderBottom() {
+    const el = $('#st-runs');
+    if (!el) return;
+    const run = currentRun();
+    const parts = [];
+    if (run && run.busy) {
+      const p = runProgress(run);
+      parts.push(`<button class="st-run" data-act="open-run" data-project="${esc(run.project || '')}" title="Open the Build tab of ${esc(run.model || run.title)}"><span class="live-dot" aria-hidden="true"></span><span class="b5 ell">${esc(run.model || run.title)}</span><span class="mu ell">${esc([run.round, run.current, `step ${p.pos} of ${p.n}`].filter(Boolean).join(' · '))}</span><span class="pline busy" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.percent}" aria-label="Build progress"><span style="width:${p.percent}%"></span></span><span class="mu">${p.percent}%</span></button>`);
+    }
+    const proj = MG.state && MG.state.project;
+    asking().forEach(w => {
+      const q = w.data.question, project = q.project || proj || '';
+      const known = (app.data.models || []).find(x => x.project === project);
+      parts.push(`<button class="st-run wait" data-act="goto-ask" data-agent="${esc(w.id)}" title="Go to the question"><span class="ask-dot" aria-hidden="true"></span><span class="b5 ell">${esc(known ? known.name : askWho(w))}</span><span class="ell">${esc(q.kind === 'accept' ? 'waiting for your decision' : askWho(w) + ' needs your answer')}</span></button>`);
+    });
+    setHtml(el, parts.join('') || '<span class="mu">Nothing is building</span>');
   }
 
   // How far a run is, in words: "step 2 of 9 · 18% · ~4 min left", and how it ended.
@@ -478,14 +559,11 @@ window.MG = window.MG || {};
     const ws = app.studio ? app.studio.agents() : [];
     const builders = ws.filter(w => w.role === 'builder' && w.state === 'working').length;
     const live = app.source === 'Live';
-    $('#st-live').innerHTML = `<span class="sq ${live ? 's-done' : app.source === 'Demo data' ? 's-idle' : 's-waiting'}"></span>${esc(app.source)}`;
+    $('#st-live').innerHTML = `<span class="sq ${live ? 's-done' : app.source === 'Demo data' ? 's-idle' : 's-waiting'}"></span>${esc(live ? 'ClaudeIn connected' : app.source)}`;
     const run = currentRun(), busy = !!(run && run.busy);
     const bWords = builders ? builders + (builders > 1 ? ' builders' : ' builder') + ' running' : '';
-    $('#st-builders').innerHTML = busy ? `<span class="sq s-working"></span>Building ${esc(run.model || run.title)}${run.current ? ' · ' + esc(run.current) : ''}${bWords ? ' · ' + bWords : ''}`
-      : esc(bWords || 'No builders running');
     $('#st-chip').innerHTML = `<span class="sq ${live ? 's-done' : 's-working'}"></span>${live ? 'live' : app.source === 'Demo data' ? 'demo' : esc(app.source.toLowerCase())}${busy ? ' · building ' + esc(run.model || run.title) : bWords ? ' · ' + bWords : ''}`;
-    const waiting = ws.filter(w => w.state === 'waiting').length;
-    $('#st-waiting').textContent = waiting ? waiting + ' waiting on you' : 'Nobody waiting on you';
+    renderBottom(); updateBubble();
     const h = app.studio && app.studio.byRole('director');
     const st = h ? h.state : 'idle';
     $('#chat-who').innerHTML = `${MG.portrait('hange', 38)}<div><div class="h">Hange</div><div class="xs mu st st-${st === 'idle' && busy ? 'working' : st}"><span class="sq"></span>Director · ${st === 'working' && h.data.doing ? esc(h.data.doing) : st === 'idle' && busy ? 'team is building ' + esc(run.model || run.title) : st === 'idle' ? 'ready when you are' : MG.stateWord(st).toLowerCase()}</div></div>`;
@@ -495,14 +573,19 @@ window.MG = window.MG || {};
     if (team) team.textContent = `${ws.length} agents · ${ws.filter(w => w.state === 'idle').length} free`;
   }
 
-  // Announce changes that matter to the person, once.
+  // Announce changes that matter to the person, once. A question opens the chat by itself.
   function transitions() {
     if (!app.studio) return;
     app.studio.agents().forEach(w => {
       const before = app.prev[w.id];
       if (before && before !== w.state) {
         const name = MG.displayName(app.studio, w);
-        if (w.state === 'waiting') toast(name + ' needs you', 'Answer', () => w.role === 'director' ? gotoAsk(w.id) : openAgent(w.id), w.castId);
+        if (w.state === 'waiting' && w.data.question) {
+          if (app.screen === 'studio') gotoAsk(w.id);
+          else toast(name + ' needs you', 'Answer', () => gotoAsk(w.id), w.castId);
+          notify(w.role === 'director' ? 'Hange needs your decision' : name + ' needs your answer', firstSentence(w.data.question.text));
+        }
+        else if (w.state === 'waiting') toast(name + ' needs you', 'Answer', () => openAgent(w.id), w.castId);
         else if (w.state === 'failed') toast(name + ' failed: ' + (w.data.doing || 'see details'), 'Details', () => openAgent(w.id), w.castId);
         else if (w.state === 'done' && w.role === 'critic') toast(name + ' finished the review', 'View review', () => { show('studio'); setTab('review'); }, w.castId);
       }
@@ -514,20 +597,47 @@ window.MG = window.MG || {};
     const w = app.studio.find(id);
     if (!w) return;
     if (w.role === 'director') { toggleChat(true); return; }
-    show('studio');
-    setTab('build');
+    floorBig(true);
     app.studio.select(w.id);
     app.panel.open(w.id);
   }
   app.openAgent = openAgent;
 
-  // ---- the workspace: one model, four stages (Brief, Build, Review, Export) ---------------
-  // The viewer element is made once and kept, so the 3D view survives every re-render. It sits
-  // in the Review stage, moves to the Build stage's live preview while a version builds, to the
-  // Export stage for colouring, over the whole workspace for the large view (V), or full screen.
+  // ---- Windows notifications: a version is ready, or a question waits ---------------------
+  // Only while this page is open, only when you are looking at another window, and only when
+  // the setting is on. The browser asks for permission once, on the first click in the page.
+  const notifyOn = () => !app.data.settings || app.data.settings.notifications !== false;
+  function askNotifyPermission() {
+    if (!('Notification' in window) || Notification.permission !== 'default' || !notifyOn()) return;
+    try { Notification.requestPermission().then(renderNotifyState); } catch (e) { /* not available */ }
+  }
+  function notify(title, body) {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !notifyOn()) return;
+    if (document.visibilityState === 'visible' && document.hasFocus()) return;
+    try {
+      const n = new Notification(title, { body: body || '', tag: 'modelgen-' + title });
+      n.onclick = () => { window.focus(); n.close(); };
+    } catch (e) { /* not available */ }
+  }
+  app.notify = notify;
+  function renderNotifyState() {
+    const line = $('#set-notify-state'), sq = $('#set-notify-sq');
+    if (!line) return;
+    const p = 'Notification' in window ? Notification.permission : 'unsupported';
+    line.textContent = { granted: 'Allowed', denied: 'Blocked in the browser settings', default: 'Asks on your next click', unsupported: 'Not available in this browser' }[p];
+    sq.className = 'sq ' + (p === 'granted' ? 's-done' : p === 'denied' ? 's-failed' : 's-idle');
+  }
+
+  // ---- the workspace: one model, the 3D view in the centre, five tabs on the right ----------
+  // The viewer element is made once and kept, so the 3D view survives every re-render. It stays
+  // in the centre (showing the part being built while a version builds and the Build tab is
+  // open), and moves only over the whole workspace for the large view (V), or full screen.
   const VIEW_HINT = 'Drag to orbit · scroll to zoom · click a part to select or colour it';
-  const TABS = ['brief', 'build', 'review', 'export'];
-  const TAB_NAMES = { brief: 'Brief', build: 'Build', review: 'Review', export: 'Export' };
+  const TABS = ['review', 'build', 'export', 'shots', 'brief'];
+  const TAB_NAMES = { review: 'Review', build: 'Build', export: 'Export', shots: 'Shots', brief: 'Brief' };
+  // What a model is built for, chosen on the New model page and kept with the model.
+  const TARGET_NAMES = { Unity: 'Unity', Unreal: 'Unreal', Godot: 'Godot', Web: 'Web', '3D print': '3D print', unsure: 'Not sure yet' };
+  const DETAIL_NAMES = { low: 'Low detail · about 5k triangles', game: 'Game detail · about 20k triangles', high: 'High detail · about 60k triangles' };
   const PATHS = {
     library: ['Ready-made', 'Made from a free ready-made model, with no build team'],
     remix: ['Car generator', 'Made by the car generator from a free base car'],
@@ -568,10 +678,14 @@ window.MG = window.MG || {};
     const pop = (kind, icon, title) => tb('v-pop', icon, title, ` data-vpop="${kind}" aria-haspopup="true" aria-expanded="false"`);
     const toggle = (act, icon, title) => tb(act, icon, title, ' aria-pressed="false"');
     $('#viewer-slot').innerHTML = `<div class="viewer" id="viewer"><div class="viewer-mount" id="viewer-mount"></div><div class="viewer-still" id="viewer-still"></div>
+          <div class="viewer-pic" id="viewer-pic"></div>
+          <div class="viewer-cmp" id="viewer-cmp" aria-label="Drag across to compare two versions"></div>
           <div class="float row viewer-tools" role="toolbar" aria-label="3D view">
             ${pop('views', 'cube', 'Views (1 to 6)')}${pop('display', 'shading', 'Display mode')}${pop('scene', 'sliders', 'Lighting, background, grid')}
             <span class="vsep"></span>
             ${toggle('v-dims', 'ruler', 'Dimensions')}${toggle('v-measure', 'measure', 'Measure')}${pop('section', 'slice', 'Section cut')}${pop('info', 'info', 'Model stats')}${toggle('v-parts', 'list', 'Parts')}
+            <span class="vsep"></span>
+            ${toggle('v-compare', 'split', 'Compare with the version before (renders)')}
             <span class="vsep"></span>
             ${toggle('v-orbit', 'rotate', 'Spin')}<span class="motion-only">${toggle('v-play', 'pause', 'Pause the motion')}</span>${tb('v-shot', 'camera', 'Save a screenshot')}
             <span class="vsep"></span>
@@ -584,17 +698,92 @@ window.MG = window.MG || {};
         </div>`;
     bindViewerUi();
   }
-  function viewerHost() {
-    if (app.tab === 'build' && buildingVersion(app.data.model)) return $('#live-slot');
-    if (app.tab === 'export') return $('#export-slot');
-    return $('#viewer-slot');
-  }
   function placeViewer() {
     const v = $('#viewer');
     if (!v || vs.big || isFull()) return;
-    const host = viewerHost();
+    const host = $('#viewer-slot');
     if (v.parentElement !== host) { closePop(); host.appendChild(v); }
-    v.classList.toggle('mini', host.id === 'live-slot');
+  }
+
+  // ---- the picture strip and the pictures shown large in the viewer ------------------------
+  // The strip beside the viewer holds the selected version's renders, close-ups and a before /
+  // after against the version before it. A picture opens large over the 3D view; Compare wipes
+  // between the same render of two versions.
+  const fileOf = url => String(url || '').split('?')[0].split('/').pop();
+  function prevVersion(m, sel) {
+    const list = (m.versions || []).filter(v => (v.pictures || []).length || v.thumb);
+    const i = list.findIndex(v => v.id === sel.id);
+    return i >= 0 ? list[i + 1] || null : null;   // newest first: the next one is older
+  }
+  // The same render of another version: matched by file name, else its first turntable view.
+  function samePic(v, name) {
+    const pics = (v && v.pictures) || [];
+    return pics.find(p => fileOf(p.url) === name) || pics.find(p => p.kind === 'render') || (v && v.thumb ? { url: v.thumb, name: 'turntable' } : null);
+  }
+  function pairOf(m, sel, name) {
+    const prev = prevVersion(m, sel);
+    if (!prev) return null;
+    const b = samePic(sel, name), a = samePic(prev, b ? fileOf(b.url) : name);
+    return a && b ? { a: { ...a, version: prev.id }, b: { ...b, version: sel.id } } : null;
+  }
+  function picBtn(p, i, label, on) {
+    return `<button class="pic-btn${on ? ' on' : ''}" data-act="film-pic" data-i="${i}" title="${esc(p.name)}"><img src="${esc(p.url)}" alt="${esc(p.name)}" loading="lazy"><span class="pic-k">${esc(label || p.name)}</span></button>`;
+  }
+  function renderFilm() {
+    const el = $('#film'), m = app.data.model, sel = m && selectedVersion();
+    if (!el) return;
+    const pics = (sel && sel.pictures) || [];
+    const pair = m && sel ? pairOf(m, sel, pics[0] ? fileOf(pics[0].url) : 'turntable_00.png') : null;
+    $('.vwrap').classList.toggle('no-film', !pics.length && !pair);
+    if (!pics.length && !pair) { setHtml(el, ''); return; }
+    const group = (title, kind) => {
+      const list = pics.map((p, i) => [p, i]).filter(([p]) => p.kind === kind);
+      return list.length ? `<div class="film-h">${title}</div>` + list.map(([p, i]) => picBtn(p, i, p.name.replace(/^turntable /, ''), app.pic && app.pic.url === p.url)).join('') : '';
+    };
+    const cmp = pair ? `<div class="film-h">Before / after</div><button class="pic-btn pair${app.cmp ? ' on' : ''}" data-act="film-cmp" title="${esc(pair.a.version)} → ${esc(pair.b.version)}"><img src="${esc(pair.a.url)}" alt=""><img src="${esc(pair.b.url)}" alt=""><span class="pic-k">${esc(pair.a.version)} → ${esc(pair.b.version)}</span></button>` : '';
+    setHtml(el, group('Renders', 'render') + group('Close-ups', 'close') + cmp);
+  }
+  // Show a picture large in the viewer, or go back to the 3D view (pic null).
+  function showPic(p) {
+    app.pic = p || null;
+    app.cmp = null;
+    const v = $('#viewer');
+    if (!v) return;
+    $('#viewer-pic').innerHTML = p ? `<img src="${esc(p.url)}" alt="${esc(p.name)}">` : '';
+    $('#viewer-cmp').innerHTML = '';
+    v.classList.toggle('show-pic', !!p);
+    v.classList.remove('show-cmp');
+    pressed('v-compare', false);
+    renderPicChip(); renderFilm();
+  }
+  function showCompare(on) {
+    const m = app.data.model, sel = m && selectedVersion();
+    const name = app.pic ? fileOf(app.pic.url) : 'turntable_00.png';
+    const pair = on && m && sel ? pairOf(m, sel, name) : null;
+    if (on && !pair) { toast(sel ? sel.id + ' has no earlier version with renders to compare with' : 'No version to compare'); return; }
+    app.cmp = pair; app.pic = null;
+    const v = $('#viewer');
+    $('#viewer-pic').innerHTML = '';
+    v.classList.remove('show-pic');
+    v.classList.toggle('show-cmp', !!pair);
+    $('#viewer-cmp').innerHTML = pair ? `<img src="${esc(pair.a.url)}" alt="${esc(pair.a.version)}"><img class="cmp-b" src="${esc(pair.b.url)}" alt="${esc(pair.b.version)}"><span class="cmp-line"></span><span class="cmp-tag" style="left:12px">${esc(pair.a.version)}</span><span class="cmp-tag" style="right:12px">${esc(pair.b.version)}</span>` : '';
+    if (pair) wipe(.5);
+    pressed('v-compare', !!pair);
+    renderPicChip(); renderFilm();
+  }
+  function wipe(f) {
+    const box = $('#viewer-cmp'), b = box && box.querySelector('.cmp-b'), line = box && box.querySelector('.cmp-line');
+    if (!b) return;
+    f = Math.min(.99, Math.max(.01, f));
+    b.style.clipPath = `inset(0 0 0 ${f * 100}%)`;
+    line.style.left = `calc(${f * 100}% - 1px)`;
+  }
+  function renderPicChip() {
+    const el = $('#viewer-sel');
+    if (!el) return;
+    if (!app.pic && !app.cmp) { renderSelChip(); return; }
+    const sel = selectedVersion();
+    el.innerHTML = `<div class="vchip row">${MG.icon(app.cmp ? 'split' : 'photo', 'mu')}<span class="b5 ell">${app.cmp ? esc(app.cmp.a.version + ' and ' + app.cmp.b.version) + ' · ' + esc(app.cmp.b.name) : esc((sel ? sel.id + ' · ' : '') + app.pic.name)}</span><span class="xs mu">${app.cmp ? 'drag across' : 'picture'}</span><button class="btn sm" data-act="pic-close">Back to 3D</button></div>`;
   }
 
   function reviewOf(m, sel) {
@@ -611,15 +800,18 @@ window.MG = window.MG || {};
     if (key) { app.tabs[key] = tab; savePref('tabs', app.tabs); }
     $$('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === tab));
     if (tab !== 'build' && app.panel && app.panel.isOpen()) app.studio.select(null);
+    if (tab !== 'build' && $('#floor') && $('#floor').classList.contains('big')) floorBig(false);
     renderTabs(); renderBuildSide(); placeViewer(); updateComposer();
+    if (tab === 'shots') renderShotsTab();
+    if (tab === 'export') renderExport();
     if (m) syncViewer(shownVersion(), m);
     if (tab === 'build') requestAnimationFrame(relayout);
   }
   app.setTab = setTab;
 
-  // The stage follows the model by itself: a build that starts opens Build, a version that gets
-  // its score opens Review, accepting opens Export. A stage the person picks stays until the next
-  // of those. Opening another model goes to the stage it was last left on.
+  // The tab follows the model by itself: a build that starts opens Build, a version that gets
+  // its score opens Review, accepting opens Export. A tab the person picks stays until the next
+  // of those. Opening another model goes to the tab it was last left on.
   function autoTab() {
     const m = app.data.model, a = app.auto, key = modelKey(m);
     const run = runOf(m), busy = !!(run && run.busy);
@@ -643,24 +835,20 @@ window.MG = window.MG || {};
     if (tab === 'brief') return busy && /^(Ready-made|Research|Spec)/.test(run.current || '') ? 'working' : (m.brief && m.brief.spec) || m.versions.length ? 'done' : '';
     if (tab === 'build') return asks.some(w => askTab(w) === 'build') ? 'waiting' : busy ? 'working' : !m.running && STUCK.includes(m.status) ? 'failed' : m.versions.some(v => v.state === 'scored') ? 'done' : '';
     if (tab === 'review') return asks.some(w => askTab(w) === 'review') ? 'waiting' : acceptedId(m) ? 'done' : '';
-    return acceptedId(m) ? 'done' : '';
+    if (tab === 'export') return acceptedId(m) ? 'done' : '';
+    return '';
   }
-  function tabMeta(tab, m) {
-    const run = runOf(m), sel = selectedVersion();
-    if (tab === 'brief') return (m.brief && m.brief.spec && m.brief.spec.family) || 'what was asked for';
-    if (tab === 'build') return run && run.busy ? `${run.current || 'working'} · ${run.percent != null ? run.percent : 0}%` : !m.running && STUCK.includes(m.status) ? 'stopped' : 'the team at work';
-    if (tab === 'review') return sel ? sel.id + (sel.score != null ? ' · ' + sel.score + ' / 10' : sel.state === 'building' ? ' · building' : '') : 'no version yet';
-    return acceptedId(m) ? acceptedId(m) + ' accepted' : 'files to download';
-  }
+  const picCount = m => (m.versions || []).reduce((n, v) => n + ((v.pictures || []).length), 0);
   function renderTabs() {
     const m = app.data.model, el = $('#tabs');
     if (!el) return;
     if (!m) { setHtml(el, ''); return; }
     setHtml(el, TABS.map((t, i) => {
       const st = tabState(t, m), on = app.tab === t;
-      return `<button class="stab${on ? ' on' : ''}${st ? ' st-' + st : ''}" role="tab" aria-selected="${on}" data-act="tab" data-tab="${t}" title="${TAB_NAMES[t]} (Alt ${i + 1})">
-        <span class="stab-n">${st === 'done' ? MG.icon('check') : i + 1}</span><span class="stab-t"><span class="b5">${TAB_NAMES[t]}</span><span class="xs mu ell">${esc(st === 'waiting' ? 'needs you' : tabMeta(t, m))}</span></span></button>`;
-    }).join('<span class="stab-sep" aria-hidden="true"></span>'));
+      const words = { working: ' · working', waiting: ' · needs you', done: ' · done', failed: ' · stopped' }[st] || '';
+      const cnt = t === 'shots' && picCount(m) ? `<span class="cnt">${picCount(m)}</span>` : '';
+      return `<button class="stab${on ? ' on' : ''}${st ? ' st-' + st : ''}" role="tab" aria-selected="${on}" data-act="tab" data-tab="${t}" title="${TAB_NAMES[t]}${words} (Alt ${i + 1})">${st ? '<span class="dot" aria-hidden="true"></span>' : ''}${TAB_NAMES[t]}${cnt}</button>`;
+    }).join(''));
   }
 
   function statusOf(m) {
@@ -682,11 +870,13 @@ window.MG = window.MG || {};
     const acts = (m.running && app.handlers.stop ? `<button class="btn sm" data-act="stop-build" title="Stop this build now">${MG.icon('x')}Stop</button>` : '')
       + (stuck && app.handlers.retry ? `<button class="btn sm" data-act="retry-build" title="Run the last build of this model again">${MG.icon('rotate')}Try again</button>` : '')
       + (stuck && app.handlers.deleteModel ? `<button class="btn sm" data-act="delete-model" title="Delete this model and all its versions">${MG.icon('x')}Delete model</button>` : '');
-    setHtml(el, `<button class="icon-btn open-chat" data-act="open-chat" title="Show chat (Ctrl \\)" aria-label="Show chat">${MG.icon('message')}</button>
-      <h1 class="ws-title ell" dir="auto" title="${esc(m.name)}">${esc(m.name)}</h1>${picker}
+    // the real size and the triangle count, from the version's game-ready files
+    const g = cur && cur.game, size = g && g.size ? g.size.map(n => Number(n).toFixed(2)).join(' × ') + ' m' : '';
+    const tris = g && g.triangles && g.triangles.game != null ? num(g.triangles.game) + ' tris' : '';
+    setHtml(el, `<h1 class="ws-title ell" dir="auto" title="${esc(m.name)}">${esc(m.name)}</h1>${picker}
       ${path ? `<span class="badge path" title="${esc(path[1])}">${esc(path[0])}</span>` : ''}
       <span class="xs st st-${st[0]}"><span class="sq"></span>${esc(st[1])}</span>
-      <span class="grow"></span>${acts}`);
+      <span class="grow"></span>${size || tris ? `<span class="xs mu ws-size">${esc([size, tris].filter(Boolean).join(' · '))}</span>` : ''}${acts}`);
   }
 
   // ---- Brief: what was asked for, what the research found, the spec, how it is made --------
@@ -708,26 +898,29 @@ window.MG = window.MG || {};
       : `<p class="mu">${m.running ? 'Armin is writing the spec.' : 'No spec yet: Armin writes it when the build starts.'}</p>`;
     const resCard = res ? `${dimsText(res.dimensions) ? `<dl class="kvs"><dt>Real size</dt><dd>${esc(dimsText(res.dimensions))}</dd></dl>` : ''}${lines('Proportions', res.proportions)}${lines('Features every version needs', res.features)}${lines('Colours', res.colours)}${lines('Guessed, not known', res.unverified)}${shots(b.found, 'Photos the research kept')}`
       : shots(b.found, 'Photos the research kept') || `<p class="mu">${b.path === 'library' || b.path === 'remix' ? 'No research: this model was not built from a spec.' : 'Nothing looked up yet. Before the spec, the researcher finds the real object\'s size, proportions and photos.'}</p>`;
+    const o = m.options || {};
+    const target = o.target || o.detail ? `<div class="row wrap chips">${o.target ? `<span class="badge">${esc(TARGET_NAMES[o.target] || o.target)}</span>` : ''}${o.detail ? `<span class="badge">${esc(DETAIL_NAMES[o.detail] || o.detail)}</span>` : ''}</div><p class="xs mu">Set when the model was started. It fills the Export tab.</p>` : '<p class="mu">Not set. Pick a preset in the Export tab when you download.</p>';
     setHtml(el, `<div class="brief-grid">
       <div class="col">
         <section class="card pad"><div class="sec-h">Request</div><p class="req" dir="auto">${esc(b.request || m.request || 'Described in the chat.')}</p>
           ${size || b.budget != null ? `<div class="row wrap chips">${size ? `<span class="badge">${MG.icon('ruler')}Size ${esc(size)}</span>` : ''}${b.budget != null ? `<span class="badge">${MG.icon('coin')}Budget $${Number(b.budget).toFixed(2)}</span>` : ''}</div>` : ''}
           ${shots(b.references, 'Your reference images')}</section>
+        <section class="card pad"><div class="sec-h">Research</div>${resCard}</section>
         <section class="card pad"><div class="sec-h">How it is made</div>${made}</section>
         <section class="card pad"><div class="sec-h">Spec</div>${specCard}</section>
+        <section class="card pad"><div class="sec-h">Output target</div>${target}</section>
       </div>
-      <div class="col"><section class="card pad"><div class="sec-h">Research</div>${resCard}</section></div>
     </div>`);
   }
 
-  // ---- Build: the side column next to the studio floor --------------------------------------
+  // ---- Build: the steps, the live note, the studio floor and the log ------------------------
   function renderBuildSide() {
     const m = app.data.model, live = $('#bs-live'), wait = $('#live-wait');
     if (!live) return;
     const run = runOf(m), busy = !!(run && run.busy), bv = buildingVersion(m);
-    live.hidden = !(busy || bv);
-    wait.hidden = !!bv;
-    if (!bv && busy) wait.textContent = `${run.current || 'Getting ready'} · the 3D preview starts at Build`;
+    wait.textContent = bv ? `${bv.id} is building: the big viewer shows each part as soon as it is built (Live in the viewer's toolbar).`
+      : busy ? `${run.current || 'Getting ready'} · the 3D preview starts when the parts are built`
+      : 'Nothing is building. The viewer shows the selected version.';
   }
 
   // ---- Review: versions, the critic's review, the decision ----------------------------------
@@ -742,27 +935,29 @@ window.MG = window.MG || {};
   function verdictSection(r) {
     if (!r.verdict) return '';
     const v = r.verdict, list = r.checklist || [];
+    const fold = (key, title, body) => `<details class="changes-card" data-open="${key}"${isOpen(key)}><summary class="b5">${MG.icon('chevron-right', 'chev')}<span>${title}</span></summary>${body}</details>`;
     return `<section class="sec" id="verdict"><div class="sec-h">${v.passed ? 'Passes' : 'Does not pass yet'}</div>${!v.passed && v.why ? `<div class="xs mu" dir="auto">${esc(v.why)}</div>` : ''}
-      ${list.length ? `<ul class="checklist">${list.map(c => `<li class="ck-${esc(c.mark)}" dir="auto"><span class="ck-id mu xs">${esc(c.id)}</span> ${esc(c.name)} <span class="xs mu">${esc(MARK_WORDS[c.mark] || c.mark)}${c.built != null ? ' · ' + esc(String(c.built)) : ''}</span></li>`).join('')}</ul>` : ''}
-      ${(v.kit_gaps || []).length ? `<div class="sec-h">The kit cannot make yet</div><ul class="changes">${v.kit_gaps.map(g => `<li dir="auto">${esc(g)}</li>`).join('')}</ul>` : ''}
-      ${(v.sheet_changes || []).length ? `<div class="sec-h">Next version changes</div><ol class="changes">${v.sheet_changes.map(c => `<li dir="auto">${esc(c)}</li>`).join('')}</ol>` : ''}
-      ${r.reviewers ? `<div class="xs mu">${r.reviewers} independent reviews; the middle score is taken${r.measured_score != null ? ' · measured against the list: ' + esc(String(r.measured_score)) + ' / 100' : ''}</div>` : ''}</section>`;
+      ${list.length ? fold('checks', `Checks · ${list.filter(c => c.mark === 'present').length} of ${list.length} there`, `<ul class="checklist">${list.map(c => `<li class="ck-${esc(c.mark)}" dir="auto"><span class="ck-id mu xs">${esc(c.id)}</span> ${esc(c.name)} <span class="xs mu">${esc(MARK_WORDS[c.mark] || c.mark)}${c.built != null ? ' · ' + esc(String(c.built)) : ''}</span></li>`).join('')}</ul>`) : ''}
+      ${(v.kit_gaps || []).length ? fold('gaps', `${v.kit_gaps.length} limit${v.kit_gaps.length > 1 ? 's' : ''} of the build tool (another version cannot fix these)`, `<ul class="changes">${v.kit_gaps.map(g => `<li dir="auto">${esc(g)}</li>`).join('')}</ul>`) : ''}
+      ${r.reviewers ? `<div class="xs mu" style="margin-top:8px">${r.reviewers} independent reviews; the middle score is taken${r.measured_score != null ? ' · measured against the list: ' + esc(String(r.measured_score)) + ' / 100' : ''}</div>` : ''}</section>`;
   }
   function renderReview() {
     const m = app.data.model;
     if (!$('#rv-body')) return;
     if (!m) { setHtml($('#vstrip'), ''); setHtml($('#rv-body'), ''); setHtml($('#decide'), ''); return; }
     const sel = selectedVersion(), r = reviewOf(m, sel), building = sel && sel.state === 'building';
-    setHtml($('#vstrip'), m.versions.map(v => versionCard(v, m, sel)).join('') || `<div class="xs mu vs-none" dir="auto">${!m.running && STUCK.includes(m.status) ? 'The build stopped before v1' + (m.error ? ': ' + esc(m.error.slice(0, 220)) : '.') : 'No version yet. The first one shows here when it is built.'}</div>`);
+    const base = m.versions.length > 1 ? m.versions.find(v => v.base && v.score != null) : null;
+    setHtml($('#vstrip'), (m.versions.map(v => versionCard(v, m, sel)).join('') || `<div class="xs mu vs-none" dir="auto">${!m.running && STUCK.includes(m.status) ? 'The build stopped before v1' + (m.error ? ': ' + esc(m.error.slice(0, 220)) : '.') : 'No version yet. The first one shows here when it is built.'}</div>`)
+      + (base ? `<span class="grow"></span><span class="xs mu vs-best">The next version starts from ${esc(base.id)} · ${base.score}</span>` : ''));
+    const landed = (sel && sel.landed) || [];
+    const landedSec = landed.length ? `<section class="sec"><div class="sec-h">What was asked of ${esc(landed[0].version)}</div><ul class="landed">${landed.map(l => `<li class="${l.landed ? 'ok' : 'no'}">${MG.icon(l.landed ? 'check' : 'x')}<span dir="auto"><span class="b5">${esc(l.text)}</span> <span class="xs mu">${l.landed ? 'came out in ' + esc(sel.id) : 'did not come out yet'}</span></span></li>`).join('')}</ul></section>` : '';
     const review = r ? `<section class="sec" id="review"><div class="row between"><div class="row">${MG.portrait('annie', 28)}<div><div class="sec-h flat">Annie's review of ${esc(r.version)}</div>${r.passed != null ? `<div class="xs mu">${r.passed ? 'Passed the checks' : 'Did not pass yet'}</div>` : ''}</div></div><span class="scorebig">${r.score}<span class="mu"> / 10</span></span></div>
         ${r.summary ? `<p class="review-sum" dir="auto">${esc(r.summary)}</p>` : ''}
         <div class="crit">${r.criteria.map(c => `<div class="row"><span class="cn">${esc(c.name)}</span><span class="bar"><span class="${c.score >= 7 ? 'good' : 'meh'}" style="width:${c.score * 10}%"></span></span><span class="mu cs">${c.score}</span></div>`).join('')}</div>
         ${(r.gates || []).length ? `<div class="gates">${r.gates.map(g => `<span class="gate ${g.pass ? 'ok' : 'bad'}" title="${esc(g.detail || '')}">${MG.icon(g.pass ? 'check' : 'x')}${esc(g.name)}</span>`).join('')}</div>` : ''}</section>
+      ${landedSec}
       ${verdictSection(r)}
-      ${(r.renders || []).length ? `<section class="sec"><div class="sec-h">Renders</div><div class="renders">${r.renders.map(n => typeof n === 'string'
-          ? `<div><div class="rthumb">${MG.thumb(m.kind || 'chair', 44)}</div><div class="xs mu">${esc(n)}</div></div>`
-          : `<button class="rimg" data-act="lightbox" data-src="${esc(n.url)}" title="${esc(n.name)}"><img src="${esc(n.url)}" alt="${esc(n.name)}" loading="lazy"><span class="xs mu">${esc(n.name)}</span></button>`).join('')}</div></section>` : ''}
-      ${(r.changes || []).length && !r.verdict ? `<section class="sec"><div class="sec-h">Changes Annie asked for</div><ol class="changes">${r.changes.map(c => `<li dir="auto">${esc(c)}</li>`).join('')}</ol></section>` : ''}`
+      ${(r.changes || []).length && !r.verdict && !m.next ? `<section class="sec"><div class="sec-h">Changes Annie asked for</div><ol class="changes">${r.changes.map(c => `<li dir="auto">${esc(c)}</li>`).join('')}</ol></section>` : ''}`
       : sel && sel.state === 'failed' ? `<section class="sec"><div class="mu" dir="auto">${esc(sel.id)} did not build${sel.note ? ': ' + esc(sel.note.slice(0, 220)) : '.'}</div></section>`
       : building ? `<section class="sec"><div class="mu">Annie reviews ${esc(sel.id)} when it is built and rendered. The Build stage shows the team at work.</div></section>`
       : sel ? `<section class="sec"><div class="mu" dir="auto">${esc(sel.id)} has no review${sel.note ? ': ' + esc(sel.note) : '.'}</div></section>`
@@ -794,23 +989,242 @@ window.MG = window.MG || {};
     const body = `<span class="dl-name b5">${esc(name)}</span><span class="xs mu grow ell">${esc(note)}</span>${extra || ''}${MG.icon('download', 'mu')}`;
     return url && url !== '#' ? `<a class="dl-row" href="${esc(url)}" download>${body}</a>` : `<span class="dl-row off" title="Not in the demo">${body}</span>`;
   }
+  // ---- Export with options: a preset per engine or use, every option under it, the files it
+  // makes, and the past exports to download again or send to the export folder.
+  const EX_KEYS = ['formats', 'unit', 'up', 'pivot', 'parts', 'lods', 'collision', 'motion', 'materials', 'texture', 'thumbnail', 'renders', 'name'];
+  const LOD_TRI = [1, .5, .2, .08];
+  function exState(m) {
+    const key = modelKey(m);
+    let s = app.exports[key];
+    if (!s) {
+      s = app.exports[key] = { opts: null, list: null, busy: false, saving: false };
+      loadExports(m);
+    }
+    if (!s.opts && app.presets) {
+      const t = m.options && m.options.target;
+      s.opts = presetOpts(app.presets.builtin[t] ? t : 'Unity');
+    }
+    return s;
+  }
+  function presetOpts(name) {
+    const p = (app.presets && (app.presets.builtin[name] || app.presets.saved[name])) || null;
+    return p ? JSON.parse(JSON.stringify({ ...p, preset: name })) : null;
+  }
+  async function loadPresets() {
+    if (app.presets || !app.handlers.exportPresets) return;
+    try { app.presets = await app.handlers.exportPresets(); renderExport(); } catch (e) { console.warn('presets:', e); }
+  }
+  async function loadExports(m) {
+    if (!m || !m.project || !app.handlers.listExports) return;
+    try { exState(m).list = await app.handlers.listExports(m.project); renderExport(); } catch (e) { console.warn('exports:', e); }
+  }
+  function exFiles(o, m) {
+    const base = (o.name || '{model}_{lod}').split('{model}').join(m.project || 'model');
+    const nm = l => base.split('{lod}').join('LOD' + l);
+    const out = [];
+    o.formats.forEach(f => (['stl', 'blend'].includes(f) ? [0] : o.lods).forEach(l => out.push(nm(l) + '.' + f)));
+    if (o.collision !== 'none') o.formats.filter(f => ['glb', 'fbx', 'obj'].includes(f)).forEach(f => out.push((m.project || 'model') + '_collision.' + f));
+    if (o.materials === 'baked') ['basecolor', 'normal', 'roughness'].forEach(k => out.push(`tex/${m.project || 'model'}_${k}_${o.texture}.png`));
+    if (o.thumbnail) out.push('thumbnail.png');
+    if (o.renders) out.push('renders/ (every render)');
+    return out;
+  }
+  const kb = b => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+  function exportOptionsHtml(m, sel) {
+    if (!app.handlers.exportVersion) return '<section class="sec"><div class="sec-h">Export with options</div><div class="mu">Needs the engine running.</div></section>';
+    const s = exState(m), o = s.opts;
+    if (!o) return '<section class="sec"><div class="sec-h">Export with options</div><div class="mu">Loading the presets…</div></section>';
+    const opt = (key, vals, multi) => `<span class="opts">${vals.map(([v, label]) => { const on = multi ? o[key].includes(v) : String(o[key]) === String(v); return `<button class="opt${on ? ' on' : ''}" data-act="ex-opt" data-key="${key}" data-val="${esc(String(v))}"${multi ? ' data-multi="1"' : ''}>${esc(label)}</button>`; }).join('')}</span>`;
+    const flag = (key, label) => `<button class="opt${o[key] ? ' on' : ''}" data-act="ex-flag" data-key="${key}">${esc(label)}</button>`;
+    const tri = sel.game && sel.game.triangles && sel.game.triangles.game;
+    const presets = [...Object.keys(app.presets.builtin), ...Object.keys(app.presets.saved || {})];
+    const files = exFiles(o, m);
+    const past = (s.list || []);
+    return `<section class="sec"><div class="sec-h">Where is it going?</div>${opt('preset', presets.map(p => [p, p]).concat(o.preset === 'custom' ? [['custom', 'Custom']] : []))}
+        <p class="xs mu">A preset fills everything below. Change anything and it becomes Custom.</p></section>
+      <section class="sec"><div class="sec-h">Files</div>
+        <div class="xf"><span>Formats</span>${opt('formats', [['glb', 'GLB'], ['fbx', 'FBX'], ['obj', 'OBJ'], ['stl', 'STL'], ['blend', '.blend']], true)}</div>
+        <div class="xf"><span>Units</span>${opt('unit', [['m', 'm'], ['cm', 'cm'], ['mm', 'mm']])}</div>
+        <div class="xf"><span>Up axis</span>${opt('up', [['Y', 'Y'], ['Z', 'Z']])}</div>
+        <div class="xf"><span>Pivot</span>${opt('pivot', [['base', 'Base centre'], ['centre', 'Centre'], ['origin', 'World origin']])}</div>
+        <div class="xf"><span>Parts</span>${opt('parts', [['one', 'One mesh'], ['separate', 'Separate parts']])}</div></section>
+      <section class="sec"><div class="sec-h">Detail</div>
+        <div class="xf"><span>Levels</span>${opt('lods', LOD_TRI.map((r, l) => [l, 'LOD' + l + (tri ? ' · ' + num(Math.round(tri * r)) : '')]), true)}</div>
+        <div class="xf"><span>Collision</span>${opt('collision', [['none', 'None'], ['box', 'Box'], ['hulls', 'Convex hulls']])}</div>
+        <div class="xf"><span>Motion</span><span class="opts">${flag('motion', 'Keep the motion (GLB, FBX)')}</span></div></section>
+      <section class="sec"><div class="sec-h">Surface</div>
+        <div class="xf"><span>Materials</span>${opt('materials', [['plain', 'Plain colours'], ['baked', 'Baked'], ['procedural', 'Procedural (.blend)'], ['none', 'None']])}</div>
+        <div class="xf"><span>Texture size</span>${opt('texture', [[512, '512'], [1024, '1K'], [2048, '2K'], [4096, '4K']])}</div>
+        <p class="xs mu">Baked draws brick, grain and wear into picture files, so they show in any engine. It runs Blender and takes a minute or more on a big model.</p></section>
+      <section class="sec"><div class="sec-h">Extras and naming</div>
+        <span class="opts">${flag('thumbnail', 'Thumbnail')}${flag('renders', 'All renders')}</span>
+        <div class="xf"><span>File name</span><input type="text" id="ex-name" value="${esc(o.name || '{model}_{lod}')}" spellcheck="false" aria-label="File name pattern, with {model} and {lod}"></div></section>
+      <section class="sec"><div class="sec-h">You get · ${files.length} file${files.length === 1 ? '' : 's'}</div>
+        <div class="xfiles">${files.map(f => `<div><span>${esc(f)}</span><span></span></div>`).join('')}</div>
+        <div class="row"><button class="btn primary grow" data-act="ex-run"${s.busy ? ' disabled' : ''}>${MG.icon('download')}${s.busy ? 'Exporting ' + esc(sel.id) + '…' : 'Build export of ' + esc(sel.id)}</button></div>
+        ${s.saving ? `<div class="my-change"><input id="ex-preset-name" maxlength="40" placeholder="Name this preset" aria-label="Preset name"><button class="btn sm primary" data-act="ex-save-ok">Save</button><button class="btn sm" data-act="ex-save">Cancel</button></div>` : `<button class="link xs" data-act="ex-save" style="margin-top:8px">Save these options as a preset</button>`}
+        ${s.busy ? '<div class="xbusy"><span class="live-dot" aria-hidden="true"></span>Blender is making the files. You can keep working.</div>' : ''}</section>
+      <section class="sec"><div class="sec-h">Past exports</div>${s.list == null ? '<div class="mu">Loading…</div>' : past.length ? past.map(r => `<div class="xrec"><div class="row between"><span class="b5">${esc(r.version ? 'v' + String(r.version).replace(/^v/, '') : '')} · ${esc(r.preset)}</span><span class="xs mu">${esc(MG.clock ? MG.clock(r.created) : r.created)}</span></div>
+          <div class="xfiles">${(r.files || []).map(f => `<a href="${esc(f.url)}" download><span>${esc(f.name)}</span><span>${kb(f.bytes || 0)}</span></a>`).join('')}</div>
+          <div class="row"><a class="btn sm" href="${esc(r.zip)}" download>${MG.icon('download')}Zip</a><button class="btn sm" data-act="ex-send" data-id="${esc(r.id)}">${MG.icon('folder')}Send to folder</button></div></div>`).join('') : '<div class="mu">None yet. Each export you build is kept here.</div>'}</section>`;
+  }
+  async function runExport() {
+    const m = app.data.model, sel = selectedVersion();
+    if (!m || !sel || sel.number == null) return;
+    const s = exState(m);
+    const body = {};
+    EX_KEYS.forEach(k => { body[k] = s.opts[k]; });
+    body.preset = s.opts.preset || 'custom';
+    if (body.preset !== 'custom' && !(app.presets.builtin[body.preset] || (app.presets.saved || {})[body.preset])) body.preset = 'custom';
+    s.busy = true; renderExport();
+    try {
+      const r = await app.handlers.exportVersion(m.project, sel.number, body);
+      toast(`Export built: ${r.files.length} files for ${r.preset}`);
+      notify('Export ready', `${m.name} ${sel.id} · ${r.preset}`);
+      s.list = [r].concat(s.list || []);
+    } catch (e) { toast('Not exported: ' + e.message); }
+    s.busy = false;
+    renderExport();
+  }
+  function exportAct(a, b) {
+    const m = app.data.model;
+    if (!m) return;
+    const s = exState(m), o = s.opts;
+    if (a === 'ex-opt' && o) {
+      const k = b.dataset.key;
+      let v = b.dataset.val;
+      if (k === 'preset') { s.opts = presetOpts(v) || o; renderExport(); return; }
+      if (k === 'lods') v = +v; else if (k === 'texture') v = +v;
+      if (b.dataset.multi) {
+        const i = o[k].indexOf(v);
+        if (i >= 0) { if (o[k].length > 1) o[k].splice(i, 1); } else { o[k].push(v); o[k].sort(); }
+      } else o[k] = v;
+      o.preset = 'custom';
+    } else if (a === 'ex-flag' && o) { o[b.dataset.key] = !o[b.dataset.key]; o.preset = 'custom'; }
+    else if (a === 'ex-run') { runExport(); return; }
+    else if (a === 'ex-save') s.saving = !s.saving;
+    else if (a === 'ex-save-ok') {
+      const name = ($('#ex-preset-name').value || '').trim();
+      if (!name) { toast('Name the preset first'); return; }
+      const saved = { ...(app.presets.saved || {}) };
+      const keep = {}; EX_KEYS.forEach(k => { keep[k] = o[k]; });
+      saved[name] = { ...keep, preset: name };
+      saveSettings({ export_presets: saved }).then(() => { app.presets.saved = saved; o.preset = name; s.saving = false; renderExport(); });
+      return;
+    }
+    else if (a === 'ex-send') {
+      app.handlers.sendExport(m.project, b.dataset.id).then(r => toast('Copied to ' + r.path)).catch(e => toast(e.message));
+      return;
+    }
+    renderExport();
+  }
+
   function renderExport() {
     const m = app.data.model, el = $('#ex-side');
     if (!el) return;
     const sel = m && selectedVersion();
     if (!m || !sel) { setHtml(el, `<section class="sec"><div class="mu">${m ? 'Nothing to download yet. The files show here when the first version is built.' : ''}</div></section>`); return; }
+    if (app.tab !== 'export') return;   // drawn when the tab opens; the options are kept meanwhile
+    loadPresets();
     const d = sel.downloads || {}, g = sel.game, t = (g && g.triangles) || {};
     const std = FILES.filter(f => d[f[0]]).map(f => fileRow(d[f[0]], f[1], f[2])).join('');
     const tri = n => (n != null ? num(n) + ' triangles' : '');
     const game = g ? [['game', 'Game GLB', [tri(t.game), g.budget ? 'limit ' + num(g.budget) : ''].filter(Boolean).join(' · ')], ['lod1', 'LOD1', tri(t.LOD1) || 'Half the detail'],
                       ['lod2', 'LOD2', tri(t.LOD2) || 'A fifth of the detail'], ['collision', 'Collision', 'One box']].filter(f => g.files[f[0]]).map(f => fileRow(g.files[f[0]], f[1], f[2])).join('') : '';
     const size = g && g.size ? g.size.map(n => Number(n).toFixed(2)).join(' × ') + ' m' : '';
-    setHtml(el, `<section class="sec"><div class="row between"><div><div class="sec-h flat">${esc(sel.id)}${sel.score != null ? ' · ' + sel.score + ' / 10' : ''}</div><div class="xs mu">${sel.accepted ? 'The accepted version' : sel.state === 'building' ? 'Still building' : 'Not accepted yet: you can still download it'}</div></div>${sel.accepted ? '<span class="badge ok">accepted</span>' : ''}</div></section>
-      <section class="sec"><div class="sec-h">Files</div>${std || '<div class="mu">This version has no files yet.</div>'}
+    const ready = `<details class="changes-card" data-open="ready"${isOpen('ready')} style="border-top:0;margin-top:0;padding-top:0"><summary class="b5">${MG.icon('chevron-right', 'chev')}<span>Made with every build · ${Object.keys(d).length + (g ? Object.keys(g.files).length : 0)} files</span></summary>
+        <div style="margin-top:8px">${std || '<div class="mu">This version has no files yet.</div>'}
         ${d.glb ? `<button class="dl-row" data-act="v-dl-paint"><span class="dl-name b5">Recoloured</span><span class="xs mu grow ell">GLB with the colours you set in the view</span>${MG.icon('download', 'mu')}</button>` : ''}
-        ${sel.export && std ? `<a class="btn primary wide dl-all" href="${esc(sel.export)}" download>${MG.icon('download')}All of it · zip</a>` : ''}</section>
-      <section class="sec"><div class="sec-h">Game-ready</div>${game ? game + `<p class="xs mu">${[size, 'pivot at the centre of the base', 'real-world scale'].filter(Boolean).join(' · ')}${g.reduced ? ' · detail was reduced to fit the limit' : ''}. These are in the zip too.</p>` : '<div class="mu">This version has no game-ready files.</div>'}</section>
-      <section class="sec"><div class="sec-h">Good to know</div><ul class="plain xs mu"><li>GLB and FBX carry the wheel motion; OBJ and STL cannot.</li><li>Patterns such as brick or wood grain are drawn by Blender and are only in the .blend: the other files carry each material's plain colour.</li><li>Click a part in the view to recolour it, then download the GLB with your colours.</li></ul></section>`);
+        ${game ? game + `<p class="xs mu">${[size, 'pivot at the centre of the base', 'real-world scale'].filter(Boolean).join(' · ')}${g.reduced ? ' · detail was reduced to fit the limit' : ''}.</p>` : ''}
+        ${sel.export && std ? `<a class="btn wide dl-all" href="${esc(sel.export)}" download>${MG.icon('download')}All of it · zip</a>` : ''}</div></details>`;
+    setHtml(el, `<section class="sec"><div class="row between"><div><div class="sec-h flat">${esc(sel.id)}${sel.score != null ? ' · ' + sel.score + ' / 10' : ''}</div><div class="xs mu">${sel.accepted ? 'The accepted version' : sel.state === 'building' ? 'Still building' : 'Not accepted yet: you can still export it'}</div></div>${sel.accepted ? '<span class="badge ok">accepted</span>' : ''}</div></section>
+      <section class="sec">${ready}</section>
+      ${sel.state === 'scored' ? exportOptionsHtml(m, sel) : ''}`);
+  }
+
+  // ---- Shots: the pictures of every version, here in the tab and on the Shots page ----------
+  // A shot is { url, name, kind, version, project, model, pair? }; kind is render, close or
+  // compare (a before / after of two versions, pair = [older, newer]).
+  const SHOT_KINDS = { all: 'All', render: 'Renders', close: 'Close-ups', compare: 'Before / after' };
+  function shotsOf(model, versions) {
+    const out = [];
+    versions.forEach((v, i) => {
+      (v.pictures || []).forEach(p => out.push({ ...p, version: v.id, project: model.project, model: model.name, created: v.created }));
+      const older = versions.slice(i + 1).find(x => (x.pictures || []).length || x.thumb);
+      const b = samePic(v, 'turntable_00.png'), a = older && samePic(older, b ? fileOf(b.url) : 'turntable_00.png');
+      if (a && b) out.push({ kind: 'compare', name: older.id + ' → ' + v.id, version: v.id, project: model.project, model: model.name, pair: [a.url, b.url], created: v.created });
+    });
+    return out;
+  }
+  function shotTile(s, i, label) {
+    return `<button class="pic-btn${s.pair ? ' pair' : ''}" data-act="shot-open" data-i="${i}" title="${esc(s.model + ' · ' + s.version + ' · ' + s.name)}">${(s.pair || [s.url]).map(u => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}<span class="pic-k">${esc(label || s.name)}</span></button>`;
+  }
+  const kindFilter = (cur, act) => `<span class="opts">${Object.entries(SHOT_KINDS).map(([k, l]) => `<button class="opt${cur === k ? ' on' : ''}" data-act="${act}" data-kind="${k}">${l}</button>`).join('')}</span>`;
+  function renderShotsTab() {
+    const el = $('#pane-shots'), m = app.data.model;
+    if (!el || !m || app.tab !== 'shots') return;
+    const all = shotsOf(m, m.versions || []);
+    app.shotList = all;
+    const f = app.shotsFilter, list = all.map((s, i) => [s, i]).filter(([s]) => f === 'all' || s.kind === f);
+    const byV = {};
+    list.forEach(x => (byV[x[0].version] = byV[x[0].version] || []).push(x));
+    setHtml(el, `<section class="sec">${kindFilter(f, 'shots-filter')}</section><section class="sec">${Object.keys(byV).map(v => `<div class="sg-h"><span>${esc(v)}</span><button class="link xs" data-act="pick-version" data-v="${esc(v)}">Open ${esc(v)}</button></div><div class="sgrid">${byV[v].map(([s, i]) => shotTile(s, i)).join('')}</div>`).join('')
+      || `<div class="mu">${all.length ? 'No pictures of this kind.' : 'No pictures yet. Annie\'s renders show here once a version is reviewed.'}</div>`}
+      <p class="xs mu">Every picture of this model stays here, whichever model you open next.</p></section>`);
+  }
+  async function renderShotsPage() {
+    const el = $('#shots-list');
+    $('#shots-filter').innerHTML = kindFilter(app.shotsPageFilter, 'shots-page-filter');
+    if (!app.shotsAll && app.handlers.loadShots) {
+      el.innerHTML = '<div class="empty">Loading…</div>';
+      try { app.shotsAll = await app.handlers.loadShots(); } catch (e) { el.innerHTML = `<div class="empty">Could not load the shots: ${esc(e.message)}</div>`; return; }
+    }
+    const models = app.shotsAll || (app.data.model ? [{ project: app.data.model.project, name: app.data.model.name, versions: app.data.model.versions }] : []);
+    const f = app.shotsPageFilter;
+    const all = [];
+    models.forEach(md => all.push(...shotsOf(md, md.versions || [])));
+    app.shotList = all;
+    let html = '';
+    models.forEach(md => {
+      const mine = all.map((s, i) => [s, i]).filter(([s]) => s.project === md.project && (f === 'all' || s.kind === f));
+      if (!mine.length) return;
+      html += `<div class="sg-h"><span>${esc(md.name)} <span class="mu">${mine.length}</span></span><button class="link xs" data-go="studio" data-project="${esc(md.project)}">Open model</button></div><div class="sgrid">${mine.map(([s, i]) => shotTile(s, i, s.version + ' · ' + s.name)).join('')}</div>`;
+    });
+    el.className = 'shots-page';
+    el.innerHTML = html || '<div class="empty">No pictures yet. Annie\'s renders of every version show here.</div>';
+  }
+  function openShot(i) {
+    const s = (app.shotList || [])[i];
+    if (!s) return;
+    const lb = $('#lightbox');
+    const words = { render: 'Review render', close: 'Close-up', compare: 'Before / after' };
+    lb.innerHTML = `<div class="lb-wrap"><div class="lb-pic${s.pair ? ' pair' : ''}">${(s.pair || [s.url]).map(u => `<img src="${esc(u)}" alt="">`).join('')}</div>
+      <aside><div class="h" dir="auto">${esc(s.name)}</div><dl class="kvs"><dt>Model</dt><dd>${esc(s.model)}</dd><dt>Version</dt><dd>${esc(s.version)}</dd><dt>Kind</dt><dd>${esc(words[s.kind] || s.kind)}</dd>${s.created ? `<dt>Made</dt><dd>${esc(String(s.created).slice(0, 16).replace('T', ' '))}</dd>` : ''}</dl>
+        <button class="btn primary" data-act="open-version" data-project="${esc(s.project || '')}" data-v="${esc(s.version)}">Open ${esc(s.version)} in the viewer</button>
+        ${s.pair ? '' : `<button class="btn" data-act="shot-copy" data-i="${i}">${MG.icon('copy')}Copy picture</button><a class="btn" href="${esc(s.url)}" download>${MG.icon('download')}Download</a><button class="btn" data-act="shot-attach" data-i="${i}">${MG.icon('paperclip')}Attach to chat</button>`}
+        <span class="grow"></span><button class="btn" data-act="lb-close">Close</button></aside></div>`;
+    lb.classList.add('on');
+  }
+  async function shotAct(a, b) {
+    const s = (app.shotList || [])[+b.dataset.i];
+    if (!s) return;
+    if (a === 'shot-copy') {
+      try {
+        const blob = await (await fetch(s.url)).blob();
+        await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+        toast('Copied the picture');
+      } catch (e) { toast('Could not copy: ' + e.message); }
+    } else if (a === 'shot-attach') {
+      // the picture goes up as a reference image, as if you had attached it yourself
+      $('#lightbox').classList.remove('on');
+      toggleChat(true);
+      try {
+        const blob = await (await fetch(s.url)).blob();
+        const file = new File([blob], fileOf(s.url) || 'render.png', { type: blob.type || 'image/png' });
+        await attachTo(app.pending, [file], renderAttachChips);
+        const ta = $('#composer'); if (ta) { ta.value = ta.value || `About ${s.version} (${s.name}): `; ta.focus(); }
+      } catch (e) { toast('Could not attach: ' + e.message); }
+    }
   }
 
   function updateComposer() {
@@ -832,7 +1246,10 @@ window.MG = window.MG || {};
     const m = app.data.model;
     $('#ws').classList.toggle('no-model', !m);
     autoTab();
-    renderHead(); renderTabs(); renderBrief(); renderBuildSide(); renderReview(); renderExport(); renderChatScope(); updateComposer();
+    // a picture or compare belongs to one version: another version or model goes back to 3D
+    const picKey = m ? modelKey(m) + '/' + ((selectedVersion() || {}).id || '') : '';
+    if (picKey !== app.picKey) { app.picKey = picKey; if (app.pic || app.cmp) showPic(null); }
+    renderHead(); renderTabs(); renderBrief(); renderBuildSide(); renderReview(); renderExport(); renderShotsTab(); renderChatScope(); updateComposer(); renderFilm();
     if (!m) { setBig(false); placeViewer(); syncViewer(null); return; }
     placeViewer();
     const shown = shownVersion(), bv = buildingVersion(m);
@@ -977,6 +1394,7 @@ window.MG = window.MG || {};
   function renderSelChip() {
     const el = $('#viewer-sel'), p = vs.sel, c = vs.paint;
     if (!el) return;
+    if (app.pic || app.cmp) { renderPicChip(); return; }
     const what = c ? `<span class="b5 ell">${esc(c.label)}</span><span class="xs mu">${c.pieces} piece${c.pieces === 1 ? '' : 's'}</span>`
       : p ? `<span class="b5 ell">${esc(p.name)}</span><span class="xs mu">${num(p.triangles)} triangles</span>` : '';
     el.innerHTML = p || c ? `<div class="vchip row">${what}
@@ -1237,14 +1655,24 @@ window.MG = window.MG || {};
       if (other) other.value = hex;
     });
     v.addEventListener('change', ev => { if (ev.target.dataset && ev.target.dataset.vpaint && vs.pop === 'paint') renderPop(); });
+    // Compare: drag across the two renders to wipe between them
+    const cmp = $('#viewer-cmp');
+    let drag = false;
+    const at = ev => { const r = cmp.getBoundingClientRect(); wipe((ev.clientX - r.left) / r.width); };
+    cmp.addEventListener('pointerdown', ev => { drag = true; cmp.setPointerCapture(ev.pointerId); at(ev); });
+    cmp.addEventListener('pointermove', ev => { if (drag) at(ev); });
+    cmp.addEventListener('pointerup', () => { drag = false; });
+    cmp.addEventListener('pointercancel', () => { drag = false; });
   }
 
   // Clicks on the viewer's tools; true when the action was one of them.
   function viewerAct(a, b) {
     if (!/^v-/.test(a)) return false;
     if (a === 'v-big') { setBig(!vs.big); return true; }
+    if (a === 'v-compare') { showCompare(!app.cmp); return true; }
     if (a === 'v-dl-paint' && !has3d()) { toast('The 3D view has no model to save yet'); return true; }
     if (a === 'v-full') { toggleFull(); return true; }
+    if (app.pic || app.cmp) showPic(null);   // a 3D tool brings back the 3D view
     if (a === 'v-pop') { openPop(b.dataset.vpop, b); return true; }
     if (a === 'v-pop-close') { closePop(); renderViewerUi(); return true; }
     if (a === 'v-live') {
@@ -1295,11 +1723,22 @@ window.MG = window.MG || {};
 
   // ---- other screens ------------------------------------------------------------------
   function modelCard(m, w, cls) {
-    return `<button class="mcard lift${cls || ''}" data-go="studio" data-project="${esc(m.project || '')}"><div class="mthumb">${MG.pic(m, w)}</div><div class="mbody"><div class="b5 ell">${esc(m.name)}</div><div class="xs mu"><span class="sq s-${esc(m.status)}"></span>${esc(m.meta)}</div></div></button>`;
+    const run = currentRun(), building = run && run.busy && run.project === m.project;
+    return `<button class="mcard lift${cls || ''}" data-go="studio" data-project="${esc(m.project || '')}"><div class="mthumb">${MG.pic(m, w)}</div><div class="mbody"><div class="b5 ell">${esc(m.name)}</div><div class="xs mu ell">${m.kind ? esc(MG.cap(m.kind)) + ' · ' : ''}<span class="sq s-${esc(m.status)}"></span>${esc(m.meta)}</div>${building ? `<span class="mprog"><span style="width:${runProgress(run).percent}%"></span></span>` : ''}</div></button>`;
   }
+  // Models: a name filter and kind chips; the ones waiting for you and the ones building first.
   function renderModels() {
+    const all = app.data.models || [];
+    const kinds = ['All', ...new Set(all.map(m => m.kind).filter(Boolean))];
+    if (!kinds.includes(app.modelsKind)) app.modelsKind = 'All';
+    $('#models-kinds').innerHTML = kinds.map(k => `<button class="opt${app.modelsKind === k ? ' on' : ''}" data-act="models-kind" data-kind="${esc(k)}">${esc(k === 'All' ? 'All' : MG.cap(k))}</button>`).join('');
+    const waitP = asking().map(w => w.data.question.project || (MG.state && MG.state.project));
+    const rank = m => (waitP.includes(m.project) ? 0 : m.status === 'working' ? 1 : 2);
+    const q = app.modelsQ.trim().toLowerCase();
+    const list = all.filter(m => (app.modelsKind === 'All' || m.kind === app.modelsKind) && (!q || m.name.toLowerCase().includes(q)))
+      .map((m, i) => [m, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
     $('#models-grid').innerHTML = `<button class="mcard new lift" data-go="new">${MG.icon('plus')}<span class="b5">New model</span><span class="xs mu">Describe it and the team starts</span></button>` +
-      app.data.models.map(m => modelCard(m, 170)).join('');
+      (list.map(m => modelCard(m, 170)).join('') || '<div class="empty">No model matches.</div>');
   }
   function renderParts() {
     $('#parts-grid').innerHTML = app.data.parts.map(p => `<div class="pcard lift" title="${esc(p.description || '')}"><div class="mthumb">${MG.pic(p, 130)}</div><div class="mbody"><div class="b5 ell"><code>${esc(p.name)}</code></div><div class="xs mu">${p.kind === 'material' ? 'Material · ' : ''}From ${esc(p.from)} · used ${p.uses || 0}×</div><div class="xs mu">Saved by Historia · ${esc(p.saved)}</div></div></div>`).join('') || '<div class="empty">Historia saves reusable parts here.</div>';
@@ -1330,6 +1769,8 @@ window.MG = window.MG || {};
     const budget = n.budget != null ? n.budget : lim.per_model_usd;
     $('[data-act="new-budget"]').innerHTML = MG.icon('coin') + (budget != null ? 'Budget $' + Number(budget).toFixed(2) : 'Budget');
     $('#new-refs').innerHTML = n.attachments.map((a, i) => `<span class="achip"><img src="${esc(a.url)}" alt=""><button class="icon-btn sm" data-act="new-unref" data-i="${i}" aria-label="Remove this image">${MG.icon('x')}</button></span>`).join('');
+    $('#new-target').innerHTML = Object.entries(TARGET_NAMES).map(([k, l]) => `<button class="opt${n.target === k ? ' on' : ''}" data-act="new-target" data-v="${esc(k)}">${esc(l)}</button>`).join('');
+    $('#new-detail').innerHTML = [['low', 'Low · 5k'], ['game', 'Game · 20k'], ['high', 'High · 60k']].map(([k, l]) => `<button class="opt${n.detail === k ? ' on' : ''}" data-act="new-detail" data-v="${k}">${l}</button>`).join('');
   }
   function newPopover(kind) {
     const pop = $('#new-pop'), n = app.newModel, lim = app.data.limits || {};
@@ -1355,8 +1796,11 @@ window.MG = window.MG || {};
     const ok = s.blender_found;
     $('#set-blender').innerHTML = s.blender_found == null ? 'Not checked yet' : ok ? `Blender ${esc(s.blender_version || '')} found` : `Not found. Install it with <code>${esc(s.install || '')}</code>`;
     $('#set-blender-sq').className = 'sq ' + (s.blender_found == null ? 's-idle' : ok ? 's-done' : 's-failed');
+    $('#set-notify').checked = s.notifications !== false;
+    if (document.activeElement !== $('#set-export-folder')) $('#set-export-folder').value = s.export_folder || '';
+    renderNotifyState();
     const editable = !!app.handlers.saveSettings;
-    $$('#set-daily, #set-model, #set-blender-path').forEach(i => { i.disabled = !editable; });
+    $$('#set-daily, #set-model, #set-blender-path, #set-notify, #set-export-folder').forEach(i => { i.disabled = !editable; });
   }
   // ---- updates ------------------------------------------------------------------------
   function setUpdate(u) { app.update = u || null; renderUpdate(); }
@@ -1434,15 +1878,16 @@ window.MG = window.MG || {};
       { group: 'Actions', icon: 'x', label: 'Stop the build', run: () => stopBuild() },
       { group: 'Actions', icon: 'plus', label: 'New model', kbd: 'N', run: () => show('new') },
       { group: 'Actions', icon: 'download', label: 'Download all files of the selected version', run: () => exportSelected() },
-      ...TABS.map((t, i) => ({ group: 'Stages', icon: 'chevron-right', label: 'Open ' + TAB_NAMES[t], kbd: 'Alt ' + (i + 1), run: () => { show('studio'); setTab(t); } })),
+      ...TABS.map((t, i) => ({ group: 'Tabs', icon: 'chevron-right', label: 'Open ' + TAB_NAMES[t], kbd: 'Alt ' + (i + 1), run: () => { show('studio'); setTab(t); } })),
       { group: 'Go to', icon: 'studio', label: 'Studio', run: () => show('studio') },
       { group: 'Go to', icon: 'stack', label: 'Models', run: () => show('models') },
+      { group: 'Go to', icon: 'images', label: 'Shots', run: () => show('shots') },
       { group: 'Go to', icon: 'parts', label: 'Parts library', run: () => show('parts') },
       { group: 'Go to', icon: 'history', label: 'Activity', run: () => show('activity') },
       { group: 'Go to', icon: 'settings', label: 'Settings', run: () => show('settings') },
-      { group: 'View', icon: 'sidebar', label: 'Expand or collapse the navigation', kbd: 'Ctrl B', run: () => toggleNav() },
-      { group: 'View', icon: 'sidebar', label: 'Show or hide the chat', kbd: 'Ctrl \\', run: () => toggleChat() },
-      { group: 'View', icon: 'maximize', label: 'Fit the studio floor', kbd: 'F', run: () => { show('studio'); setTab('build'); requestAnimationFrame(() => app.studio.fit()); } },
+      { group: 'View', icon: 'message', label: 'Open or close the chat', kbd: 'Ctrl \\', run: () => toggleChat() },
+      { group: 'View', icon: 'split', label: 'Compare with the version before', run: () => { show('studio'); showCompare(!app.cmp); } },
+      { group: 'View', icon: 'maximize', label: 'Studio floor over the workspace', run: () => floorBig(true) },
       { group: 'View', icon: 'tag', label: 'Toggle labels', kbd: 'L', run: () => toggleLabels() },
       { group: 'View', icon: 'walk', label: 'Toggle studio life', run: () => toggleLife() },
       { group: 'View', icon: 'moon', label: 'Toggle dark mode', run: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }
@@ -1501,6 +1946,7 @@ window.MG = window.MG || {};
     app.data.model.selected = id;
     app.data.model.userPicked = true;
     closeMenus();
+    show('studio');
     renderWorkspace(); renderCrumb();
   }
 
@@ -1564,6 +2010,7 @@ window.MG = window.MG || {};
     renderAsks(); renderRun(); renderActivity(); renderStatus(); renderChatRun();
     autoTab(); renderTabs(); renderBuildSide(); renderDecide(); placeViewer();
     transitions();
+    if (app.screen === 'models') renderModels();
   };
 
   app.loadData = function (d) {
@@ -1575,31 +2022,52 @@ window.MG = window.MG || {};
     app.chatFor = key;
     if (chatChanged || moved) renderChat();
     renderWorkspace(); renderCrumb(); renderRun();
-    $('#spend').textContent = app.data.spend || '';
-    $('#st-budget').textContent = app.data.budget || '';
+    $('#st-budget').textContent = [app.data.spend, app.data.budget].filter(Boolean).join(' · ');
     $('#st-blender').textContent = app.data.blender || '';
+    $('#st-version').textContent = app.data.version ? 'v' + app.data.version : '';
+    if (app.data.model && app.data.model.project) savePref('last-project', app.data.model.project);
+    const shotsKey = (app.data.models || []).map(x => x.project + ':' + x.meta).join('|');
+    if (shotsKey !== app.shotsKey) { app.shotsKey = shotsKey; app.shotsAll = null; }   // a new version: the Shots page loads again
     if (app.screen !== 'studio' && app.screen !== 'activity') show(app.screen);
   };
 
   // ---- wiring -------------------------------------------------------------------------
   function bind() {
     document.addEventListener('click', ev => {
+      askNotifyPermission();
       if (!ev.target.closest('.menu-host') && !ev.target.closest('#new-pop') && !ev.target.closest('[data-act="new-size"],[data-act="new-budget"]')) { closeMenus(); $('#new-pop').classList.remove('on'); }
       if (vs.pop && !ev.target.closest('#vpop, [data-vpop]') && !(vs.pop === 'paint' && ev.target.closest('#viewer-mount, #viewer-sel, #viewer-drawer'))) closePop();
       const go = ev.target.closest('[data-go]');
       if (go) {
+        closeMenus(); $('#lightbox').classList.remove('on');
         if (go.dataset.project) selectProject(go.dataset.project);
         else show(go.dataset.go);
         return;
       }
-      const scr = ev.target.closest('.rail [data-screen]');
-      if (scr) { show(scr.dataset.screen); return; }
+      const scr = ev.target.closest('.topnav [data-screen]');
+      if (scr) { show(app.screen === scr.dataset.screen ? 'studio' : scr.dataset.screen); return; }
       const b = ev.target.closest('[data-act]');
       if (!b || b.closest('.apanel')) return;
       const a = b.dataset.act;
       if (a === 'theme') setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
       else if (a === 'cmd') openCmd();
-      else if (a === 'nav') toggleNav();
+      else if (a === 'model-menu') { toggleMenu(b, 'model-menu'); }
+      else if (a === 'floor-toggle') showFloor($('#floor').hidden);
+      else if (a === 'floor-big') floorBig();
+      else if (a === 'film-pic') { const sel = selectedVersion(), p = sel && (sel.pictures || [])[+b.dataset.i]; if (p) showPic(app.pic && app.pic.url === p.url ? null : p); }
+      else if (a === 'film-cmp') showCompare(!app.cmp);
+      else if (a === 'pic-close') showPic(null);
+      else if (a === 'shot-open') openShot(+b.dataset.i);
+      else if (a === 'shot-copy' || a === 'shot-attach') shotAct(a, b);
+      else if (a === 'shots-filter') { app.shotsFilter = b.dataset.kind; renderShotsTab(); }
+      else if (a === 'shots-page-filter') { app.shotsPageFilter = b.dataset.kind; renderShotsPage(); }
+      else if (a === 'models-kind') { app.modelsKind = b.dataset.kind; renderModels(); }
+      else if (/^ex-/.test(a)) exportAct(a, b);
+      else if (a === 'mine-add') { const i = $('#my-change'), t = i && i.value.trim(); if (t) { app.mine.push(t); setHtml($('#rv-body'), ''); renderReview(); const n = $('#my-change'); if (n) n.focus(); } }
+      else if (a === 'mine-del') { app.mine.splice(+b.dataset.i, 1); setHtml($('#rv-body'), ''); renderReview(); }
+      else if (a === 'mine-send') sendMine();
+      else if (a === 'new-target') { app.newModel.target = app.newModel.target === b.dataset.v ? null : b.dataset.v; renderNewOptions(); }
+      else if (a === 'new-detail') { app.newModel.detail = b.dataset.v; renderNewOptions(); }
       else if (a === 'collapse-chat') toggleChat(false);
       else if (a === 'open-chat') toggleChat(true);
       else if (a === 'tab') setTab(b.dataset.tab);
@@ -1637,7 +2105,7 @@ window.MG = window.MG || {};
           app.handlers.deleteVersion(m.project, v.number).then(() => toast(`Deleted ${v.id}`)).catch(e => toast('Could not delete: ' + e.message));
       }
       else if (a === 'base-version') { const m = app.data.model, v = m && m.versions.find(x => x.id === b.dataset.v); if (v && app.handlers.revert) app.handlers.revert(m.project, v.number).then(() => toast('Your next change starts from ' + v.id)).catch(e => toast('Could not: ' + e.message)); }
-      else if (a === 'open-version') selectProject(b.dataset.project, b.dataset.v);
+      else if (a === 'open-version') { $('#lightbox').classList.remove('on'); selectProject(b.dataset.project, b.dataset.v); }
       else if (a === 'lightbox') lightbox(b.dataset.src);
       else if (a === 'lb-close') $('#lightbox').classList.remove('on');
       else if (viewerAct(a, b)) { /* handled by the 3D view tools */ }
@@ -1659,7 +2127,17 @@ window.MG = window.MG || {};
       else if (a === 'example') { $('#prompt').value = b.textContent; $('#prompt').focus(); }
     });
     // Studio events bubble from the map; answers and chats can come from the panel too.
-    document.addEventListener('studio:select', ev => app.panel.open(ev.detail.agent));
+    document.addEventListener('studio:select', ev => { if (!$('#floor').classList.contains('big')) floorBig(true); app.panel.open(ev.detail.agent); });
+    // ticks on the next version's changes, the export's file name, the Models filter, settings
+    document.addEventListener('change', ev => {
+      const t = ev.target;
+      if (t.dataset && t.dataset.skip != null) { t.checked ? app.skip.delete(t.dataset.skip) : app.skip.add(t.dataset.skip); setHtml($('#rv-body'), ''); renderReview(); }
+      else if (t.id === 'ex-name' && app.data.model) { const o = exState(app.data.model).opts; if (o) { o.name = t.value.trim() || '{model}_{lod}'; o.preset = 'custom'; renderExport(); } }
+    });
+    $('#models-q').addEventListener('input', ev => { app.modelsQ = ev.target.value; renderModels(); });
+    $('#set-notify').addEventListener('change', ev => { saveSettings({ notifications: ev.target.checked }); if (ev.target.checked) askNotifyPermission(); });
+    $('#set-export-folder').addEventListener('change', ev => saveSettings({ export_folder: ev.target.value.trim() }));
+    document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'my-change') { ev.preventDefault(); $('[data-act="mine-add"]').click(); } });
     document.addEventListener('studio:deselect', () => app.panel.close());
     document.addEventListener('studio:director', ev => {
       const prefill = ev.detail && ev.detail.prefill;
@@ -1705,23 +2183,26 @@ window.MG = window.MG || {};
       const typing = ev.target.matches('input, textarea, select, [contenteditable]');
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); $('#cmdk').classList.contains('on') ? closeCmd() : openCmd(); return; }
       if ((ev.ctrlKey || ev.metaKey) && ev.key === '\\') { ev.preventDefault(); toggleChat(); return; }
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'b') { ev.preventDefault(); toggleNav(); return; }
-      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && /^[1-4]$/.test(ev.key) && app.screen === 'studio' && app.data.model) { ev.preventDefault(); setTab(TABS[+ev.key - 1]); return; }
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && /^[1-5]$/.test(ev.key) && app.data.model) { ev.preventDefault(); show('studio'); setTab(TABS[+ev.key - 1]); return; }
       if (ev.key === 'Escape') {
         if ($('#lightbox').classList.contains('on')) $('#lightbox').classList.remove('on');
         else if ($('#cmdk').classList.contains('on')) closeCmd();
         else if ($('.menu.on') || $('#new-pop.on')) { closeMenus(); $('#new-pop').classList.remove('on'); }
         else if (vs.pop) closePop();
         else if (vs.measure && app.viewer) toggleMeasure(false);
+        else if (app.pic || app.cmp) showPic(null);
         else if (vs.big) setBig(false);
         else if (app.panel.isOpen()) app.studio.select(null);
+        else if ($('#floor').classList.contains('big')) floorBig(false);
+        else if (app.chatOpen && !typing) toggleChat(false);
         else if (typing) ev.target.blur();
         return;
       }
       if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || app.screen !== 'studio') return;
       const k = ev.key.toLowerCase();
-      if (k === 'f' && app.tab === 'build') app.studio.fit();
-      else if (k === 'l' && app.tab === 'build') toggleLabels();
+      const floorOn = !$('#floor').hidden && app.tab === 'build';
+      if (k === 'f' && floorOn) app.studio.fit();
+      else if (k === 'l' && floorOn) toggleLabels();
       else if (k === 'a') clickAct('accept');
       else if (k === 'c') clickAct('change');
       else if (k === 'n') show('new');
@@ -1739,9 +2220,11 @@ window.MG = window.MG || {};
     const options = {};
     if (n.size) options.size = n.size;
     if (n.budget != null) options.budget_usd = n.budget;
+    if (n.target) options.target = n.target;
+    if (n.detail) options.detail = n.detail;
     const attachments = n.attachments.slice();
     p.value = '';
-    app.newModel = { attachments: [], size: null, budget: null };
+    app.newModel = { attachments: [], size: null, budget: null, target: null, detail: 'game' };
     renderNewOptions();
     show('studio');
     toggleChat(true);
@@ -1758,13 +2241,11 @@ window.MG = window.MG || {};
     const floor = $('#floor');
     app.studio = new MG.Studio($('#map'), { life: loadPref('life', !matchMedia('(prefers-reduced-motion: reduce)').matches), onHover: w => app.panel.hover(w) });
     app.panel = new MG.Panel(floor, app.studio);
-    app.chatOpen = loadPref('chat', window.innerWidth >= 1280);   // on a narrow window the chat starts as a button
     app.chatScope = loadPref('chat-scope', 'model') === 'all' ? 'all' : 'model';
     app.tabs = loadPref('tabs', {}) || {};
-    $('#work').classList.toggle('chat-closed', !app.chatOpen);
     new ResizeObserver(relayout).observe(floor);
-    toggleNav(loadPref('nav', false));
     bind(); initFilters();
+    showFloor(loadPref('floor', false));
     if (!loadPref('labels', true)) toggleLabels();
     toggleLife(app.studio.life);
     $('#set-labels').checked = app.studio.labels;

@@ -1,5 +1,6 @@
-"""Settings the person changes on the page: the spending limits, the Blender path and whether an
-installed copy checks for updates.
+"""Settings the person changes on the page: the spending limits, the Blender path, whether an
+installed copy checks for updates, the folder exports are sent to, notifications and the saved
+export presets.
 
 They are saved in data\\settings.json on top of config.yaml, which keeps the defaults, so the page
 never rewrites config.yaml.
@@ -19,6 +20,9 @@ def defaults():
         "per_model_usd": float(config.get("budget", "per_model_usd", 6)),
         "blender_path": (config.get("blender", "path") or "").strip(),
         "auto_update": bool(config.get("updates", "auto_check", True)),
+        "export_folder": "",
+        "notifications": True,
+        "export_presets": {},
     }
 
 
@@ -35,6 +39,25 @@ def load():
         except (OSError, ValueError):
             saved = {}
         out.update({k: v for k, v in saved.items() if k in out})
+    return out
+
+
+def _presets(given):
+    """The person's saved export presets, {name: options}, each checked (export_presets.validate)."""
+    from . import export_presets
+    if given is None:
+        return {}
+    if not isinstance(given, dict):
+        raise ValueError("export_presets must be an object of name: options")
+    out = {}
+    for name, options in given.items():
+        name = str(name).strip()
+        if not 1 <= len(name) <= 40:
+            raise ValueError("an export preset's name must be 1 to 40 characters")
+        try:
+            out[name] = export_presets.validate({**options, "preset": name} if isinstance(options, dict) else options)
+        except ValueError as exc:
+            raise ValueError(f"export preset \"{name}\": {exc}")
     return out
 
 
@@ -56,6 +79,16 @@ def save(changes):
         if not isinstance(changes["auto_update"], bool):
             raise ValueError("auto_update must be true or false")
         clean["auto_update"] = changes["auto_update"]
+    if "export_folder" in changes:
+        if changes["export_folder"] is not None and not isinstance(changes["export_folder"], str):
+            raise ValueError("export_folder must be a folder path")
+        clean["export_folder"] = str(changes["export_folder"] or "").strip().strip('"')
+    if "notifications" in changes:
+        if not isinstance(changes["notifications"], bool):
+            raise ValueError("notifications must be true or false")
+        clean["notifications"] = changes["notifications"]
+    if "export_presets" in changes:
+        clean["export_presets"] = _presets(changes["export_presets"])
     with _lock:
         current = load()
         current.update(clean)
