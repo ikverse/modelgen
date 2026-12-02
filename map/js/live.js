@@ -6,7 +6,10 @@ window.MG = window.MG || {};
 (function () {
   'use strict';
   const app = () => MG.app;
-  const state = { project: null, version: null, socket: null, retry: 0, loaded: false, refreshTimer: null, lastProject: null };
+  // The page opens on the model you had open last (kept in this browser), else the newest one.
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem('mg-last-project') || 'null'); } catch (e) { /* storage blocked */ }
+  const state = { project: last, version: null, socket: null, retry: 0, loaded: false, refreshTimer: null, lastProject: null, userProject: !!last };
 
   async function call(path, options) {
     const res = await fetch(path, options);
@@ -31,7 +34,7 @@ window.MG = window.MG || {};
     if (d.model && m && m.project === d.model.project && m.userPicked) d.model.userPicked = true;
     app().viewerAvailable = d.viewer;
     const data = { model: d.model, models: d.models, parts: d.parts, spend: d.spend, budget: d.budget,
-                   blender: d.blender, settings: d.settings, limits: d.limits };
+                   blender: d.blender, settings: d.settings, limits: d.limits, version: d.version };
     if (withChat) data.chat = d.chat;
     app().loadData(data);
   }
@@ -77,7 +80,7 @@ window.MG = window.MG || {};
     if (snap.project && snap.project !== state.lastProject) {
       const run = (snap.runs || [])[0];
       const building = !!(run && run.busy && run.project === snap.project);
-      const followed = state.lastProject === null || !state.userProject || building;
+      const followed = !state.userProject || building;   // the last model you opened stays open
       state.lastProject = snap.project;
       if (followed && snap.project !== state.project) {
         const back = state.userProject ? state.project : null;
@@ -97,7 +100,10 @@ window.MG = window.MG || {};
     if (item.kind === 'message') return onMessage(item.data, item.project);
     if (REFRESH_KINDS.has(item.kind)) refreshSoon(item.kind === 'phase' ? 800 : 300);
     if (item.kind === 'version_done' && item.data) {
-      app().toast(`v${item.data.version} scored ${(item.data.score / 10).toFixed(1)} / 10${item.data.passed ? ' and passed' : ''}`, 'Open', () => app().selectProject(item.project, 'v' + item.data.version), 'annie');
+      const words = `v${item.data.version} scored ${(item.data.score / 10).toFixed(1)} / 10${item.data.passed ? ' and passed' : ''}`;
+      app().toast(words, 'Open', () => app().selectProject(item.project, 'v' + item.data.version), 'annie');
+      const known = (app().data.models || []).find(m => m.project === item.project);
+      app().notify((known ? known.name : item.project || 'A model') + ' is ready', words);
     }
     if (item.kind === 'tool_done' && item.data && item.data.tool === 'add_part') refreshSoon(500);
   }
@@ -197,9 +203,14 @@ window.MG = window.MG || {};
     updateInstall(force) { return post('/api/update/install', { force: !!force }); },
     restart(force) { return post('/api/restart', { force: !!force }); },
     loadActivity(agent) { return call('/api/activity' + (agent ? '?agent=' + encodeURIComponent(agent) : '')); },
+    loadShots() { return call('/api/shots'); },
+    exportPresets() { return call('/api/export/presets'); },
+    exportVersion(project, number, options) { return post(`/api/projects/${encodeURIComponent(project)}/versions/${number}/export`, options); },
+    listExports(project) { return call(`/api/projects/${encodeURIComponent(project)}/exports`); },
+    sendExport(project, id) { return post(`/api/projects/${encodeURIComponent(project)}/exports/${encodeURIComponent(id)}/send`, {}); },
     async mountViewer(el) {
       if (app().viewerAvailable === false) throw new Error('the viewer library is not installed (run Setup-ModelGen.bat)');
-      const mod = await import('/static/viewer.js?v=17');  // bump with index.html so a cached copy is not used
+      const mod = await import('/static/viewer.js?v=18');  // bump with index.html so a cached copy is not used
       return mod.createViewer(el);
     }
   };

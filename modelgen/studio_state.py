@@ -10,7 +10,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from . import budget, config, db, pipeline, questions, runner, settings_store, talk
+from . import __version__, budget, config, db, pipeline, questions, runner, settings_store, talk
 from .tools import agent_tools as at
 from .tools.library import Library
 
@@ -383,6 +383,21 @@ def _verdict(review):
             "spread": review.get("spread") or {}}
 
 
+def _landed(v, before):
+    """Which of the changes asked of the version before came out in this one, as the critic
+    judged it: [{text, landed, version}], [] when the review does not say."""
+    marks = (v.get("review") or {}).get("landed") or []
+    asked = ((before or {}).get("review") or {}).get("changes") or []
+    out = []
+    for m in marks:
+        i = m.get("change")
+        if isinstance(i, int) and 1 <= i <= len(asked):
+            c = asked[i - 1]
+            out.append({"text": c.get("short") or c.get("change") or c.get("parameter") or "", "landed": bool(m.get("landed")),
+                        "version": f"v{before['number']}"})
+    return out
+
+
 def _thumb(project, number):
     folder = pipeline.version_dir(project, number) / "renders"
     for name in ("turntable_00.png", "sheet_turntable.jpg"):
@@ -390,6 +405,48 @@ def _thumb(project, number):
             return _rel(project, folder / name)
     pngs = sorted(folder.glob("turntable_*.png")) if folder.is_dir() else []
     return _rel(project, pngs[0]) if pngs else None
+
+
+def _picture_kind(stem):
+    """What a render file is, for the picture strip and the Shots page: a review render or a
+    close-up. Contact sheets and the critic's own strips are left out (they repeat the others)."""
+    if stem.startswith(("sheet_", "critic_")):
+        return None
+    if stem.startswith(("closeup_", "character_")):
+        return "close"
+    return "render"
+
+
+def pictures(project, number):
+    """Every picture of a version kept in its renders folder, whether or not it has a review:
+    [{name, url, kind}] with turntable views first, then the flat views and wireframes, then the
+    close-ups."""
+    folder = pipeline.version_dir(project, number) / "renders"
+    if not folder.is_dir():
+        return []
+    out = []
+    for p in sorted(folder.iterdir()):
+        if p.suffix.lower() not in (".png", ".jpg", ".jpeg") or not p.is_file():
+            continue
+        kind = _picture_kind(p.stem)
+        if kind:
+            out.append({"name": _pretty(p.stem), "url": _rel(project, p), "kind": kind})
+    order = lambda x: (x["kind"] == "close", not x["url"].rsplit("/", 1)[-1].startswith("turntable_"), x["url"])
+    return sorted(out, key=order)
+
+
+def shots():
+    """The Shots page: every model with each version's pictures, newest model first."""
+    out = []
+    for p in db.list_projects():
+        name = p["name"]
+        vs = [{"id": f"v{v['number']}", "number": v["number"], "created": v["created"],
+               "score": round(v["score"] / 10, 1) if v.get("score") is not None else None,
+               "pictures": pictures(name, v["number"])} for v in reversed(db.versions(name))]
+        vs = [v for v in vs if v["pictures"]]
+        if vs:
+            out.append({"project": name, "name": p["title"], "created": p["created"], "versions": vs})
+    return out
 
 
 def _live_label(key, attempt):
@@ -490,6 +547,7 @@ def versions(project, rubric=None):
     for v in reversed(rows):
         n = v["number"]
         folder = pipeline.version_dir(project, n)
+        before = next((r for r in reversed(rows) if r["number"] < n and (r.get("review") or {}).get("changes")), None)
         exports = folder / "exports"
         downloads = {p.suffix[1:]: _stamped(project, p) for p in sorted(exports.iterdir())
                      if p.suffix in (".glb", ".fbx", ".obj", ".stl")} if exports.is_dir() else {}
@@ -519,8 +577,10 @@ def versions(project, rubric=None):
             "thumb": _thumb(project, n), "glb": downloads.get("glb"), "downloads": downloads,
             "export": f"/api/projects/{project}/versions/{n}/export.zip" if folder.is_dir() else None,
             "review": _review(project, v, rubric), "note": v.get("note", ""),
+            "landed": _landed(v, before),
             "live": live(project, n) if state == "building" else None,
             "game": game, "path": _path(project, n),
+            "pictures": pictures(project, n), "created": v["created"],
         })
     return out
 
@@ -575,7 +635,9 @@ def models():
         client = db.project_client(name)
         if client:  # asked for by another program through the /v1 API
             meta = f"from {client} · {meta}"
+        spec = (db.get_project(name) or {}).get("spec") or {}
         out.append({"name": p["title"], "project": name, "status": _status_word(p), "meta": meta,
+                    "kind": spec.get("family") or spec.get("category"),
                     "thumb": _thumb(name, shown) if shown else None, "created": p["created"], "client": client})
     return out
 
@@ -689,4 +751,5 @@ def page_data(project=None, version=None):
         "blender": (f"Blender {ver} · ready" if ver else "Blender ready") if exe else "Blender not installed",
         "settings": settings(),
         "limits": lim,
+        "version": __version__,
     }

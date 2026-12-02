@@ -154,3 +154,32 @@ def test_delete_model_removes_it_and_its_folder_but_keeps_the_spend(client, monk
     assert not pipeline.version_dir(name, 1).parent.exists()
     assert db.runs(name)[0]["cost_usd"] == 0.25  # what it cost stays in the day's spend
     assert client.post(f"/api/projects/{name}/delete").status_code == 404
+
+
+def test_every_picture_of_a_version_is_listed_for_the_strip_and_the_shots_page(client):
+    """Renders and close-ups show whether or not the version has a review; contact sheets do not."""
+    name = _project_with_version()
+    renders = pipeline.version_dir(name, 1) / "renders"
+    for f in ("turntable_01.png", "turntable_00.png", "closeup_handle.png", "critic_turntable_1.jpg"):
+        (renders / f).write_bytes(b"\x89PNG")
+    pics = client.get(f"/api/page?project={name}").json()["model"]["versions"][0]["pictures"]
+    assert [(p["name"], p["kind"]) for p in pics] == [("turntable 00", "render"), ("turntable 01", "render"),
+                                                       ("close-up handle", "close")]
+    shots = client.get("/api/shots").json()
+    assert shots[0]["project"] == name and shots[0]["versions"][0]["pictures"] == pics
+
+
+def test_what_a_new_model_is_built_for_is_kept_but_not_shown_to_the_director(client, monkeypatch):
+    from modelgen import director
+    seen = {}
+
+    async def fake_query(*, prompt, options):
+        seen["prompt"] = prompt
+        yield AssistantMessage(content=[TextBlock(text=REPLY)], model="claude-opus-5-5")
+        yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
+                            session_id="s", total_cost_usd=0.002, result=REPLY)
+
+    monkeypatch.setattr(runner, "query", fake_query)
+    client.post("/api/chat", json={"text": "a mug", "options": {"target": "Unreal", "detail": "high", "budget_usd": 3}})
+    assert director._pending()[1] == {"target": "Unreal", "detail": "high", "budget_usd": 3.0}
+    assert "Unreal" not in seen["prompt"] and "budget_usd" in seen["prompt"]

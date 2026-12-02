@@ -424,3 +424,25 @@ on the ground (transparent elsewhere): draw the shadow, then the model, at the s
 `box_px` is where the model is in the picture (x0, y0, x1, y1 from the top left) and `ground_px`
 the height of its lowest point: put that row on your ground line, and scale the picture so the
 model's real `size_m` matches your scene. An `ortho` view also gives `pixels_per_metre`.
+
+## The page's export and pictures addresses
+
+The studio page uses these; another local program may too (no key, like the rest of `/api/`).
+
+- `GET /api/shots`: every model with each version's pictures, `[{project, name, created,
+  versions: [{id, number, created, score, pictures: [{name, url, kind}]}]}]`; `kind` is `render`
+  (turntable, flat and wireframe views) or `close` (close-ups). Contact sheets are left out.
+- `GET /api/export/presets`: `{builtin: {name: options}, saved: {name: options}}`.
+- `POST /api/projects/{name}/versions/{n}/export`, body = export options (keys missing are taken
+  from the named `preset`): runs Blender and returns `{id, version, preset, created, options,
+  files: [{name, url, bytes}], zip}`. The files are in
+  `projects\<model>\v<n>\exports\custom\<date>-<preset>\` with `export.json`.
+- `GET /api/projects/{name}/exports`: those records, newest first.
+- `GET /api/projects/{name}/exports/{id}.zip`: one export zipped.
+- `POST /api/projects/{name}/exports/{id}/send`: copies it into the send-to folder from Settings.
+
+Export options: `formats` (`glb`, `fbx`, `obj`, `stl`, `blend`), `unit` (`m`, `cm`, `mm`), `up` (`Y`,
+`Z`), `pivot` (`base`, `centre`, `origin`), `parts` (`one`, `separate`), `lods` (any of 0 to 3: full,
+half, a fifth, a twelfth of the triangles), `collision` (`none`, `box`, `hulls`), `motion`,
+`materials` (`plain`, `baked`, `procedural`, `none`), `texture` (512 to 4096), `thumbnail`,
+`renders`, `name` (with `{model}` and `{lod}`), `preset`.

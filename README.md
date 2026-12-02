@@ -48,43 +48,61 @@ seconds after you close its page, once no build or job is running; **Settings â†
 starts it fresh. `ModelGen.bat` does the same with its window showing, and the server's messages
 from a start without a window are in `data\server.log`.
 
-The page is the studio. The chat with Hange is on the left; the open model's work is on the right,
-split into four stages you move between with the tabs under its name: **Brief** (what was asked
-for), **Build** (the team at work), **Review** (the model and Annie's review) and **Export** (the
-files). The page opens the right stage by itself: Build when a build starts, Review when a version
-gets its score, Export when you accept. Each tab shows a mark when it is working, needs you, is
-done or failed.
+The page is the studio, dark by default (the moon and sun button in the top bar switches to the
+light theme). The top bar has Models, Shots, Parts, Activity and Settings, the open model with a
+list of recent models to switch to, *Needs you*, search (Ctrl K) and *New model*; the logo goes back
+to the open model. It opens on the model you had open last. The bottom bar shows the build that is
+running (model, version, step, progress) and every model waiting for you; a click opens it.
 
-The team works as nine characters on the studio floor in the Build stage, and each one walks to
-the tool it is using. Hange (the director) is at the front desk, Armin writes the spec, Pieck plans
-the parts, up to four Erens build parts at once, Mikasa assembles, Reiner does the materials, Jean
-adds the motion from the Motion booth, Annie renders and reviews, and Historia keeps the parts
-library.
+The open model's 3D view fills the centre. Left of it, the picture strip holds the selected
+version's renders, close-ups and a before / after against the version before it: click one to see
+it large, *Back to 3D* to return. Under it are the versions with their score. On the right are five
+tabs: **Review**, **Build**, **Export**, **Shots** and **Brief** (Alt 1 to 5). The tabs follow the
+model by themselves: Build when a build starts, Review when a version gets its score, Export when you
+accept. Each tab shows a dot when it is working, needs you, is done or stopped.
 
-- **Chat with Hange** (left): describe what you want, in English or Egyptian Arabic. Hange asks at
-  most two questions, then starts. The photo button (or pasting an image) attaches a reference
-  image the team looks at. "@Annie why is the score low?" asks Hange about one team member. The
-  chat shows the open model's messages; *All models* shows everything.
-- **Questions** pin to the top of the chat when someone needs you: a team member blocked by a
-  choice only you can make, the spending limit, or "accept this version?" at the end. The top bar
-  shows *Needs you* and the stage the question belongs to turns amber. An agent's question waits
-  nine minutes, then the agent decides itself.
-- **Brief**: your request, size, budget and reference images; what the researcher found about the
-  real object (size, proportions, features, colours, what it had to guess, the photos it kept);
-  the spec in short; and how the model is made (a ready-made model, the car generator, or the team).
-- **Build**: the studio floor. Click a character for what they are doing, their recent tool calls,
-  and a chat with them directly (Hange is the chat on the left). Double-click a room to zoom in, F
-  to fit. Beside the floor: the steps of the build (a run that looked for a ready-made model or
-  did research shows those as steps too), a live 3D preview of the part being built, and every
-  agent's tool calls.
-- **Review**: the 3D model (drag to orbit, scroll to zoom; tools for views, wireframe, lighting,
-  measuring and more), the versions with their score out of 10 under it, and beside it Annie's
-  review with its renders (click one to see it large) and what the next version will change. The
-  bar at the bottom is the decision: *Accept*, *Build next version*, *Add my comments*, or
-  *Request changes*. *Build changes from* under an older version starts the next one from it.
-- **Export**: the files of the selected version: GLB, FBX, OBJ, STL, the .blend, or all of it as a
-  zip; the game-ready files with their triangle counts; and a GLB with colours you changed by
-  clicking parts in the view.
+The team works as nine characters on the studio floor. Hange (the director) is at the front desk,
+Armin writes the spec, Pieck plans the parts, up to four Erens build parts at once, Mikasa assembles,
+Reiner does the materials, Jean adds the motion from the Motion booth, Annie renders and reviews, and
+Historia keeps the parts library.
+
+- **Chat with Hange**: the round button at the viewer's corner opens it (Ctrl \\). Describe what you
+  want, in English or Egyptian Arabic. Hange asks at most two questions, then starts. The photo
+  button (or pasting an image) attaches a reference image the team looks at. "@Annie why is the
+  score low?" asks Hange about one team member. The chat shows the open model's messages; *All
+  models* shows everything.
+- **Questions** open the chat by themselves when someone needs you: a team member blocked by a
+  choice only you can make, the spending limit, or "accept this version?" at the end. The button's
+  badge, the top bar's *Needs you* and the bottom bar show it too. An agent's question waits nine
+  minutes, then the agent decides itself.
+- **Notifications**: when a version is ready or a question waits while you are in another window,
+  Windows shows a notification (the browser asks once). Only while the page is open; switch it off
+  in Settings.
+- **Review**: Annie's score, criteria and summary; what was asked of the version before and whether
+  it came out; the checks and the build tool's limits, folded; and what the next version will
+  change: untick one of Annie's changes to skip it, or add your own, then *Send to Hange*. The bar at
+  the bottom is the decision: *Accept*, *Build next version*, *Add my comments*. *Build changes from*
+  under an older version starts the next one from it.
+- **Build**: the steps of the build with their times and *Stop the build*, a note on the live
+  preview (the big viewer shows each part as it is built), the studio floor folded (open it small,
+  or *Full size* over the workspace; clicking a character opens it full size with what they are
+  doing and a chat with them), and every agent's tool calls.
+- **Export**: the files made with every build (GLB, FBX, OBJ, STL, the .blend, the game-ready files
+  and a GLB with the colours you set in the view), and *Export with options*: a preset for Unity,
+  Unreal, Godot, Web, Blender or 3D print (or one you saved), and under it formats, units, up axis,
+  pivot, one mesh or separate parts, levels of detail (LOD0 to LOD3), collision (a box or convex
+  hulls), motion, materials (plain colours, baked into 512 to 4K pictures, or the procedural .blend),
+  a thumbnail, every render and the file names. It shows the files it will make; *Build export* runs
+  Blender (baking takes a minute or more). Every export is kept under *Past exports* to download
+  again, as a zip, or *Send to folder* (the folder is in Settings).
+- **Shots**: every picture of this model, by version, filtered by renders, close-ups or before /
+  after. Click one for a large view with *Open this version*, copy, download and *Attach to chat*.
+  The **Shots** page in the top bar has every model's pictures, so none are lost when you open
+  another model.
+- **Brief**: what was asked for, the size and budget, the reference images, what the research found,
+  how the model is made, the spec, and what you said it is built for.
+- **Compare**: the split button in the viewer's toolbar wipes between the same render of this
+  version and the one before: drag across the picture.
 - **Motion**: a vehicle on wheels moves by itself. Armin puts a `motion` entry in the spec (the
   speed, the wheels, and smoke or steam for a steam engine), and Jean writes a short looping
   motion after the materials: the wheels turn at the right speed for their size, the body can
@@ -99,14 +117,18 @@ library.
   together; yours win where they disagree). Nothing more is built until you choose. A next
   version starts from the best version so far, so a worse result never becomes the starting
   point; *Build changes from* still picks another one.
-- **Delete a version**: *Delete* under a version in the Review stage removes it for good (its
+- **Delete a version**: *Delete* under a version in the strip under the viewer removes it for good (its
   folder and its row) after you confirm; it is hidden while that model is building. If it was the
   accepted version or the next version's starting point, that moves to the best version left.
   What it cost and the activity log stay, and its number is never given to another version.
-- **New model**: describe it, add reference images, a size and a budget for that model.
-- **Models**, **Parts library** and **Activity** list every model, every saved part and
-  everything the team did.
-- **Settings**: the daily and per-model spending limits, and the Blender path.
+- **New model**: describe it, add reference images, a size and a budget for that model, and what it
+  is built for (Unity, Unreal, Godot, Web, 3D print) and its detail. That last pair only fills the
+  Export tab; it does not change how the team builds it.
+- **Models**, **Parts library** and **Activity** list every model (filter by name or kind; the
+  ones waiting for you and the one building come first), every saved part and everything the team
+  did.
+- **Settings**: the daily and per-model spending limits, the Blender path, notifications, the
+  send-to folder for exports, updates and the theme.
 
 Adding `?demo=1` to the studio address plays a scripted demo run with no engine work and no cost.
 
@@ -263,7 +285,7 @@ anew as the body moves (its folds are drawn in), and the drawn styles are a gene
 studio's art.
 
 Every finished model, however it was made, also gets **game-ready files** in its `game` folder
-(they are listed in the Export stage and are in the *All of it* zip): `<name>_game.glb` within the triangle limit of its family, with
+(they are listed in the Export tab and are in the *All of it* zip): `<name>_game.glb` within the triangle limit of its family, with
 the pivot at the centre of its base and real-world scale, `<name>_LOD1.glb` and `_LOD2.glb` at half
 and a fifth of the triangles, `<name>_collision.glb` (one box), and `game.json` with the counts.
 The triangle limits are in `modelgen\families.py` (5,000 for a container to 60,000 for a scene).

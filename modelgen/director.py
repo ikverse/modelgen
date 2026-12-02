@@ -119,7 +119,7 @@ async def chat_turn(text, project=None, query_fn=None, attachments=None, options
     if attachments:
         meta["attachments"] = [a for a in attachments if uploads.path(a)]
     if options:
-        meta["options"] = {k: v for k, v in options.items() if k in ("size", "budget_usd") and v}
+        meta["options"] = {k: v for k, v in options.items() if k in ("size", "budget_usd", "target", "detail") and v}
     latest = db.list_projects()
     turn_started = db.now()
     db.add_message("user", text, state["project"], meta=meta or None)
@@ -188,8 +188,10 @@ async def chat_turn(text, project=None, query_fn=None, attachments=None, options
     if refs:
         extra += (f"\n\n## Reference images\nThe person attached {len(refs)} reference image(s) for the next model. "
                   "Look at them with view_reference.")
-    if pending_options:
-        extra += f"\n\n## Set on the page for the next model\n{at.dumps(pending_options)}"
+    # what it is built for and its detail only fill the Export tab: the build never sees them
+    shown = {k: v for k, v in pending_options.items() if k not in ("target", "detail")}
+    if shown:
+        extra += f"\n\n## Set on the page for the next model\n{at.dumps(shown)}"
     prompt = (f"## The current model\n{current}\n\n## The conversation so far (the last line is new)\n{_history()}"
               f"{extra}\n\nReply to the person's latest message.")
     tools = at.director_tools(start_build, request_changes, status, team_member,

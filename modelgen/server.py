@@ -20,8 +20,8 @@ from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketD
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import (api_v1, config, db, director, jobs, lifetime, pipeline, questions, runner, settings_store, studio_state,
-               talk, updater, uploads)
+from . import (api_v1, config, db, director, export_presets, exporter, jobs, lifetime, pipeline, questions, runner,
+               settings_store, studio_state, talk, updater, uploads)
 from .tools.files import OutsideProject, ProjectFiles
 from .tools.library import Library, clean_name
 
@@ -194,6 +194,12 @@ def api_page(project: str | None = None, version: str | None = None):
     return data
 
 
+@app.get("/api/shots")
+def api_shots():
+    """Every model with each version's pictures (renders and close-ups), for the Shots page."""
+    return studio_state.shots()
+
+
 @app.get("/api/activity")
 def api_activity(agent: str | None = None, limit: int = 150):
     return studio_state.activity(agent or None, min(max(limit, 1), 500))
@@ -227,6 +233,11 @@ def _chat_args(payload):
             clean["budget_usd"] = round(float(options["budget_usd"]), 2)
         except (TypeError, ValueError):
             raise HTTPException(400, "budget must be a number")
+    # what the model is built for and how detailed: kept with the model to fill its Export tab
+    if options.get("target") in ("Unity", "Unreal", "Godot", "Web", "3D print", "unsure"):
+        clean["target"] = options["target"]
+    if options.get("detail") in ("low", "game", "high"):
+        clean["detail"] = options["detail"]
     return text or "(see the attached image)", attachments, clean
 
 
@@ -546,6 +557,61 @@ def api_export(name: str, number: int):
             zf.write(p, p.relative_to(folder).as_posix())
     return Response(buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{name}-v{number}.zip"'})
+
+
+@app.get("/api/export/presets")
+def api_export_presets():
+    """The built-in export presets and the ones the person saved, {name: options} each."""
+    return {"builtin": export_presets.builtin(), "saved": settings_store.load().get("export_presets") or {}}
+
+
+@app.post("/api/projects/{name}/versions/{number}/export")
+async def api_export_with_options(name: str, number: int, payload: dict = Body(...)):
+    """Export one version with options (missing ones taken from the preset named). Returns the
+    export's record: {"id", "version", "preset", "created", "options", "files", "zip"}."""
+    if not db.get_version(name, number):
+        raise HTTPException(404, "no such version")
+    try:
+        options = export_presets.fill(payload, settings_store.load().get("export_presets"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    try:
+        return await exporter.export_version(name, number, options)
+    except exporter.ExportError as exc:
+        raise HTTPException(500, str(exc))
+
+
+@app.get("/api/projects/{name}/exports")
+def api_project_exports(name: str):
+    """Every export with options of the project, newest first."""
+    if not db.get_project(name):
+        raise HTTPException(404, "no such project")
+    return exporter.list_exports(name)
+
+
+def _export_folder(name, export_id):
+    found = exporter.find(name, export_id) if db.get_project(name) else None
+    if found is None:
+        raise HTTPException(404, "no such export")
+    return found
+
+
+@app.get("/api/projects/{name}/exports/{export_id}.zip")
+def api_export_zip(name: str, export_id: str):
+    number, folder = _export_folder(name, export_id)
+    return Response(exporter.zip_bytes(folder), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}-v{number}-{export_id}.zip"'})
+
+
+@app.post("/api/projects/{name}/exports/{export_id}/send")
+def api_export_send(name: str, export_id: str):
+    """Copy one export's folder into the export folder from the settings."""
+    _export_folder(name, export_id)
+    try:
+        dest = exporter.send(name, export_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {"ok": True, "path": str(dest)}
 
 
 HEX_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")

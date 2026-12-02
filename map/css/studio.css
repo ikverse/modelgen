@@ -4,13 +4,13 @@
 
 .scene { --wall: #ECE9E4; --floor: #DDD9D2; --plank: #D1CCC4; --base: #D6CFC2; --sky: #CFE3F0; --frame: #8E98A3; --glass: #BFD8E0;
   --carpet: #CFC2AA; --tilefloor: #D5CFC4; --tile: #C4BDB1; --rug: #CDB38E; --rugline: #BFA27A; --mat: #C9D3DB; --matline: #8E9AA6; --label: #6B675E; --halo: #F1E9DC; }
-[data-theme="dark"] .scene { --wall: #3A3835; --floor: #45423E; --plank: #3D3A37; --base: #46433D; --sky: #2B3550; --frame: #7D8791; --glass: #6E8C99;
-  --carpet: #4E463B; --tilefloor: #4A4741; --tile: #423F3A; --rug: #6B5A44; --rugline: #5E4F3B; --mat: #3A4450; --matline: #6E7C8A; --label: #C9C0B2; --halo: #2F2A24; }
+[data-theme="dark"] .scene { --wall: #2A2A31; --floor: #33333B; --plank: #2D2D34; --base: #36363F; --sky: #2A2342; --frame: #70707E; --glass: #5E5A80;
+  --carpet: #3D354B; --tilefloor: #34343C; --tile: #2E2E35; --rug: #4B3B68; --rugline: #3E305A; --mat: #30303D; --matline: #6C6C82; --label: #C8C8D2; --halo: #1F1F23; }
 
 .scene .labels text { font: 500 13px system-ui, sans-serif; fill: var(--label); pointer-events: none; }
 .scene .cap { font: 600 12px system-ui, sans-serif; fill: var(--label); paint-order: stroke; stroke: var(--halo); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
-.scene .cap.s-working { fill: #2F6EA8; } .scene .cap.s-waiting { fill: #A76A12; } .scene .cap.s-failed { fill: #B03B33; }
-[data-theme="dark"] .scene .cap.s-working { fill: #8CC0EE; } [data-theme="dark"] .scene .cap.s-waiting { fill: #F0BE6C; } [data-theme="dark"] .scene .cap.s-failed { fill: #F0948B; }
+.scene .cap.s-working { fill: #772CE8; } .scene .cap.s-waiting { fill: #A76A12; } .scene .cap.s-failed { fill: #B03B33; }
+[data-theme="dark"] .scene .cap.s-working { fill: #BF94FF; } [data-theme="dark"] .scene .cap.s-waiting { fill: #F0BE6C; } [data-theme="dark"] .scene .cap.s-failed { fill: #F0948B; }
 .scene .sun path { fill: #FFF6DC; opacity: .32; animation: sun 80s ease-in-out infinite alternate; }
 [data-theme="dark"] .scene .sun { display: none; }
 @keyframes sun { from { transform: translateX(-30px); } to { transform: translateX(40px); } }

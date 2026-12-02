@@ -1,22 +1,27 @@
 # ModelGen studio page
 
-The ModelGen web page. The Studio screen is one model's workspace: the chat with Hange is docked
-on the left, and the open model's work is split into four stages on the right, each its own tab:
+The ModelGen web page. The top bar holds the navigation (Models, Shots, Parts, Activity,
+Settings), the open model with a list of recent models, *Needs you*, search and *New model*; the
+bottom bar the running build and the models waiting for you. The Studio screen is one model's
+workspace: the 3D viewer in the centre, the picture strip (this version's renders, close-ups and a
+before / after) left of it, the versions under it, and five tabs on the right:
 
-| Stage | What it holds |
+| Tab | What it holds |
 |---|---|
-| **Brief** | The request, the size and budget, the reference images, what the research found (real size, proportions, features, colours, what was guessed, the photos it kept), the spec in short, and how the model is made: a ready-made model, the car generator, a car body from a sheet, or the team part by part. |
-| **Build** | The studio map (nine agents drawn as characters in a 3D-model production studio, animated by their state) at full size, and beside it the run's steps, the live 3D preview of the part being built, and every agent's tool calls. Clicking a character opens its panel over the map. |
-| **Review** | The large 3D viewer with the versions in a strip under it, and beside it Annie's review (score, summary, criteria, checks, renders, the changes she asked for), what the next version will change, and the decision bar: Accept, Build next version, Add my comments. |
-| **Export** | The selected version's files (GLB, FBX, OBJ, STL, .blend, all of it as a zip), its game-ready files (game GLB, LOD1, LOD2, collision, with their triangle counts), and the 3D view for recolouring before saving a recoloured GLB. |
+| **Review** | Annie's review (score, summary, criteria, gates), what was asked of the version before and whether it came out, the checks and the tool's limits folded, what the next version will change (untick one to skip it, add your own, send them to Hange), and the decision bar: Accept, Build next version, Add my comments. |
+| **Build** | The run's steps with Stop, a note on the live preview (the big viewer shows the part being built), the studio floor folded (small, or full size over the workspace), and every agent's tool calls. |
+| **Export** | The files made with every build, and Export with options: an engine preset, formats, units, up axis, pivot, parts, LODs, collision, motion, materials (baked textures), extras and file names, the files it will make, and the past exports (download, zip, send to folder). |
+| **Shots** | Every picture of this model by version, filtered by kind; a large view with Open this version, copy, download and attach to chat. The Shots page has every model's. |
+| **Brief** | The request, size and budget, reference images, research, how it is made, the spec, and what the model is built for. |
 
-The stage follows the model by itself: a build that starts opens Build, a version that gets its
-score opens Review, accepting opens Export. A stage you pick stays until the next of those, and
-the page remembers the stage each model was left on. Each tab carries a state mark (working,
-needs you, done, failed), and the top bar has the one progress line and a "Needs you" chip.
+The tab follows the model by itself: a build that starts opens Build, a version that gets its
+score opens Review, accepting opens Export. A tab you pick stays until the next of those, and
+the page remembers the tab each model was left on. Each tab carries a dot (working, needs you,
+done, failed).
 
-The chat shows the open model's messages; "All models" shows every message with a tag where the
-talk moves to another model.
+The chat is a bubble at the viewer's corner that opens a panel; it opens by itself when a question
+needs you. It shows the open model's messages; "All models" shows every message with a tag where
+the talk moves to another model.
 
 Everything here is plain HTML, CSS and JavaScript with no build step and no framework.
 
@@ -36,15 +41,15 @@ also works without the engine, from any static server in this folder, for exampl
 
 | File | What it holds |
 |---|---|
-| `index.html` | The page: header, navigation bar, the Studio screen (chat column, model header, stage tabs and the four stage panes), the other screens (New model, Models, Parts library, Activity, Settings), the footer, the command menu, and the icon set. |
-| `css/app.css` | The app's look and the docked layout: warm neutral greys, one blue accent for the main action and the selected stage, colour only for state (blue working, amber needs you, green done, red failed). Dark by default with a light theme. |
+| `index.html` | The page: the top bar, the Studio screen (model header, picture strip and viewer slot, version strip, the five tab panes, the chat bubble and panel), the other screens (New model, Models, Shots, Parts library, Activity, Settings), the bottom bar, the command menu, and the icon set. |
+| `css/app.css` | The look and layout, Twitch palette: near-black and purple, dark by default with a full light theme; compact (12.5px text, 30px controls). Purple is the one accent; amber needs you, green done, red failed. |
 | `css/studio.css` | The map's colours for each theme, the screens and machines, and every character pose and animation (seated at a computer, the VR headset). |
 | `js/cast.js` | The nine characters on one shared rig, with front, side and back views. Nobody carries props: the tech lives on the desks. Jean, the animator, works in the right-hand focus pod (the Animation suite). |
 | `js/stations.js` | The studio as data: the rooms, every workstation and machine with its depth key, the screens and what each shows, doors, walkways, every spot, and which tool sends which character where. |
 | `js/studio.js` | The motion engine: walkers, routing, depth sorting, studio life, hand-offs, meetings, the live screens and the GPU room, hover, click, zoom and pan. |
 | `js/panel.js` | The agent panel and the hover card. |
-| `js/app.js` | The shell: screens, the chat (one model's messages or all), the workspace (model header, stage tabs and which stage opens when, Brief, the Build side column, Review, Export), the 3D viewer's tools, the New model options, Settings, command menu, shortcuts, toasts, theme, `applyState` and `loadData`. |
-| `js/live.js` | The link to the engine: the websocket, page data, and every action sent back (chat, answers, accept, changes, uploads, settings). Loaded unless the address has `?demo=1`. |
+| `js/app.js` | The shell: screens, the model picker, the chat bubble, the workspace (header, picture strip, pictures and compare in the viewer, versions, the five tabs and which opens when), Export with options, Shots, the 3D viewer's tools, New model options, Settings, notifications, the bottom bar, command menu, shortcuts, toasts, theme, `applyState` and `loadData`. |
+| `js/live.js` | The link to the engine: the websocket, page data (opening on the last model you had open), and every action sent back (chat, answers, accept, changes, uploads, settings, exports, shots). Loaded unless the address has `?demo=1`. |
 | `js/demo.js` | The scripted demo, loaded only with `?demo=1`. |
 | `mock.json` | Demo data: the scripted run, chat, models, parts, activity, and the model under review. |
 
@@ -53,9 +58,9 @@ loads into the workspace.
 
 ### The 3D viewer
 
-There is one viewer. It fills the left of the Review stage, moves to the Build stage's live
-preview while a version builds (with only the large-view button), and to the Export stage for
-recolouring. The toolbar along the top of the view has:
+There is one viewer. It fills the centre of the workspace whatever tab is open; while a version
+builds and the Build tab is open it shows the part being built. A picture from the strip, or
+Compare, shows over it until *Back to 3D*. The toolbar along the top of the view has:
 
 | Tool | What it does |
 |---|---|
@@ -67,6 +72,7 @@ recolouring. The toolbar along the top of the view has:
 | Section cut | Slices the model along X, Y or Z, with a slider for where and which side to keep |
 | Model stats | Triangles, vertices, parts, meshes, materials and size |
 | Parts | The large view with a list of the model's parts: show or hide each one, click to select, isolate one |
+| Compare | The same render of this version and the one before, side by side over the view; drag across to wipe between them |
 | Spin, screenshot | Turntable spin; save the view as a PNG |
 | Play, pause | Only for a model with motion: plays the animator's loop (turning wheels, a bounce), draws smoke and steam at its markers, and slides the ground under a vehicle. It starts playing by itself unless the system asks for reduced motion |
 | Large view, full screen | The view over the whole workspace (V, Esc to go back), or the whole screen |
@@ -171,7 +177,7 @@ All bubble up to `document` as `CustomEvent`s:
 | `loadActivity(agent)` | `GET /api/activity?agent=` |
 | `mountViewer(element)` | imports `/static/viewer.js` |
 
-The Export stage's rows link straight to `/files/...` and
+The Export tab's rows link straight to `/files/...` and
 `/api/projects/{name}/versions/{n}/export.zip`.
 
 ## The studio
