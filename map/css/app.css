@@ -122,7 +122,7 @@ kbd { font: 600 12.5px var(--font); background: var(--s3); border: 1px solid var
 .modes button:hover { color: var(--ink); }
 .modes button.on { background: var(--s3); color: var(--ink); }
 .modes .k { font-size: 12.5px; color: var(--fa); font-weight: 500; }
-.ib .dot, #chatBubble .dot { position: absolute; top: 6px; right: 6px; min-width: 17px; height: 17px; border-radius: 9px; background: var(--pu); color: #fff; font: 700 11px/17px var(--font); text-align: center; padding: 0 4px; }
+.ib .dot { position: absolute; top: 6px; right: 6px; min-width: 17px; height: 17px; border-radius: 9px; background: var(--pu); color: #fff; font: 700 11px/17px var(--font); text-align: center; padding: 0 4px; }
 .hdot { width: 10px; height: 10px; border-radius: 50%; background: var(--gr); box-shadow: 0 0 0 3px #3fd08a33; }
 .hdot.or { background: var(--or); box-shadow: 0 0 0 3px #f0a03c33; }
 .hdot.rd { background: var(--rd); box-shadow: 0 0 0 3px #ff6b6b33; }
@@ -410,7 +410,7 @@ kbd { font: 600 12.5px var(--font); background: var(--s3); border: 1px solid var
 .ev:last-child { border-bottom: 0; }
 .ev .tm { width: 44px; flex: none; color: var(--fa); }
 .ev code { flex: none; font-size: 12.5px; }
-.runbar { position: absolute; left: var(--rail-w); right: var(--side-w); bottom: 0; height: 44px; background: var(--s2); border-top: 1px solid var(--bd); display: none; align-items: center; gap: 14px; padding: 0 16px; font-size: 13.5px; z-index: 25; }
+.runbar { position: absolute; left: var(--rail-w); right: calc(var(--side-sp) + var(--chat-sp)); bottom: 0; height: 44px; background: var(--s2); border-top: 1px solid var(--bd); display: none; align-items: center; gap: 14px; padding: 0 16px; font-size: 13.5px; z-index: 25; }
 .runbar.on { display: flex; }
 .runbar .prog { flex: 0 0 220px; margin: 0; }
 .runbar .bt { flex: none; }
@@ -493,12 +493,20 @@ a.dl-row:hover, button.dl-row:hover { border-color: var(--bd2); background: var(
 .badge { display: inline-block; font-size: 12.5px; font-weight: 500; padding: 0 6px; border-radius: 5px; background: var(--s3); color: var(--mu); }
 .badge.ok { background: var(--ok-bg); color: var(--ok-ink); }
 
-/* the chat bubble (the chat itself is css/chat.css) */
-#chatBubble { position: absolute; right: calc(var(--side-w) + 16px); bottom: 74px; width: 52px; height: 52px; border-radius: 50%; background: var(--pu); border: 0; color: #fff; display: grid; place-items: center; box-shadow: 0 10px 26px #0008; z-index: 20; }
-#chatBubble:hover { background: var(--pu-h); }
-#chatBubble .ic { width: 22px; height: 22px; }
-#chatBubble .dot { top: -2px; right: -2px; background: var(--or); color: #0e0e10; }
-.vp.running ~ #chatBubble { bottom: 118px; }
+/* layout A: the right panel sits between the viewer and the chat column. --side-sp and --chat-sp are
+   the room each takes in the row (0 when closed), for the bars and handles placed over the studio. */
+#v-studio { --side-sp: var(--side-w); --chat-sp: var(--chat-w, 380px); }
+#v-studio.side-off { --side-sp: 0px; }
+#v-studio.chat-off { --chat-sp: 0px; }
+#v-studio.side-off .side, #v-studio.side-off .rz[data-rz="side"] { display: none; }
+.side-h { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 22px; border-bottom: 1px solid var(--bd); }
+.side-h b { font-size: 14px; }
+/* a narrow window: the open panel floats over the viewer's right edge instead of squeezing it */
+@media (max-width: 1399px) {
+  #v-studio { --side-sp: 0px; }
+  #v-studio .side { position: absolute; top: 0; bottom: 0; right: var(--chat-sp); z-index: 27; box-shadow: -18px 0 40px #0008; }
+  #v-studio .rz[data-rz="side"] { right: calc(var(--chat-sp) + var(--side-w) - 4px); }
+}
 
 /* ---- menus, popovers ---- */
 .menu-host { position: relative; display: inline-flex; }
@@ -669,9 +677,9 @@ a.dl-row:hover, button.dl-row:hover { border-color: var(--bd2); background: var(
 .rz::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background .12s, width .12s, left .12s; }
 .rz:hover::after, .rz.on::after, .rz:focus-visible::after { background: var(--pu); width: 3px; left: 3px; }
 .rz[data-rz="rail"] { left: calc(var(--rail-w) - 5px); }
-.rz[data-rz="side"] { right: calc(var(--side-w) - 4px); }
-.rz[data-rz="chat"] { right: calc(var(--chat-w, 420px) - 4px); z-index: 31; display: none; }
-#chat.on ~ .rz[data-rz="chat"] { display: block; }
+.rz[data-rz="side"] { right: calc(var(--side-sp) + var(--chat-sp) - 4px); }
+.rz[data-rz="chat"] { right: calc(var(--chat-sp) - 4px); z-index: 31; }
+#v-studio.chat-off .rz[data-rz="chat"] { display: none; }
 #v-studio:has(.vp.empty) .rz[data-rz="rail"], .rail[hidden] ~ .rz[data-rz="rail"] { display: none; }
 /* while a handle is dragged: no animations, no selection, no hover, one cursor */
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }

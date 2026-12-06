@@ -256,8 +256,9 @@ window.MG = window.MG || {};
     return `<div class="cp-ch">
         <button class="cp-thread" data-act="threads" aria-haspopup="true" aria-label="Switch conversation" data-r="thread"></button>
         <button class="cp-ib" data-act="wide" aria-label="Wider chat" data-r="wide">${icon('expand')}</button>
-        <button class="cp-ib" data-act="close" aria-label="Close chat">${icon('x')}</button>
+        <button class="cp-ib" data-act="close" aria-label="Hide the chat (Ctrl \)" title="Hide the chat (Ctrl \)">${icon('x')}</button>
       </div>
+      <nav class="cp-panels" id="cpPanels" aria-label="Panels"></nav>
       <div class="cp-menu" data-r="threads" role="menu"></div>
       <div class="cp-ctx" data-r="ctx"></div>
       <div class="cp-switch" data-r="switch" hidden></div>
@@ -928,8 +929,7 @@ window.MG = window.MG || {};
     root.hidden = false;
     root.classList.add('on');
     if (root.setAttribute) root.setAttribute('aria-hidden', 'false');
-    const bub = document.getElementById('chatBubble');
-    if (bub) bub.hidden = true;
+    sideRoom(true);
     if (opts && opts.thread) setThread(opts.thread, true);
     if (!S.thread) { const m = model(); setThread((m && m.project) || (S.threads[0] && S.threads[0].project) || null, true); }
     if (S.thread) S.unread[S.thread] = false;
@@ -942,8 +942,13 @@ window.MG = window.MG || {};
     root.classList.remove('on');   // its width (and widened state) stays for next time
     if (root.setAttribute) root.setAttribute('aria-hidden', 'true');
     showCmenu(null);
-    const bub = document.getElementById('chatBubble');
-    if (bub) bub.hidden = false;
+    sideRoom(false);
+  }
+  // The chat is a column of the studio: the studio's bars and handles make room for it while it shows.
+  function sideRoom(on) {
+    const st = document.getElementById('v-studio');
+    if (st && st.classList) st.classList.toggle('chat-off', !on);
+    if (app && app.chatShown) app.chatShown(on);
   }
   function prefill(text) {
     open({ focus: false });

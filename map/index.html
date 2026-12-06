@@ -115,6 +115,7 @@
         <div class="shotpop" id="shotpop"></div>
       </div>
       <aside class="side" id="side" aria-label="This model">
+        <div class="side-h"><b id="sideTitle">Review</b><span class="grow"></span><button class="ib sm" data-act="panel-close" title="Close the panel (Esc)" aria-label="Close the panel"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
         <section class="pane on" id="p-review" data-pane="review" role="tabpanel" aria-label="Review">
           <div class="pscroll" id="rv-body"></div>
           <footer class="pfoot" id="decide"></footer>
@@ -151,13 +152,12 @@
         </section>
       </aside>
       <div class="runbar" id="runbar" role="status"></div>
-      <!-- the chat with Hange (js/chat.js): slides over the right panel; the bubble opens it -->
+      <!-- the chat with Hange (js/chat.js): a column on the far right, the panel opens beside it -->
       <aside id="chat" class="chat-panel" aria-label="Chat with Hange" hidden></aside>
       <!-- drag handles: the rail, the right panel and the chat change width (app.js bindResize) -->
       <div class="rz" data-rz="rail" role="separator" aria-orientation="vertical" aria-label="Resize the picture rail" tabindex="0" title="Drag to resize · double-click for the default width"></div>
       <div class="rz" data-rz="side" role="separator" aria-orientation="vertical" aria-label="Resize the right panel" tabindex="0" title="Drag to resize · double-click for the default width"></div>
       <div class="rz" data-rz="chat" role="separator" aria-orientation="vertical" aria-label="Resize the chat" tabindex="0" title="Drag to resize · double-click for the default width"></div>
-      <button class="bub" id="chatBubble" data-act="open-chat" title="Chat with Hange (Ctrl \)" aria-label="Chat with Hange"><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg><span class="dot" id="bubbleDot" hidden></span></button>
     </div>
 
     <!-- LIBRARY: Models, Parts and Shots -->
@@ -183,7 +183,7 @@
   <div class="pop" id="health" role="dialog" aria-label="Connection and health"></div>
   <div class="modal" id="keys" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
     <div class="dh"><b>Keyboard shortcuts</b><button class="ib" data-act="close-layer" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-    <div class="keys"><span>Review, Build, Export</span><span><kbd>Alt 1</kbd> <kbd>Alt 2</kbd> <kbd>Alt 3</kbd></span><span>Camera views (front, back, left, right, top, angle)</span><span><kbd>1</kbd>–<kbd>6</kbd></span><span>Previous / next version</span><span><kbd>,</kbd> <kbd>.</kbd></span><span>Accept / request changes</span><span><kbd>A</kbd> <kbd>C</kbd></span><span>New model (opens the chat)</span><span><kbd>N</kbd></span><span>Large view / full screen</span><span><kbd>V</kbd> <kbd>F</kbd></span><span>Studio floor labels / fit (floor open)</span><span><kbd>L</kbd> <kbd>F</kbd></span><span>Chat</span><span><kbd>Ctrl \</kbd></span><span>Search and every command</span><span><kbd>Ctrl K</kbd></span><span>This list</span><span><kbd>?</kbd></span></div>
+    <div class="keys"><span>Review, Build, Export (opens the panel)</span><span><kbd>Alt 1</kbd> <kbd>Alt 2</kbd> <kbd>Alt 3</kbd></span><span>Camera views (front, back, left, right, top, angle)</span><span><kbd>1</kbd>–<kbd>6</kbd></span><span>Previous / next version</span><span><kbd>,</kbd> <kbd>.</kbd></span><span>Accept / request changes</span><span><kbd>A</kbd> <kbd>C</kbd></span><span>New model (opens the chat)</span><span><kbd>N</kbd></span><span>Large view / full screen</span><span><kbd>V</kbd> <kbd>F</kbd></span><span>Studio floor labels / fit (floor open)</span><span><kbd>L</kbd> <kbd>F</kbd></span><span>Close the panel</span><span><kbd>Esc</kbd></span><span>Show or hide the chat</span><span><kbd>Ctrl \</kbd></span><span>Search and every command</span><span><kbd>Ctrl K</kbd></span><span>This list</span><span><kbd>?</kbd></span></div>
   </div>
   <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Shots"></div>
   <aside class="drawer" id="inbox" aria-label="Inbox">

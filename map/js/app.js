@@ -573,9 +573,10 @@ window.MG = window.MG || {};
   // its own CSS. Widths are kept in this browser; double-click a handle for the default width.
   const PANELS = {
     rail: { v: '--rail-w', def: () => 92, min: 72, max: () => Math.min(260, studioW() - panelW('side') - 420) },
-    side: { v: '--side-w', def: () => ((window.innerWidth || 1440) < 1400 ? 380 : 420), min: 320, max: () => studioW() - panelW('rail') - 420 },
-    chat: { v: '--chat-w', def: () => 420, min: 340, max: () => Math.min(760, studioW() - 120) },
+    side: { v: '--side-w', def: () => ((window.innerWidth || 1440) < 1400 ? 380 : 420), min: 320, max: () => studioW() - panelW('rail') - chatRoom() - 420 },
+    chat: { v: '--chat-w', def: () => 380, min: 320, max: () => Math.min(760, studioW() - panelW('rail') - (app.sideOpen ? panelW('side') : 0) - 360) },
   };
+  const chatRoom = () => (chatOpen() ? panelW('chat') : 0);
   function studioW() { const s = byId('v-studio'); return (s && s.clientWidth) || window.innerWidth || 1440; }
   // app.widths: the widths you chose (kept); app.shown: what the window lets each panel have now
   function wantW(k) { const w = (app.widths || {})[k]; return w != null ? w : PANELS[k].def(); }
@@ -1132,9 +1133,48 @@ window.MG = window.MG || {};
 
   // ---- the open model's mode: Review, Build, Export ------------------------------------------------
   const MODES = ['review', 'build', 'export'];
-  function setMode(mode) {
+  const MODE_NAMES = { review: 'Review', build: 'Build', export: 'Export' };
+  // Layout A: the panel sits between the viewer and the chat column, and closes. A mode picked by
+  // you, by a chat card or by the build opens it; switching models keeps it as it was.
+  function setSide(open) {
+    open = !!open;
+    const st = byId('v-studio');
+    if (st && st.classList) st.classList.toggle('side-off', !open);
+    if (app.sideOpen !== open) {
+      app.sideOpen = open;
+      savePref('side-open', open);
+      applyWidths();
+      if (app.studio && app.studio.fitted) requestAnimationFrame(() => app.studio.fit());
+    }
+    renderPanels();
+  }
+  app.setSide = setSide;
+  // The chat column showed or hid (Ctrl \ or its own hide button)
+  app.chatShown = on => { savePref('chat-shown', !!on); applyWidths(); renderPanels(); };
+  // The strip under the chat header: one chip per mode, with the mode's state, plus Shots and About.
+  function modeState(mode, m) {
+    if (!m) return '';
+    const run = runOf(m), busy = !!(run && run.busy);
+    const asks = (app.data.asks || []).filter(q => q.project === m.project).length;
+    if (mode === 'build') return busy ? 'work' : !m.running && ['failed', 'stopped', 'interrupted'].includes(m.status) ? 'fail' : '';
+    if (mode === 'review') return asks ? 'wait' : acceptedId(m) ? 'done' : '';
+    return acceptedId(m) ? 'done' : '';
+  }
+  function renderPanels() {
+    const el = byId('cpPanels'), m = app.data.model;
+    if (!el) return;
+    if (!m || app.draft) { setHtml(el, ''); return; }
+    const chip = mode => { const on = app.sideOpen && app.mode === mode, st = modeState(mode, m);
+      return `<button class="cp-pchip${on ? ' on' : ''}" data-act="panel" data-mode="${mode}" aria-pressed="${on}" title="${on ? 'Close' : 'Open'} ${MODE_NAMES[mode]}">${st ? `<i class="${st}" aria-hidden="true"></i>` : ''}${MODE_NAMES[mode]}</button>`; };
+    const sel = selectedVersion();
+    setHtml(el, MODES.map(chip).join('') + (sel ? `<button class="cp-pchip" data-act="grid" data-v="${esc(sel.id)}" title="Every picture of ${esc(sel.id)}">Shots</button>` : '') + '<button class="cp-pchip" data-act="about" title="About this model">About</button>');
+  }
+  function setMode(mode, opts) {
     if (!MODES.includes(mode)) return;
     app.mode = mode;
+    if (!opts || opts.open !== false) setSide(true);
+    const st = byId('sideTitle');
+    if (st) st.textContent = MODE_NAMES[mode];
     const m = app.data.model, key = modelKey(m);
     if (key) { app.modes[key] = mode; savePref('modes', app.modes); }
     $$('#modes [data-mode]').forEach(b => { const o = b.dataset.mode === mode; b.classList.toggle('on', o); b.setAttribute('aria-selected', String(o)); });
@@ -1158,7 +1198,7 @@ window.MG = window.MG || {};
     const was = { key: a.key, busy: a.busy, scored: a.scored || [], accepted: a.accepted };
     Object.assign(a, { key, busy, scored, accepted });
     if (key !== was.key) {
-      setMode(!m ? 'review' : busy ? 'build' : app.modes[key] || (visibleVersions(m).length ? 'review' : 'build'));
+      setMode(!m ? 'review' : busy ? 'build' : app.modes[key] || (visibleVersions(m).length ? 'review' : 'build'), { open: false });
       return;
     }
     if (!m) return;
@@ -2310,7 +2350,7 @@ window.MG = window.MG || {};
     if (app.studio) app.studio.update(MG.state);
     if (app.panel) app.panel.refresh();
     renderBuild(); renderRunbar(); renderActivity(); renderStatus();
-    autoMode(); renderDecide(); renderCrumb(); placeViewer();
+    autoMode(); renderDecide(); renderCrumb(); placeViewer(); renderPanels();
     transitions();
     if (app.view === 'library' && app.lib.tab === 'models') renderLibrary();
   };
@@ -2337,12 +2377,15 @@ window.MG = window.MG || {};
     }
     if (first) {
       chatCall('init', app);
+      app.sideOpen = undefined;
+      setSide(loadPref('side-open', true));
+      if (loadPref('chat-shown', true)) chatCall('open', { focus: false }); else { const st = byId('v-studio'); if (st && st.classList) st.classList.add('chat-off'); }
       checkHealth(true);
       const s = app.data.settings || {};
       if (s.open_last === false) showView('library');
     }
     chatCall('onData', d);
-    renderWorkspace(); renderCrumb(); renderStatus();
+    renderWorkspace(); renderCrumb(); renderStatus(); renderPanels();
     if (app.data.model && app.data.model.project) savePref('last-project', app.data.model.project);
     const shotsKey = (app.data.models || []).map(x => x.project + ':' + x.meta).join('|');
     if (shotsKey !== app.shotsKey) { app.shotsKey = shotsKey; app.shotsAll = null; }   // a new version: the Shots load again
@@ -2369,7 +2412,7 @@ window.MG = window.MG || {};
     if (isOn('#lightbox')) { closeLayer('lightbox'); return true; }
     if (app.layers.length) { closeLayer(app.layers[app.layers.length - 1].id); return true; }
     if (vs.pop) { closePop(); renderViewerUi(); return true; }
-    if (chatOpen()) { if (typing && target && target.closest && target.closest('#chat')) { target.blur(); return true; } chatCall('close'); return true; }
+    if (typing && target && target.closest && target.closest('#chat')) { target.blur(); return true; }
     if (typing) { target.blur(); return true; }
     if (vs.measure && app.viewer) { toggleMeasure(false); return true; }
     if (app.cmp) { setCompare(null); return true; }
@@ -2377,6 +2420,7 @@ window.MG = window.MG || {};
     if (app.panel && app.panel.isOpen()) { app.studio.select(null); return true; }
     if (floorIsBig()) { floorBig(false); return true; }
     if (vs.sel && app.viewer) { app.viewer.select(null); return true; }
+    if (app.sideOpen && app.view === 'studio') { setSide(false); return true; }
     return false;
   }
   function onKey(ev) {
@@ -2442,9 +2486,9 @@ window.MG = window.MG || {};
     const go = target.closest('[data-go]');
     if (go) { closeMenus(); if (go.dataset.go === 'library') openLibrary(); else showView('studio'); return; }
     const md = target.closest('#modes [data-mode]');
-    if (md) { setDraft(false); setMode(md.dataset.mode); return; }
+    if (md) { setDraft(false); if (md.dataset.mode === app.mode && app.sideOpen) setSide(false); else setMode(md.dataset.mode); return; }
     const b = target.closest('[data-act]');
-    if (!b || b.closest('.apanel') || b.closest('#chat')) return;
+    if (!b || b.closest('.apanel') || (b.closest('#chat') && !b.closest('#cpPanels'))) return;   // the chat's panel strip is the page's
     if (b.disabled) return;
     act(b.dataset.act, b, ev);
   }
@@ -2463,6 +2507,8 @@ window.MG = window.MG || {};
     else if (a === 'open-model') { closeMenus(); MODAL.forEach(closeLayer); selectProject(b.dataset.project); }
     else if (a === 'about') { closeLayer('mmenu'); if (isOn('#about')) closeLayer('about'); else openAbout(); }
     else if (a === 'mode') { closeMenus(); showView('studio'); setMode(b.dataset.mode); }
+    else if (a === 'panel') { showView('studio'); if (b.dataset.mode === app.mode && app.sideOpen) setSide(false); else setMode(b.dataset.mode); }
+    else if (a === 'panel-close') setSide(false);
     else if (a === 'retry-build') { closeLayer('mmenu'); retryBuild(); }
     else if (a === 'stop-build') { closeLayer('mmenu'); stopBuild(); }
     else if (a === 'stop-keep') stopBuild('keep');

@@ -19,9 +19,13 @@ score opens Review, accepting opens Export. A tab you pick stays until the next 
 the page remembers the tab each model was left on. Each tab carries a dot (working, needs you,
 done, failed).
 
-The chat is a bubble at the viewer's corner that opens a panel; it opens by itself when a question
-needs you. It shows the open model's messages; "All models" shows every message with a tag where
-the talk moves to another model.
+Layout A: the chat (`js/chat.js`) is a column on the far right of the studio, always shown
+(Ctrl \ hides or shows it). The panel with Review, Build or Export sits between the 3D view and the
+chat and closes (✕, Esc, or its chip again); the chips under the chat's header (`#cpPanels`, drawn by
+`app.js` `renderPanels`) open each mode, and *Shots* and *About*. A mode picked in the top bar, from a
+chat card, or by the build opens the panel; switching models keeps it as it was. `#v-studio` carries
+`side-off` and `chat-off`, and `--side-sp` / `--chat-sp` give the room each takes so the running-build
+bar and the resize handles sit beside them. Under 1400 px the open panel floats over the view.
 
 Everything here is plain HTML, CSS and JavaScript with no build step and no framework.
 
