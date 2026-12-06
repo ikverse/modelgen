@@ -1,7 +1,8 @@
 // The live link to the ModelGen engine. It opens the websocket, passes every studio snapshot
-// to applyState(), loads the page data into MG.app.loadData(), and sends what the person does
-// (chat, answers, accept, changes, uploads, settings) back to the engine. demo.js is the
-// stand-in when the page runs without the engine (?demo=1).
+// to applyState(), loads the page data into MG.app.loadData(), hands chat messages to the chat
+// panel (js/chat.js, window.MGChat), and sends what the person does (answers, accept, the next
+// version, stop, delete, settings, exports) back to the engine. The chat panel sends its own
+// messages. demo.js is the stand-in when the page runs without the engine (?demo=1).
 window.MG = window.MG || {};
 (function () {
   'use strict';
@@ -21,7 +22,7 @@ window.MG = window.MG || {};
   const post = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 
   // ---- page data ------------------------------------------------------------------------
-  async function refresh(withChat) {
+  async function refresh() {
     const q = new URLSearchParams();
     if (state.project) q.set('project', state.project);
     const m = app().data.model;
@@ -33,14 +34,11 @@ window.MG = window.MG || {};
     state.version = null;
     if (d.model && m && m.project === d.model.project && m.userPicked) d.model.userPicked = true;
     app().viewerAvailable = d.viewer;
-    const data = { model: d.model, models: d.models, parts: d.parts, spend: d.spend, budget: d.budget,
-                   blender: d.blender, settings: d.settings, limits: d.limits, version: d.version };
-    if (withChat) data.chat = d.chat;
-    app().loadData(data);
+    app().loadData(d);   // the whole page: the chat panel reads threads, asks and chat from it
   }
   function refreshSoon(ms) {
     clearTimeout(state.refreshTimer);
-    state.refreshTimer = setTimeout(() => refresh(false), ms || 400);
+    state.refreshTimer = setTimeout(refresh, ms || 400);
   }
 
   // ---- the websocket --------------------------------------------------------------------
@@ -53,7 +51,7 @@ window.MG = window.MG || {};
     ws.addEventListener('open', () => {
       state.retry = 0;
       setSource('Live');
-      refresh(!state.loaded);
+      refresh();
       state.loaded = true;
       call('/api/update').then(u => app().setUpdate(u)).catch(() => {});
     });
@@ -100,6 +98,7 @@ window.MG = window.MG || {};
     if (item.kind === 'message') return onMessage(item.data, item.project);
     if (REFRESH_KINDS.has(item.kind)) refreshSoon(item.kind === 'phase' ? 800 : 300);
     if (item.kind === 'version_done' && item.data) {
+      if (app().versionDone) app().versionDone(item.project, item.data);
       const words = `v${item.data.version} scored ${(item.data.score / 10).toFixed(1)} / 10${item.data.passed ? ' and passed' : ''}`;
       app().toast(words, 'Open', () => app().selectProject(item.project, 'v' + item.data.version), 'annie');
       const known = (app().data.models || []).find(m => m.project === item.project);
@@ -108,48 +107,24 @@ window.MG = window.MG || {};
     if (item.kind === 'tool_done' && item.data && item.data.tool === 'add_part') refreshSoon(500);
   }
 
+  // A chat message from the engine: the chat panel shows it (it keeps one thread per model).
   function onMessage(m, project) {
-    project = m.project || project || null;   // the model the message is about: the chat shows one model at a time
-    const chat = app().data.chat;
-    if (m.role === 'user') {
-      // The page showed the message as soon as it was sent; swap in the stored one.
-      const i = chat.findIndex(x => x.pending && x.from === 'you' && (x.text === m.text || (!x.text && m.text === '(see the attached image)')));
-      const item = { id: m.id, from: 'you', text: m.text, at: m.created, time: m.created.slice(11, 16), project,
-                     attachments: ((m.meta || {}).attachments || []).map(a => '/uploads/' + a) };
-      if (i >= 0) chat.splice(i, 1, item); else chat.push(item);
-    } else {
-      chat.push({ id: m.id, from: 'hange', text: m.text, at: m.created, time: m.created.slice(11, 16), project,
-                  version: (m.meta || {}).version || null });
-      if (!app().chatOpen) app().toast('Hange: ' + m.text.slice(0, 80) + (m.text.length > 80 ? '…' : ''), 'Open chat', () => app().toggleChat(true), 'hange');
-    }
-    app().renderChat();
+    if (!m) return;
+    if (!m.project && project) m = Object.assign({}, m, { project });
+    if (window.MGChat) window.MGChat.onMessage(m);
   }
+  const prefill = text => { if (window.MGChat) window.MGChat.prefill(text); };
 
   // ---- what the person does --------------------------------------------------------------
-  function readFile(file) {
-    return new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result);
-      r.onerror = () => reject(new Error('could not read the file'));
-      r.readAsDataURL(file);
-    });
-  }
-
   const handlers = {
-    chatDirector(text, extra) {
-      const body = { type: 'chat', text, project: state.project, attachments: (extra && extra.attachments) || [],
-                     options: (extra && extra.options) || {} };
-      if (state.socket && state.socket.readyState === WebSocket.OPEN) state.socket.send(JSON.stringify(body));
-      else post('/api/chat', body).catch(e => app().toast('Not sent: ' + e.message));
-    },
     async chat(detail) {
       try { await post(`/api/agents/${encodeURIComponent(detail.agent)}/chat`, { text: detail.text }); }
       catch (e) { app().toast('Not sent: ' + e.message); }
     },
     async answer(detail) {
       try {
-        const r = await post('/api/answer', { agent: detail.agent, choice: detail.choice });
-        if (r.action === 'compose') app().compose(r.prefill || 'Change: ');
+        const r = await post('/api/answer', { project: detail.project || null, qid: detail.qid || null, agent: detail.agent || null, choice: detail.choice });
+        if (r.action === 'compose') prefill(r.prefill || 'Change: ');
         else if (r.action === 'accepted') { app().toast(`Accepted v${r.version}. Its files are in Export.`); refreshSoon(50); }
         else app().toast('Sent: ' + detail.choice);
         if (state.socket && state.socket.readyState === WebSocket.OPEN) state.socket.send(JSON.stringify({ type: 'snapshot' }));
@@ -159,9 +134,18 @@ window.MG = window.MG || {};
       await post(`/api/projects/${encodeURIComponent(project)}/accept`, { version: number });
       refreshSoon(50);
     },
-    async stop(project) {
-      await post(`/api/projects/${encodeURIComponent(project)}/stop`, {});
+    async stop(project, queue) {
+      await post(`/api/projects/${encodeURIComponent(project)}/stop`, { queue: queue === 'drop' ? 'drop' : 'keep' });
       refreshSoon(50);
+    },
+    // the next version, with the review's changes that are ticked (their numbers) and your own words
+    async next(project, items, comments) {
+      const body = {};
+      if (items) body.items = items;
+      if (comments) body.comments = comments;
+      const r = await post(`/api/projects/${encodeURIComponent(project)}/next`, body);
+      refreshSoon(50);
+      return r;
     },
     async retry(project) {
       await post(`/api/projects/${encodeURIComponent(project)}/retry`, {});
@@ -171,32 +155,37 @@ window.MG = window.MG || {};
       await post(`/api/projects/${encodeURIComponent(project)}/delete`, {});
       // the page falls back to the most recent model left; follow it from now on
       if (state.project === project) { state.project = null; state.version = null; state.userProject = false; }
-      refresh(true);
+      refresh();
     },
     async revert(project, number) {
       await post(`/api/projects/${encodeURIComponent(project)}/revert`, { version: number });
       refreshSoon(50);
     },
+    // Delete waits a few seconds on the engine; Undo in that time brings the version back.
     async deleteVersion(project, number) {
-      await post(`/api/projects/${encodeURIComponent(project)}/versions/${number}/delete`, {});
+      const r = await post(`/api/projects/${encodeURIComponent(project)}/versions/${number}/delete`, {});
       const m = app().data.model;  // stop asking the page for the version that is gone
       if (m && m.project === project && m.selected === `v${number}`) m.userPicked = false;
       if (String(state.version || '').replace(/^v/, '') === String(number)) state.version = null;
-      refreshSoon(50);
+      refreshSoon(((r && r.undo_seconds) || 8) * 1000 + 500);
+      return r;
     },
+    async undoVersion(project, number) {
+      const r = await post(`/api/projects/${encodeURIComponent(project)}/versions/${number}/undo`, {});
+      refreshSoon(50);
+      return r;
+    },
+    health() { return call('/api/health'); },
+    reconnect() { return post('/api/health/reconnect', {}); },
     selectProject(project, version) {
       state.userProject = true;
       state.project = project;
       state.version = version || null;
       if (app().data.model && app().data.model.project !== project) app().data.model.userPicked = false;
-      refresh(false).then(() => {
+      refresh().then(() => {
         const m = app().data.model;
         if (m && version) { m.selected = version; m.userPicked = true; app().renderWorkspace(); }
       });
-    },
-    async upload(file) {
-      const data = await readFile(file);
-      return post('/api/uploads', { data });
     },
     saveSettings(change) { return post('/api/settings', change); },
     updateCheck() { return post('/api/update/check'); },
@@ -210,7 +199,7 @@ window.MG = window.MG || {};
     sendExport(project, id) { return post(`/api/projects/${encodeURIComponent(project)}/exports/${encodeURIComponent(id)}/send`, {}); },
     async mountViewer(el) {
       if (app().viewerAvailable === false) throw new Error('the viewer library is not installed (run Setup-ModelGen.bat)');
-      const mod = await import('/static/viewer.js?v=18');  // bump with index.html so a cached copy is not used
+      const mod = await import('/static/viewer.js?v=23');  // bump with index.html so a cached copy is not used
       return mod.createViewer(el);
     }
   };

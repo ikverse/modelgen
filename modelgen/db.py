@@ -92,12 +92,13 @@ CREATE TABLE IF NOT EXISTS jobs (
     started TEXT,
     finished TEXT
 );
+CREATE INDEX IF NOT EXISTS messages_by_project ON messages (project, id);
 """
 
 # Columns added after the first release, added to an older database on open.
 MIGRATIONS = {
     "messages": {"meta_json": "TEXT"},
-    "projects": {"options_json": "TEXT"},
+    "projects": {"options_json": "TEXT", "queue_json": "TEXT"},
     "runs": {"seat": "TEXT"},
 }
 
@@ -243,15 +244,29 @@ def events_of(kinds, project=None, agent=None, limit=200):
 
 
 # --- chat -------------------------------------------------------------------------
+#
+# Every message belongs to one conversation (its project column): a model's name, "draft:<id>" for a
+# new-model conversation that has no model yet, or NULL for the messages written before each model had
+# its own conversation (the page shows them as an archive).
+
+DRAFT = "draft:"
+ROLE_OUT = {"assistant": "director"}   # stored as "assistant"; the page and the API say "director"
+ALL = object()
+
+
+def public_message(msg):
+    """A message as the page reads it: the director's role named "director"."""
+    return {**msg, "role": ROLE_OUT.get(msg["role"], msg["role"])}
+
 
 def add_message(role, text, project=None, meta=None):
-    """meta: optional extras the page shows with the message (attachments, a version card)."""
+    """meta: optional extras the page shows with the message (attachments, cards)."""
     created = now()
     meta = meta or {}
     cur = _exec("INSERT INTO messages (project, role, text, created, meta_json) VALUES (?, ?, ?, ?, ?)",
                 (project, role, text, created, json.dumps(meta, ensure_ascii=False, default=str)))
     msg = {"id": cur.lastrowid, "project": project, "role": role, "text": text, "created": created, "meta": meta}
-    _notify({"kind": "message", "project": project, "data": msg})
+    _notify({"kind": "message", "project": project, "data": public_message(msg)})
     return msg
 
 
@@ -260,13 +275,47 @@ def _message_row(row):
     return row
 
 
-def messages(limit=50):
-    return [_message_row(r) for r in _rows("SELECT * FROM messages ORDER BY id DESC LIMIT ?", (limit,))[::-1]]
+def messages(limit=50, project=ALL, before=None):
+    """The newest messages, oldest first: of every conversation, or of one (project None: the archive
+    of messages from before conversations were kept per model). before: only those older than this id."""
+    sql, args = "SELECT * FROM messages WHERE 1 = 1", []
+    if project is not ALL:
+        sql += " AND project IS ?"
+        args.append(project)
+    if before:
+        sql += " AND id < ?"
+        args.append(int(before))
+    return [_message_row(r) for r in _rows(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))[::-1]]
 
 
-def messages_since(created):
+def get_message(message_id):
+    row = _row("SELECT * FROM messages WHERE id = ?", (message_id,))
+    return _message_row(row) if row else None
+
+
+def update_message_meta(message_id, meta):
+    _exec("UPDATE messages SET meta_json = ? WHERE id = ?",
+          (json.dumps(meta, ensure_ascii=False, default=str), message_id))
+
+
+def messages_since(created, project=ALL):
     """The person's and the director's messages written at or after this time, oldest first."""
-    return [_message_row(r) for r in _rows("SELECT * FROM messages WHERE created >= ? ORDER BY id", (created,))]
+    if project is ALL:
+        return [_message_row(r) for r in _rows("SELECT * FROM messages WHERE created >= ? ORDER BY id", (created,))]
+    return [_message_row(r) for r in _rows("SELECT * FROM messages WHERE created >= ? AND project IS ? ORDER BY id",
+                                           (created, project))]
+
+
+def last_messages():
+    """The newest message of each conversation: {project: message}."""
+    rows = _rows("SELECT m.* FROM messages m JOIN (SELECT project, MAX(id) AS id FROM messages "
+                 "WHERE project IS NOT NULL GROUP BY project) last ON m.id = last.id")
+    return {r["project"]: _message_row(r) for r in rows}
+
+
+def move_thread(old_project, new_project):
+    """Move a whole conversation (a draft's) to the model it started."""
+    _exec("UPDATE messages SET project = ? WHERE project IS ?", (new_project, old_project))
 
 
 # --- direct messages with one agent ---------------------------------------------------
@@ -308,6 +357,7 @@ def get_project(name):
     if row:
         row["spec"] = json.loads(row.pop("spec_json") or "null")
         row["options"] = json.loads(row.pop("options_json", None) or "{}")
+        row.pop("queue_json", None)
     return row
 
 
@@ -315,6 +365,17 @@ def list_projects():
     rows = _rows("SELECT name, title, status, accepted_version, base_version, created FROM projects "
                  "ORDER BY created DESC, rowid DESC")
     return rows
+
+
+def queue(name):
+    """The changes the person sent while this model was building, waiting for the build to end:
+    [{id, text, created}]."""
+    row = _row("SELECT queue_json FROM projects WHERE name = ?", (name,))
+    return json.loads((row or {}).get("queue_json") or "[]")
+
+
+def set_queue(name, items):
+    _exec("UPDATE projects SET queue_json = ? WHERE name = ?", (json.dumps(list(items), ensure_ascii=False), name))
 
 
 def update_project(name, **fields):

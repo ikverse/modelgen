@@ -30,6 +30,8 @@ from .tools.files import ProjectFiles
 from .tools.library import Library
 
 RUNNING = {}
+SELECTED = {}         # project: the (target, text) items of the change list the running build takes
+PENDING_DELETE = set()  # (project, number): versions deleted on the page, removed after the undo time
 CARRY = ["parts", "assembly.py", "materials.py", "motion.py", "part_reports.json"]
 
 
@@ -67,16 +69,63 @@ def is_running(project):
     return bool(task and not task.done())
 
 
-def start(project, request=None, changes=None, on_done=None, next_version=False, review=None):
+def start(project, request=None, changes=None, on_done=None, next_version=False, review=None, only=None):
     """Start the loop for a project in the background. Raises Busy if it is already running.
     changes: the person's comments for the next version (the critic's open changes go with them).
     next_version: build the next version from the critic's change list alone.
-    review: a version number to have the critic review again, nothing rebuilt."""
+    review: a version number to have the critic review again, nothing rebuilt.
+    only: the indices of next_changes' items to build from (the ticked ones); None: all of them. The
+    review afterwards still judges every change the base version asked for.
+    Changes the person queued while an earlier build ran go with a build of changes, and are started
+    on their own when a build ends well (queue())."""
     if is_running(project):
         raise Busy(f"'{project}' is still being built")
+    if changes:
+        waiting = take_queue(project)
+        changes = "\n".join([*waiting, changes]) if waiting else changes
+    SELECTED.pop(project, None)
+    if only is not None and next_version:
+        items = (next_changes(project) or {}).get("items") or []
+        SELECTED[project] = {(items[i]["target"], items[i]["text"]) for i in only
+                             if isinstance(i, int) and 0 <= i < len(items)}
     task = asyncio.create_task(run(project, request, changes, on_done, next_version, review))
     RUNNING[project] = task
+    task.add_done_callback(lambda t: _after_build(project, on_done, t))
     return task
+
+
+def queue(project, text):
+    """Keep a change the person asked for while this model builds; it starts when the build ends.
+    Returns the queued item {id, text, created}."""
+    items = db.queue(project)
+    item = {"id": f"c{int(time.time() * 1000)}{len(items)}", "text": text, "created": db.now()}
+    db.set_queue(project, items + [item])
+    db.add_event("change_queued", project=project, data={"text": text})
+    return item
+
+
+def take_queue(project):
+    """The queued changes' texts, oldest first, and the queue emptied."""
+    items = db.queue(project) if db.get_project(project) else []
+    if items:
+        db.set_queue(project, [])
+    return [i["text"] for i in items]
+
+
+def _after_build(project, on_done, task):
+    """A build ended: when it went well and changes were queued meanwhile, the next build starts with
+    them. After a stop or a failure the queue waits (the person keeps or drops it)."""
+    SELECTED.pop(project, None)
+    try:
+        outcome = task.result() if not task.cancelled() else {"ok": False}
+        if not (outcome or {}).get("ok") or db.project_client(project) or is_running(project):
+            return
+        waiting = take_queue(project)
+        if waiting:
+            db.add_event("queue_started", project=project, data={"changes": len(waiting)})
+            start(project, changes="\n".join(waiting), on_done=on_done)
+    except Exception as exc:  # the queue must never break the loop that ran the build
+        db.add_event("error", project=project, data={"text": f"starting the queued changes failed: {exc}"})
 
 
 def stop(project):
@@ -98,7 +147,12 @@ def _mark_stopped(project):
 async def run(project, request=None, changes=None, on_done=None, next_version=False, review=None):
     kind = "review" if review else "changes" if changes else "next" if next_version else "new"
     text = f"review v{review} again" if review else changes or request or ""
-    began = db.add_event("build_started", project=project, data={"kind": kind, "text": text})
+    data = {"kind": kind, "text": text}
+    if kind in ("changes", "next") and db.versions(project):
+        data["base"] = base_number(project)  # what this build's versions are measured against
+    if project in SELECTED:
+        data["only"] = len(SELECTED[project])
+    began = db.add_event("build_started", project=project, data=data)
     clock = time.monotonic()
     try:
         outcome = await (_review_again(project, review) if review else _run(project, request, changes, next_version))
@@ -734,7 +788,7 @@ def _report_library(project, outcome):
             + f" {another}tell me a colour or a size to change it, or say \"build it from scratch\" for one built "
             "by code from a sheet instead.")
     card = director.version_card(project, outcome["version"])
-    db.add_message("assistant", text, project, meta={"version": card} if card else None)
+    db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
 
 # --- animals (tools.animals): a pack animal, or the experimental four-legged skeleton -----------
@@ -958,7 +1012,7 @@ def _report_animal(project, outcome):
                 "colour or a size to change it, or say \"build it from scratch\" for the team.")
     text = f"v{outcome['version']} is ready. {outcome['summary']}{verdict_words(outcome)}{tail}"
     card = director.version_card(project, outcome["version"])
-    db.add_message("assistant", text, project, meta={"version": card} if card else None)
+    db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
 
 # --- a model a sheet path builds from its sheet (modelgen/paths, tools.sheet_paths) ------------
@@ -1030,14 +1084,22 @@ def _carried_sheet(project):
 def sheet_changes(project):
     """The critic's open changes on a sheet version, as the words its designer acts on."""
     number = base_number(project)
-    v = db.get_version(project, number) if number else None
     plan = sheet_made(project, number) or {}
     path = path_registry.get(plan.get("path"))
-    return sheet_paths.changes_text((v or {}).get("review"), path.noun if path else "model")
+    return sheet_paths.changes_text(_sheet_review(project, number), path.noun if path else "model")
+
+
+def _only_selected(project, review):
+    """A review with only the changes the person ticked for this build (all of them when no pick)."""
+    chosen = SELECTED.get(project)
+    if chosen is None or not review:
+        return review
+    return {**review, "changes": [c for c in review.get("changes") or []
+                                  if (c.get("target"), _change_text(c)) in chosen]}
 
 
 def _sheet_review(project, number):
-    return (db.get_version(project, number) or {}).get("review") if number else None
+    return _only_selected(project, (db.get_version(project, number) or {}).get("review")) if number else None
 
 
 def _built_parts(project, number):
@@ -1504,7 +1566,7 @@ def _report_sheet(project, outcome):
             + (f" I stopped there ({outcome['no_round']})." if outcome.get("no_round") else "")
             + f" Or tell me what to change on the {outcome.get('noun') or 'model'} for the next version.")
     card = director.version_card(project, outcome["version"])
-    db.add_message("assistant", text, project, meta={"version": card} if card else None)
+    db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
 
 # --- a mechanism built by the part tools (tools.mechanism): no build team ----------------------
@@ -1747,7 +1809,7 @@ def _report_parts(project, outcome):
             + verdict_words(outcome)
             + " Tell me what to change (a tooth count, a size, the speed) for the next version.")
     card = director.version_card(project, outcome["version"])
-    db.add_message("assistant", text, project, meta={"version": card} if card else None)
+    db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
 
 # --- a person built by the character path (tools.character): no build team --------------------
@@ -1938,9 +2000,8 @@ def character_changes(project):
     """The critic's open changes on a character's base version, as the words the character designer
     acts on; "" when its review asks for nothing (or it was never reviewed)."""
     number = base_number(project)
-    v = db.get_version(project, number) if number else None
     lines = []
-    for c in ((v or {}).get("review") or {}).get("changes") or []:
+    for c in (_sheet_review(project, number) or {}).get("changes") or []:
         text = " ".join(str(c.get(k) or "").strip() for k in ("parameter", "change")).strip() or str(c.get("target") or "")
         if text:
             lines.append(f"- {text}")
@@ -2288,7 +2349,7 @@ def _report_character(project, outcome):
                   + ". \"Build next version\" makes them." if any(wants) else ""))
             + " Or tell me what to change (age, build, clothes, hair, face) for the next version.")
     card = director.version_card(project, outcome["version"])
-    db.add_message("assistant", text, project, meta={"version": card} if card else None)
+    db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
 
 async def _render(project, number, blend, out_dir, **options):
@@ -2460,14 +2521,15 @@ def _report_remix(project, outcome):
     text = (f"v{outcome['version']} is ready. {outcome['summary']} \"Build next version\" makes another car for "
             f"the same request; or tell me a colour, type or era to change.")
     card = director.version_card(project, outcome["version"])
-    db.add_message("assistant", text, project, meta={"version": card} if card else None)
+    db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
 
 def base_number(project):
     """The version the next one starts from: the one picked with "Build changes from" or kept as the
-    best at the end of the last build, else the best-scored version, else the newest."""
+    best at the end of the last build, else the best-scored version, else the newest. A version
+    waiting to be deleted (the page's undo time) is never the start."""
     proj = db.get_project(project) or {}
-    versions = db.versions(project)
+    versions = [v for v in db.versions(project) if (project, v["number"]) not in PENDING_DELETE]
     if proj.get("base_version") and any(v["number"] == proj["base_version"] for v in versions):
         return proj["base_version"]
     scored = [v for v in versions if v.get("score") is not None]
@@ -2476,9 +2538,11 @@ def base_number(project):
     return versions[-1]["number"] if versions else None
 
 
-def critic_notes_of(project, number, parts):
+def critic_notes_of(project, number, parts, every=False):
     """The critic's open change list for a reviewed version, routed to the agents it names, with its
-    failed gates; and that version's review. ({}, None) when the version has no review."""
+    failed gates; and that version's review. ({}, None) when the version has no review. While a
+    build takes only the ticked items (SELECTED), only those are given, unless every; the review
+    returned is always the whole one, so the next review judges every change it asked for."""
     v = db.get_version(project, number) if number else None
     review, found = (v or {}).get("review"), (v or {}).get("checks")
     if not review or not found or not found.get("gates"):
@@ -2487,7 +2551,12 @@ def critic_notes_of(project, number, parts):
     measure = json.loads(measure_file.read_text(encoding="utf-8")) if measure_file.is_file() else {}
     notes = _route_changes(review, {"checks": found, "measure": measure}, parts)
     keep = set(parts) | {"assembly", "materials", "motion", at.PLAN_TARGET}
-    return {k: v for k, v in notes.items() if k in keep}, review
+    notes = {k: v for k, v in notes.items() if k in keep}
+    chosen = None if every else SELECTED.get(project)
+    if chosen is not None:
+        notes = {k: [t for t in texts if (k, t) in chosen] for k, texts in notes.items()}
+        notes = {k: texts for k, texts in notes.items() if texts}
+    return notes, review
 
 
 def open_changes(project):
@@ -2502,17 +2571,18 @@ def open_changes(project):
 AUTO_PREFIXES = ("Hard gate", "Check warning")  # notes the checks add, not the critic
 
 
-def next_changes(project):
+def next_changes(project, number=None):
     """What the next version acts on, for the page: the critic's open changes on the version it
     starts from, routed exactly as a build routes them (critic_notes_of), each with the agent it
     goes to, and `auto` on the fixes the checks add. While a next version is building, its number
     and the person's comments (they come first). None when there is nothing to show: no version
-    yet, or a first version building."""
-    base = base_number(project)
+    yet, or a first version building. number: the list another version would give (the plain
+    review of a version that is not the base), worked out the same way."""
+    base = number or base_number(project)
     if not base:
         return None
     building, comments = None, ""
-    if is_running(project):
+    if is_running(project) and not number:
         data = (db.last_event("build_started", project) or {}).get("data") or {}
         if data.get("kind") not in ("changes", "next"):
             return None
@@ -2529,13 +2599,19 @@ def next_changes(project):
                 "items": [{"target": "model", "role": "builder", "auto": False,
                            "text": "Another ready-made model for the same request",
                            "short": "Another ready-made model"}]}
+    if sheet_made(project, base):  # a sheet build hands its designer every change the critic asked for (sheet_changes)
+        v = db.get_version(project, base) or {}
+        return {"from": base, "building": building, "comments": comments,
+                "items": [{"target": c.get("target"), "role": _role_of(c.get("target")), "text": _change_text(c),
+                           "auto": False, "short": _short_of(c)}
+                          for c in (v.get("review") or {}).get("changes") or [] if _change_text(c)]}
     plan_file = version_dir(project, base) / "plan.json"
     parts = at.plan_parts(json.loads(plan_file.read_text(encoding="utf-8"))) if plan_file.is_file() else []
     if not parts:  # no saved plan: every change target that is not a stage is a part
         v = db.get_version(project, base) or {}
         parts = [c.get("target") for c in (v.get("review") or {}).get("changes") or []
                  if c.get("target") not in ("assembly", "materials", "motion")]
-    notes, review = critic_notes_of(project, base, parts)
+    notes, review = critic_notes_of(project, base, parts, every=True)
     shorts = {(c.get("target"), _change_text(c)): _short_of(c) for c in (review or {}).get("changes") or []}
     items = [{"target": target, "role": _role_of(target), "text": text, "auto": text.startswith(AUTO_PREFIXES),
               "short": shorts.get((target, text)) or _check_short(target, text)}

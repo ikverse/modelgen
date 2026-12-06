@@ -37,6 +37,14 @@ window.MG = window.MG || {};
     });
   }
   const apply = () => window.applyState(snapshot());
+  // A chat line goes to the chat panel (js/chat.js) as if the engine had sent it.
+  function say(m) {
+    if (!window.MGChat) return;
+    const model = MG.app.data.model;
+    window.MGChat.onMessage({ id: 'demo-' + (++seq), project: model ? model.project : null, role: m.from === 'you' ? 'user' : 'director',
+                              text: m.text, created: now().slice(0, 19), meta: m.version != null ? { version: Number(String(m.version).replace(/^v/, '')) } : {} });
+  }
+  const prefill = text => { if (window.MGChat) window.MGChat.prefill(text); };
 
   function set(id, p) {
     const a = agents[id];
@@ -66,7 +74,7 @@ window.MG = window.MG || {};
       }
     }
     if (s.model) { MG.app.data.model = clone(mock[s.model]); MG.app.loadData({}); }
-    if (s.say) MG.app.say({ from: 'hange', text: s.say, time: clock(), version: s.version });
+    if (s.say) say({ from: 'hange', text: s.say, time: clock(), version: s.version });
     apply();
   }
 
@@ -110,22 +118,22 @@ window.MG = window.MG || {};
     if (a.role === 'director' && a.question && a.question.kind === 'accept') {   // Hange's "accept, or comments?" at the end of a build
       const m = MG.app.data.model, id = 'v' + a.question.version;
       set(d.agent, { state: 'idle' });
-      MG.app.say({ from: 'you', text: d.choice });
+      say({ from: 'you', text: d.choice });
       if (/^accept/i.test(d.choice)) {
         m.versions.forEach(v => { v.accepted = v.id === id; });
         m.accepted = id;
         MG.app.renderWorkspace();
-        setTimeout(() => MG.app.say({ from: 'hange', text: `Accepted ${id}. Its files are in Export.`, time: clock() }), 700);
+        setTimeout(() => say({ from: 'hange', text: `Accepted ${id}. Its files are in Export.`, time: clock() }), 700);
       } else {
-        MG.app.compose('Change: ');
+        prefill('Change: ');
       }
       apply();
       return;
     }
     set(d.agent, { state: 'working', doing: 'using your answer: ' + d.choice, tool: a.role === 'builder' ? 'run_blender' : 'reply' });
     if (runs[0]) runs[0].steps.forEach(s => { if (s.state === 'waiting') s.state = 'active'; });
-    MG.app.say({ from: 'you', text: d.choice });
-    setTimeout(() => MG.app.say({ from: 'hange', text: `Got it: ${d.choice}. I've told ${name}.`, time: clock() }), 700);
+    say({ from: 'you', text: d.choice });
+    setTimeout(() => say({ from: 'hange', text: `Got it: ${d.choice}. I've told ${name}.`, time: clock() }), 700);
     apply();
   }
 
@@ -140,10 +148,6 @@ window.MG = window.MG || {};
     }, 1200);
   }
 
-  function onDirector(text) {
-    setTimeout(() => MG.app.say({ from: 'hange', text: /^@/.test(text) ? 'I\'ll ask them and bring the answer back here.' : 'Got it. I\'ll pass that to the team and tell you when the next version is ready.', time: clock() }), 900);
-  }
-
   async function start() {
     try {
       const r = await fetch('mock.json', { cache: 'no-store' });
@@ -155,7 +159,6 @@ window.MG = window.MG || {};
     MG.app.source = 'Demo data';
     MG.app.handlers.answer = onAnswer;
     MG.app.handlers.chat = onChat;
-    MG.app.handlers.chatDirector = onDirector;
     MG.app.addCommands([
       { group: 'Demo', icon: 'pause', label: 'Pause or resume the demo run', run: () => setPlaying(!playing) },
       { group: 'Demo', icon: 'step', label: 'Next demo step', run: () => { setPlaying(false); play(mock.script[step]); step = (step + 1) % mock.script.length; } },

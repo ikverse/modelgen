@@ -26,6 +26,7 @@ from functools import lru_cache
 import yaml
 
 from .. import config
+from ..colours import name_hex
 from . import acceptance as acc
 
 KINDS_FILE = config.PACKAGE / "review_kinds.yaml"
@@ -321,7 +322,11 @@ def _verdict(reviews, kind_name, listing, tab, marks, checks, score, pass_score)
             changes.append({"item": f"C{c['id']}", "target": targets.get("colour", "materials"),
                             "parameter": f"{what} colour", "criterion": "materials",
                             "change": f"{what}: wears {c['built'] or 'no colour'}, should be {c['hex']} ({c['source']})",
-                            "short": f"{what[:30]} colour {c['hex']}", "measured": True})
+                            "short": f"{what[:30]} colour {c['hex']}", "measured": True,
+                            # beside the fields other programs read: the same change with colour names
+                            "plain": name_hex(f"{what[:30]} colour {c['hex']}"),
+                            "plain_change": name_hex(f"{what}: wears {c['built'] or 'no colour'}, should be "
+                                                     f"{c['hex']}")})
     for fid, mark in marks.items():
         f = feats[fid]
         if fid in cannot:
@@ -379,7 +384,8 @@ def review_json(one, reviews, listing, tab, mapping, kind_name, measured):
     the acceptance results, the three reviews and the verdict."""
     v = one["verdict"]
     out = {"scores": one["scores"], "score": one["score"], "summary": one["summary"],
-           "changes": [{k: c[k] for k in ("target", "parameter", "change", "short", "criterion", "item") if k in c}
+           "changes": [{k: c[k] for k in ("target", "parameter", "change", "short", "criterion", "item", "plain",
+                                                      "plain_change") if k in c}
                        for c in v["sheet_changes"]],
            "tool_faults": list(v["kit_gaps"]), "kind": kind_name, "method": "one critic: three reviews, median",
            "verdict": v, "acceptance": {"list": listing, "mapping": mapping, "marks": one["marks"], **(tab or {})},

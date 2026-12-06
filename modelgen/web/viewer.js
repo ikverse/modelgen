@@ -647,6 +647,9 @@ export function createViewer(container) {
     persp.aspect = w / h;
     persp.updateProjectionMatrix();
     updateOrtho();
+    // a new size clears the canvas after this frame's drawing: draw again now, or the frame shows blank
+    draw(true);
+    placeLabels();
   }
   new ResizeObserver(resize).observe(container);
 

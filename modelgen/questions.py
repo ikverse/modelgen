@@ -40,18 +40,23 @@ async def ask(project, agent, text, options=(), timeout=None, kind="agent"):
         OPEN.pop(qid, None)
 
 
-def find(agent=None, qid=None):
+def find(agent=None, qid=None, project=None):
+    """The open question with this id, else the first one of this agent (of this model, when project
+    is given: several models can each wait on the same agent at once)."""
     if qid and qid in OPEN:
-        return OPEN[qid]
+        q = OPEN[qid]
+        return q if project is None or q["project"] == project else None
     for q in list(OPEN.values()):
+        if project is not None and q["project"] != project:
+            continue
         if agent and (q["agent"] == agent or q["agent"].split("-")[0] == agent):
             return q
     return None
 
 
-def answer(agent=None, choice="", qid=None):
+def answer(agent=None, choice="", qid=None, project=None):
     """Give the answer to the agent's open question. Returns the question, or None if none is open."""
-    q = find(agent, qid)
+    q = find(agent, qid, project)
     if not q or q["future"].done():
         return None
     fut = q["future"]
@@ -60,8 +65,8 @@ def answer(agent=None, choice="", qid=None):
     return _public(q)
 
 
-def for_agent(agent):
-    q = find(agent)
+def for_agent(agent, project=None):
+    q = find(agent, project=project)
     return _public(q) if q else None
 
 
