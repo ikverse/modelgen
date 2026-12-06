@@ -23,6 +23,7 @@ def defaults():
         "export_folder": "",
         "notifications": True,
         "export_presets": {},
+        "open_last": True,   # the page opens on the last model; off: on the Library
     }
 
 
@@ -83,10 +84,11 @@ def save(changes):
         if changes["export_folder"] is not None and not isinstance(changes["export_folder"], str):
             raise ValueError("export_folder must be a folder path")
         clean["export_folder"] = str(changes["export_folder"] or "").strip().strip('"')
-    if "notifications" in changes:
-        if not isinstance(changes["notifications"], bool):
-            raise ValueError("notifications must be true or false")
-        clean["notifications"] = changes["notifications"]
+    for key in ("notifications", "open_last"):
+        if key in changes:
+            if not isinstance(changes[key], bool):
+                raise ValueError(f"{key} must be true or false")
+            clean[key] = changes[key]
     if "export_presets" in changes:
         clean["export_presets"] = _presets(changes["export_presets"])
     with _lock:

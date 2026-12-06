@@ -100,7 +100,9 @@ def test_an_end_view_is_scaled_up_by_height_and_across_by_width():
 
 def test_every_stored_reference_matches_its_real_car_and_credits_its_source():
     refs = bp.manifest()
-    assert len([n for n in refs if not n.startswith("sedan_")]) == 9
+    types = {"city_car", "hot_hatch", "family_sedan", "jdm_coupe", "muscle_coupe", "supercar", "boxy_suv",
+             "crossover", "minivan"}
+    assert types <= set(refs)  # each type's example; the real cars of each type come on top
     attribution = (bp.REFS / "ATTRIBUTION.md").read_text(encoding="utf-8")
     for name, entry in refs.items():
         assert entry["page"] in attribution and (bp.REFS / entry["file"]).is_file(), name
@@ -110,6 +112,9 @@ def test_every_stored_reference_matches_its_real_car_and_credits_its_source():
         assert len(side["top"]) == bp.SAMPLES and len(side["wheels"]) == 2, name
         # the side view, scaled by the wheelbase, comes out at the real car's height; its length
         # too, except the Town & Country drawing, which is 6% short for its wheelbase
+        if name not in types:  # a real car of a type: the limit test_car_types holds it to
+            assert abs(rec["checks"]["side_height"]) <= 0.04 and abs(rec["checks"]["side_length"]) <= 0.04, name
+            continue
         assert abs(rec["checks"]["side_height"]) < 0.04, name
         assert abs(rec["checks"]["side_length"]) < (0.07 if name == "minivan" else 0.03), name
 

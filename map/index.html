@@ -4,8 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ModelGen Studio</title>
-  <link rel="stylesheet" href="css/app.css?v=22">
-  <link rel="stylesheet" href="css/studio.css?v=22">
+  <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css?v=23">
+  <link rel="stylesheet" href="css/studio.css?v=23">
+  <link rel="stylesheet" href="css/chat.css?v=23">
   <script type="importmap">
     {"imports": {"three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/"}}
   </script>
@@ -68,55 +70,62 @@
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20h4"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></symbol>
   </defs>
 </svg>
 
 <div class="app" id="app">
-  <header class="top">
-    <button class="brand" data-go="studio" title="Back to the open model" aria-label="Back to the open model"><svg class="ic" aria-hidden="true"><use href="#i-box"/></svg></button>
-    <nav class="topnav" aria-label="Main">
-      <button data-screen="models" title="Models"><svg class="ic" aria-hidden="true"><use href="#i-stack"/></svg>Models</button>
-      <button data-screen="shots" title="Every picture of every model"><svg class="ic" aria-hidden="true"><use href="#i-images"/></svg>Shots</button>
-      <button data-screen="parts" title="Parts library"><svg class="ic" aria-hidden="true"><use href="#i-parts"/></svg>Parts</button>
-      <button data-screen="activity" title="Activity"><svg class="ic" aria-hidden="true"><use href="#i-history"/></svg>Activity</button>
-      <button data-screen="settings" title="Settings"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
+  <!-- one top bar: where you are (Library / model), the model's mode, search, Inbox, health, Settings, New -->
+  <header class="tb">
+    <button class="logo" data-go="library" title="Library" aria-label="Library"><svg class="ic" aria-hidden="true"><use href="#i-box"/></svg></button>
+    <nav class="crumb" aria-label="Where you are">
+      <button data-go="library" id="crLib">Library</button>
+      <span class="sl" id="crSl">/</span>
+      <button class="cur" id="crModel" data-act="model-switch" aria-haspopup="true" aria-expanded="false"></button>
+      <span class="pill" id="crPill" hidden></span>
+      <button class="ib sm" id="crDots" data-act="model-menu" aria-haspopup="true" aria-expanded="false" aria-label="Model actions" title="Model actions"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg></button>
     </nav>
-    <span class="vsep"></span>
-    <span class="menu-host" id="model-pick"></span>
+    <div class="modes" id="modes" role="tablist" aria-label="Model mode">
+      <button data-mode="review" role="tab" class="on">Review <span class="k">Alt 1</span></button>
+      <button data-mode="build" role="tab">Build <span class="k">Alt 2</span></button>
+      <button data-mode="export" role="tab">Export <span class="k">Alt 3</span></button>
+    </div>
     <span class="grow"></span>
-    <span id="update"></span>
-    <span id="needs"></span>
-    <button class="search" data-act="cmd"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="grow">Search or run a command</span><kbd>Ctrl K</kbd></button>
-    <button class="icon-btn" data-act="theme" aria-label="Switch theme"></button>
-    <button class="btn primary" data-go="new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New model</button>
+    <button class="ib" data-act="cmd" title="Search and commands (Ctrl K)" aria-label="Search and commands (Ctrl K)"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
+    <button class="ib" data-act="inbox" title="Inbox" aria-label="Inbox"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg><span class="dot" id="inboxDot" hidden></span></button>
+    <button class="ib" data-act="health" id="healthBtn" title="Connection and health" aria-label="Connection and health"><span class="hdot" id="hdot"></span></button>
+    <button class="ib" data-act="settings" title="Settings" aria-label="Settings"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></button>
+    <button class="bt p" data-act="new" style="margin-left:6px" title="New model (N)"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New</button>
   </header>
 
-  <main class="screens">
-    <!-- Studio workspace: the viewer in the centre, the open model's tabs on the right, the chat in a bubble -->
-    <section class="screen on work" id="work" data-screen="studio">
-      <div class="ws" id="ws">
-        <div class="stage">
-          <header class="ws-head" id="ws-head"></header>
-          <div class="vwrap">
-            <div class="film" id="film" aria-label="Pictures of this version"></div>
-            <div class="viewer-slot" id="viewer-slot"></div>
-          </div>
-          <div class="vstrip" id="vstrip" aria-label="Versions"></div>
-        </div>
-        <aside class="insp" aria-label="This model">
-          <nav class="tabs" id="tabs" role="tablist" aria-label="Tabs of this model"></nav>
-          <div class="panes">
-            <section class="pane" id="pane-review" data-pane="review" role="tabpanel" aria-label="Review">
-              <div class="rv-body" id="rv-body"></div>
-              <footer class="decide" id="decide"></footer>
-            </section>
-            <section class="pane" id="pane-build" data-pane="build" role="tabpanel" aria-label="Build">
-              <section class="bs-sec" id="run"></section>
-              <section class="bs-sec" id="bs-live"><div class="sec-h">Live preview</div><div class="xs mu" id="live-wait"></div></section>
-              <section class="bs-sec">
-                <div class="card-h"><button class="sec-h flat-btn" data-act="floor-toggle" aria-expanded="false" id="floor-tog"><svg class="ic chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>Watch the studio floor</button>
-                  <button class="btn sm" data-act="floor-big" id="floor-big-btn" title="The studio floor over the whole workspace"><svg class="ic" aria-hidden="true"><use href="#i-expand"/></svg>Full size</button></div>
-                <div class="floor" id="floor" hidden>
+  <div class="body">
+    <!-- STUDIO: the picture rail, the 3D view with its tools and versions, the Review / Build / Export panel -->
+    <div class="view on" id="v-studio">
+      <aside class="rail" id="rail" aria-label="Pictures of this version"></aside>
+      <div class="vp" id="vp">
+        <div class="viewer-slot" id="viewer-slot"></div>
+        <div class="cmpw" id="cmpw" aria-hidden="true"></div>
+        <div class="cmpbar" id="cmpbar"></div>
+        <div class="stage-empty" id="stageEmpty"><div class="ring"><svg class="ic" aria-hidden="true"><use href="#i-cube"/></svg></div><b id="seT">Your new model will appear here</b><span id="seS" dir="auto">Describe it to Hange on the right. It asks at most two questions.</span></div>
+        <div class="hint" id="hint" hidden>Drag to orbit · scroll to zoom · click a part<button data-act="hint-off" aria-label="Hide tip"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+        <div class="vinfo" id="vinfo"><button class="bt sm" data-act="about" aria-haspopup="true" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>About this model</button></div>
+        <div class="pop" id="about" role="dialog" aria-label="About this model"></div>
+        <div class="vers" id="vers" aria-label="Versions"></div>
+        <div class="menu" id="vermenu" role="menu"></div>
+        <div class="shotpop" id="shotpop"></div>
+      </div>
+      <aside class="side" id="side" aria-label="This model">
+        <div class="side-h"><b id="sideTitle">Review</b><span class="grow"></span><button class="ib sm" data-act="panel-close" title="Close the panel (Esc)" aria-label="Close the panel"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+        <section class="pane on" id="p-review" data-pane="review" role="tabpanel" aria-label="Review">
+          <div class="pscroll" id="rv-body"></div>
+          <footer class="pfoot" id="decide"></footer>
+        </section>
+        <section class="pane" id="p-build" data-pane="build" role="tabpanel" aria-label="Build">
+          <div class="pscroll">
+            <div id="run"></div>
+            <div class="fold" id="fold-floor"><button data-act="floor-toggle" aria-expanded="false" id="floor-tog"><svg class="ic chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>Studio floor<span class="r">watch the team work</span></button>
+              <div class="fb">
+                <div class="floor" id="floor">
                   <svg id="map" class="scene" role="img" aria-label="The ModelGen studio. Each agent is a character at their station." preserveAspectRatio="xMidYMid meet"></svg>
                   <div class="chip map-title row"><span class="b5">Studio floor</span><span class="xs mu" id="st-chip"></span></div>
                   <div class="chip map-zoom row">
@@ -128,202 +137,81 @@
                     <button class="icon-btn on" data-act="labels" title="Labels (L)" aria-label="Toggle labels"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg></button>
                     <button class="icon-btn on" data-act="life" title="Pause studio life" aria-label="Toggle studio life"></button>
                     <span class="vsep"></span>
-                    <button class="icon-btn" data-act="floor-big" title="Back to the panel" aria-label="Back to the panel"><svg class="ic" aria-hidden="true"><use href="#i-collapse"/></svg></button>
+                    <button class="icon-btn" data-act="floor-big" id="floor-big-btn" title="The studio floor over the whole workspace" aria-label="Studio floor over the workspace"><svg class="ic" aria-hidden="true"><use href="#i-expand"/></svg></button>
                   </div>
                 </div>
-              </section>
-              <details class="bs-sec" data-open="log"><summary class="sec-h flat-btn"><svg class="ic chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>Tool calls and log</summary><div id="activity"></div></details>
-            </section>
-            <section class="pane" id="pane-export" data-pane="export" role="tabpanel" aria-label="Export"><div class="ex-side" id="ex-side"></div></section>
-            <section class="pane" id="pane-shots" data-pane="shots" role="tabpanel" aria-label="Shots"></section>
-            <section class="pane" id="pane-brief" data-pane="brief" role="tabpanel" aria-label="Brief"></section>
-          </div>
-        </aside>
-        <div class="ws-empty" id="ws-empty">
-          <div class="empty-card">
-            <div class="h">No model is open</div>
-            <p class="mu">Describe an object to Hange in the chat, or start from the New model page.</p>
-            <button class="btn primary" data-go="new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New model</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- the chat with Hange: a bubble at the viewer's corner that opens a panel over the page -->
-      <button class="bubble" id="bubble" data-act="open-chat" title="Chat with Hange (Ctrl \)" aria-label="Open the chat with Hange"><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg><span class="bubble-n" id="bubble-n" hidden></span></button>
-      <aside class="chat" id="chat" aria-label="Chat with Hange" aria-hidden="true">
-        <header class="chat-head">
-          <div class="row grow" id="chat-who"></div>
-          <button class="icon-btn" data-act="collapse-chat" title="Close the chat (Ctrl \)" aria-label="Close the chat"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
-        </header>
-        <div class="chat-scope" id="chat-scope" role="group" aria-label="Which messages show"></div>
-        <div class="pinned" id="pinned"></div>
-        <div class="messages" id="messages" aria-live="polite"></div>
-        <div class="composer">
-          <div class="attach-chips" id="attach-chips"></div>
-          <textarea id="composer" rows="2" dir="auto" placeholder="Describe a model or ask for a change" aria-label="Message Hange"></textarea>
-          <input type="file" id="file-chat" accept="image/*" multiple hidden>
-          <div class="row between">
-            <div class="row">
-              <button class="icon-btn" data-act="attach-image" title="Attach a reference image" aria-label="Attach a reference image"><svg class="ic" aria-hidden="true"><use href="#i-photo"/></svg></button>
-              <span class="xs mu">Shift Enter for a new line</span>
-            </div>
-            <button class="btn primary" data-act="send">Send<kbd>Enter</kbd></button>
-          </div>
-        </div>
-      </aside>
-      <div class="toasts" id="toasts" aria-live="polite"></div>
-    </section>
-
-    <!-- New model -->
-    <section class="screen page" data-screen="new">
-      <div class="new-grid">
-        <div>
-          <h1>What should the studio build?</h1>
-          <p class="lead mu">Describe the object. Hange asks at most two questions, then the team starts.</p>
-          <div class="card prompt-card">
-            <textarea id="prompt" rows="4" dir="auto" placeholder="A low walnut coffee table with tapered legs and a lower shelf" aria-label="Describe the model"></textarea>
-            <div class="xs err" id="prompt-err" role="alert"></div>
-            <input type="file" id="file-new" accept="image/*" multiple hidden>
-            <div class="new-target">
-              <div class="field"><span>Built for</span><span class="opts" id="new-target" role="group" aria-label="Built for"></span></div>
-              <div class="field"><span>Detail</span><span class="opts" id="new-detail" role="group" aria-label="Detail"></span></div>
-              <p class="xs mu">Saved with the model and used to fill its Export tab. It does not change how the team builds it.</p>
-            </div>
-            <div class="row between">
-              <div class="row new-opts">
-                <button class="btn" data-act="new-ref"><svg class="ic" aria-hidden="true"><use href="#i-photo"/></svg>Reference image</button>
-                <button class="btn" data-act="new-size"><svg class="ic" aria-hidden="true"><use href="#i-ruler"/></svg>Size</button>
-                <button class="btn" data-act="new-budget"><svg class="ic" aria-hidden="true"><use href="#i-coin"/></svg>Budget</button>
-                <div class="pop" id="new-pop" role="dialog" aria-label="Model option"></div>
               </div>
-              <button class="btn primary lg" data-act="start">Start<kbd>Ctrl Enter</kbd></button>
             </div>
-            <div class="attach-chips new-refs" id="new-refs"></div>
+            <div class="fold" id="fold-log"><button data-act="fold"><svg class="ic chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>Tool calls and log<span class="r" id="log-n"></span></button><div class="fb" id="activity"></div></div>
           </div>
-          <div class="lbl">Try one</div>
-          <div class="row wrap">
-            <button class="btn" data-act="example">A desk lamp with a hinged arm</button>
-            <button class="btn" data-act="example">A ceramic mug with a thick handle</button>
-            <button class="btn" data-act="example">A tall bookshelf with five shelves</button>
-            <button class="btn" data-act="example">A rocking chair with curved rails</button>
-          </div>
-          <div class="row between sub"><span class="h">Recent models</span><button class="link" data-go="models">View all</button></div>
-          <div class="mgrid three" id="recent"></div>
-        </div>
-        <div class="card team-card">
-          <div class="card-h"><span class="h">Your team</span><span class="xs mu" id="team-free">8 agents</span></div>
-          <div class="team" id="team"></div>
-          <p class="xs mu">Hange takes your description at the front desk, Armin writes the spec, Pieck plans the parts, and the rest of the studio takes it from there.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Models -->
-    <section class="screen page" data-screen="models">
-      <div class="page-h"><h1>Models</h1><button class="btn primary" data-go="new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New model</button></div>
-      <div class="filters row wrap"><input type="text" id="models-q" placeholder="Filter by name" aria-label="Filter models by name"><span class="opts" id="models-kinds" role="group" aria-label="Kind"></span></div>
-      <div class="mgrid" id="models-grid"></div>
-    </section>
-
-    <!-- Shots: every picture of every model -->
-    <section class="screen page" data-screen="shots">
-      <div class="page-h"><div><h1>Shots</h1><p class="mu sub-lead">Every review render, close-up and before / after of every model and version.</p></div><span class="opts" id="shots-filter" role="group" aria-label="Kind of picture"></span></div>
-      <div id="shots-list"></div>
-    </section>
-
-    <!-- Parts library -->
-    <section class="screen page" data-screen="parts">
-      <div class="page-h"><h1>Parts library</h1><span class="mu">Reusable parts Historia has saved from earlier models</span></div>
-      <div class="mgrid" id="parts-grid"></div>
-    </section>
-
-    <!-- Activity -->
-    <section class="screen page" data-screen="activity">
-      <div class="page-h"><h1>Activity</h1><label class="row"><svg class="ic mu" aria-hidden="true"><use href="#i-filter"/></svg><select id="f-agent" aria-label="Filter by agent"></select></label></div>
-      <div class="card list" id="activity-list"></div>
-    </section>
-
-    <!-- Settings -->
-    <section class="screen page" data-screen="settings">
-      <div class="page-h"><h1>Settings</h1></div>
-      <div class="settings">
-        <div class="card set">
-          <div class="h">Budget</div>
-          <label class="field"><span>Daily limit</span><span class="row"><span class="mu">$</span><input type="number" id="set-daily" min="0" step="0.5" aria-label="Daily limit in dollars"></span></label>
-          <label class="field"><span>Per model</span><span class="row"><span class="mu">$</span><input type="number" id="set-model" min="0" step="0.5" aria-label="Per model limit in dollars"></span></label>
-          <p class="xs mu">The run stops and Hange asks you before going over either limit. A model's own Budget, set when you start it, replaces the per-model limit for that model.</p>
-        </div>
-        <div class="card set">
-          <div class="h">Blender</div>
-          <label class="field"><span>Blender path</span><input type="text" id="set-blender-path" placeholder="Found automatically" aria-label="Blender path"></label>
-          <div class="field"><span>Status</span><span class="row"><span class="sq s-idle" id="set-blender-sq"></span><span id="set-blender">Not checked yet</span></span></div>
-          <p class="xs mu">Leave the path empty to use the newest Blender installed.</p>
-        </div>
-        <div class="card set">
-          <div class="h">Notifications</div>
-          <label class="field check"><span>Windows notification when a version is ready or a question waits</span><input type="checkbox" id="set-notify" checked></label>
-          <div class="field"><span>This browser</span><span class="row"><span class="sq s-idle" id="set-notify-sq"></span><span id="set-notify-state">Not asked yet</span></span></div>
-          <p class="xs mu">They come only while this page is open in a tab, and only when you are looking at another window.</p>
-        </div>
-        <div class="card set">
-          <div class="h">Exports</div>
-          <label class="field"><span>Send-to folder</span><input type="text" id="set-export-folder" placeholder="C:\Users\you\Documents\Game\Assets" aria-label="Send-to folder"></label>
-          <p class="xs mu">"Send to folder" in a model's Export tab copies that export here.</p>
-        </div>
-        <div class="card set">
-          <div class="h">Updates</div>
-          <label class="field check"><span>Check for updates</span><input type="checkbox" id="set-updates" checked></label>
-          <div class="field"><span>Version</span><span class="row"><span class="sq s-idle" id="set-update-sq"></span><span id="set-update">Not checked yet</span></span></div>
-          <div class="row"><button class="btn sm" data-act="update-check">Check now</button><button class="btn sm primary" data-act="update-now" id="set-update-now" hidden>Update now</button></div>
-          <p class="xs mu">ModelGen asks GitHub for its newest release when it starts and every few hours. Only the version number is read. Updating keeps your models, parts library and settings.</p>
-        </div>
-        <div class="card set">
-          <div class="h">ModelGen</div>
-          <div class="row"><button class="btn sm" data-act="restart">Restart ModelGen</button></div>
-          <p class="xs mu">Starts ModelGen fresh; this page reconnects by itself. ModelGen also stops by itself a little after you close its page, once no build is running.</p>
-        </div>
-        <div class="card set">
-          <div class="h">Appearance</div>
-          <div class="field"><span>Theme</span><span class="row seg-ctl"><label><input type="radio" name="theme" value="dark">Dark</label><label><input type="radio" name="theme" value="light">Light</label></span></div>
-        </div>
-        <div class="card set">
-          <div class="h">Studio floor</div>
-          <label class="field check"><span>Station labels</span><input type="checkbox" id="set-labels" checked></label>
-          <label class="field check"><span>Studio life: free agents take breaks and visit each other</span><input type="checkbox" id="set-life" checked></label>
-          <p class="xs mu">These apply to the studio floor in the Build tab. Studio life starts off when your system asks for reduced motion.</p>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="status">
-    <div class="row grow" id="st-runs"></div>
-    <div class="row">
-      <span id="st-budget"></span>
-      <span id="st-blender"></span>
-      <span id="st-live"></span>
-      <span id="st-version"></span>
+          <footer class="pfoot" id="build-foot"></footer>
+        </section>
+        <section class="pane" id="p-export" data-pane="export" role="tabpanel" aria-label="Export">
+          <div class="pscroll" id="ex-side"></div>
+          <footer class="pfoot" id="ex-foot"></footer>
+        </section>
+      </aside>
+      <div class="runbar" id="runbar" role="status"></div>
+      <!-- the chat with Hange (js/chat.js): a column on the far right, the panel opens beside it -->
+      <aside id="chat" class="chat-panel" aria-label="Chat with Hange" hidden></aside>
+      <!-- drag handles: the rail, the right panel and the chat change width (app.js bindResize) -->
+      <div class="rz" data-rz="rail" role="separator" aria-orientation="vertical" aria-label="Resize the picture rail" tabindex="0" title="Drag to resize · double-click for the default width"></div>
+      <div class="rz" data-rz="side" role="separator" aria-orientation="vertical" aria-label="Resize the right panel" tabindex="0" title="Drag to resize · double-click for the default width"></div>
+      <div class="rz" data-rz="chat" role="separator" aria-orientation="vertical" aria-label="Resize the chat" tabindex="0" title="Drag to resize · double-click for the default width"></div>
     </div>
-  </footer>
 
-  <div class="cmdk" id="cmdk" role="dialog" aria-modal="true" aria-label="Command menu">
-    <div class="cmd-box">
-      <div class="cmd-in row"><svg class="ic mu" aria-hidden="true"><use href="#i-search"/></svg><input id="cmd-input" placeholder="Type a command or search" aria-label="Command"></div>
-      <div class="cmd-list" id="cmd-list"></div>
-      <div class="cmd-foot xs mu row"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
+    <!-- LIBRARY: Models, Parts and Shots -->
+    <div class="view" id="v-library">
+      <div class="lib">
+        <div class="lh">
+          <div class="ltabs" id="ltabs" role="tablist" aria-label="Library"></div>
+          <span class="grow"></span>
+          <label class="srch"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="text" id="lib-q" placeholder="Search models" aria-label="Search the library" dir="auto"></label>
+          <span class="menu-host"><button class="bt" data-act="lib-kind" id="lib-kind" aria-haspopup="true" aria-expanded="false"></button><div class="menu right" id="kindmenu" role="menu"></div></span>
+          <span class="menu-host"><button class="bt" data-act="lib-sort" id="lib-sort" aria-haspopup="true" aria-expanded="false"></button><div class="menu right" id="sortmenu" role="menu"></div></span>
+        </div>
+        <div id="lib-body"></div>
+      </div>
     </div>
+  </div>
+
+  <!-- overlays shared by every view -->
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="scrim" id="scrim"></div>
+  <div class="menu" id="mswitch" role="menu"></div>
+  <div class="menu" id="mmenu" role="menu"></div>
+  <div class="pop" id="health" role="dialog" aria-label="Connection and health"></div>
+  <div class="modal" id="keys" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+    <div class="dh"><b>Keyboard shortcuts</b><button class="ib" data-act="close-layer" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="keys"><span>Review, Build, Export (opens the panel)</span><span><kbd>Alt 1</kbd> <kbd>Alt 2</kbd> <kbd>Alt 3</kbd></span><span>Camera views (front, back, left, right, top, angle)</span><span><kbd>1</kbd>–<kbd>6</kbd></span><span>Previous / next version</span><span><kbd>,</kbd> <kbd>.</kbd></span><span>Accept / request changes</span><span><kbd>A</kbd> <kbd>C</kbd></span><span>New model (opens the chat)</span><span><kbd>N</kbd></span><span>Large view / full screen</span><span><kbd>V</kbd> <kbd>F</kbd></span><span>Studio floor labels / fit (floor open)</span><span><kbd>L</kbd> <kbd>F</kbd></span><span>Close the panel</span><span><kbd>Esc</kbd></span><span>Show or hide the chat</span><span><kbd>Ctrl \</kbd></span><span>Search and every command</span><span><kbd>Ctrl K</kbd></span><span>This list</span><span><kbd>?</kbd></span></div>
+  </div>
+  <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Shots"></div>
+  <aside class="drawer" id="inbox" aria-label="Inbox">
+    <div class="dh"><h3>Inbox</h3><button class="ib" data-act="close-layer" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="tabs2" id="itabs" role="tablist" aria-label="Inbox"></div>
+    <div class="ifilter" id="ifilter" hidden><label class="row"><svg class="ic mu" aria-hidden="true"><use href="#i-filter"/></svg><select id="f-agent" aria-label="Filter by team member"></select></label></div>
+    <div class="ilist" id="ilist"></div>
+  </aside>
+  <aside class="drawer wide" id="settings" aria-label="Settings">
+    <div class="dh"><h3>Settings</h3><button class="ib" data-act="close-layer" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="setw"><nav class="setnav" id="setnav" aria-label="Settings sections"></nav><div class="setb" id="setb"></div></div>
+  </aside>
+  <div class="cmdk" id="cmdk" role="dialog" aria-modal="true" aria-label="Search and commands">
+    <div class="ci"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="cmd-input" placeholder="Type a model, a picture, or a command" aria-label="Command" dir="auto"></div>
+    <div class="cl" id="cmd-list"></div>
   </div>
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Picture"></div>
 </div>
 
-<script src="js/cast.js?v=22"></script>
-<script src="js/stations.js?v=22"></script>
-<script src="js/studio.js?v=22"></script>
-<script src="js/panel.js?v=22"></script>
-<script src="js/app.js?v=22"></script>
+<script src="js/cast.js?v=23"></script>
+<script src="js/stations.js?v=23"></script>
+<script src="js/studio.js?v=23"></script>
+<script src="js/panel.js?v=23"></script>
+<script src="js/app.js?v=23"></script>
+<script src="js/chat.js?v=23"></script>
 <script>
   // The engine serves this page and live.js connects to it; ?demo=1 plays the scripted demo instead.
-  document.write('<script src="js/' + (/[?&]demo\b/.test(location.search) ? 'demo' : 'live') + '.js?v=22"><\/script>');
+  document.write('<script src="js/' + (/[?&]demo\b/.test(location.search) ? 'demo' : 'live') + '.js?v=23"><\/script>');
 </script>
 </body>
 </html>

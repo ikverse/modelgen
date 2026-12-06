@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import threading
+import uuid
 import webbrowser
 import zipfile
 from contextlib import asynccontextmanager
@@ -20,8 +21,9 @@ from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketD
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import (api_v1, config, db, director, export_presets, exporter, jobs, lifetime, pipeline, questions, runner,
-               settings_store, studio_state, talk, updater, uploads)
+from . import (api_v1, config, db, director, export_presets, exporter, jobs, lifetime, pipeline, questions, runlog,
+               runner, settings_store, studio_state, talk, updater, uploads)
+from .tools import blender
 from .tools.files import OutsideProject, ProjectFiles
 from .tools.library import Library, clean_name
 
@@ -112,6 +114,7 @@ async def lifespan(app):
     jobs.recover()  # a job from another program that was being built goes back in the queue
     jobs.api_key()  # made now, so a program can read it before its first call
     db.subscribe(_broadcast)
+    runlog.start()  # logs\<model>.log: a detailed log of every run
     updater.subscribe(_update_changed)
     ticker = asyncio.create_task(_ticker())
     checker = asyncio.create_task(updater.loop(asyncio.sleep))
@@ -128,6 +131,7 @@ async def lifespan(app):
             stopper.cancel()
         updater.unsubscribe(_update_changed)
         db.unsubscribe(_broadcast)
+        runlog.stop()
         _loop = None
 
 
@@ -206,16 +210,19 @@ def api_activity(agent: str | None = None, limit: int = 150):
 
 
 @app.get("/api/messages")
-def api_messages(limit: int = 60):
-    return db.messages(limit)
+def api_messages(limit: int = 60, project: str | None = None, before: int | None = None):
+    """Without project: the newest messages of every conversation (as before conversations were kept
+    per model). With project (a model's name, "draft:<id>", or "archive" for the messages from before
+    that): that conversation's, oldest first, {messages: [...]}."""
+    if project is None:
+        return db.messages(limit)
+    thread = None if project == "archive" else project
+    rows = db.messages(min(max(limit, 1), 500), project=thread, before=before)
+    return {"messages": [studio_state.chat_item(m) for m in rows]}
 
 
-def _chat_args(payload):
-    text = (payload.get("text") or "").strip()
-    attachments = [a for a in (payload.get("attachments") or []) if isinstance(a, str)]
-    if not text and not attachments:
-        raise HTTPException(400, "empty message")
-    options = payload.get("options") or {}
+def _clean_options(options):
+    options = options or {}
     clean = {}
     size = options.get("size") or {}
     if isinstance(size, dict):
@@ -238,13 +245,72 @@ def _chat_args(payload):
         clean["target"] = options["target"]
     if options.get("detail") in ("low", "game", "high"):
         clean["detail"] = options["detail"]
-    return text or "(see the attached image)", attachments, clean
+    return clean
+
+
+def _chat_args(payload):
+    text = (payload.get("text") or "").strip()
+    attachments = [a for a in (payload.get("attachments") or []) if isinstance(a, str)]
+    if not text and not attachments:
+        raise HTTPException(400, "empty message")
+    return text or "(see the attached image)", attachments, _clean_options(payload.get("options"))
+
+
+def _turn_args(payload):
+    """What a chat turn takes besides the text: the model or draft it belongs to, the part pointed at
+    and the version looked at."""
+    part = payload.get("part") if isinstance(payload.get("part"), dict) else None
+    try:
+        version = int(str(payload.get("version")).lstrip("v")) if payload.get("version") not in (None, "") else None
+    except ValueError:
+        version = None
+    draft = str(payload["draft"]) if payload.get("draft") else None
+    return {"project": payload.get("project") if not draft else None, "draft": draft, "part": part,
+            "version": version}
 
 
 @app.post("/api/chat")
 async def api_chat(payload: dict = Body(...)):
+    """One message to Hange about a model (project), in a new-model draft (draft), or with neither as
+    before. Returns the reply message with ok, and queued when a change waits for the build."""
     text, attachments, options = _chat_args(payload)
-    return await director.chat_turn(text, payload.get("project"), attachments=attachments, options=options)
+    msg = await director.chat_turn(text, attachments=attachments, options=options, **_turn_args(payload))
+    return {**msg, "ok": True}
+
+
+# --- drafts: a new model's conversation before the model exists ------------------------------
+
+@app.post("/api/drafts")
+def api_new_draft():
+    return {"draft": uuid.uuid4().hex[:12]}
+
+
+@app.post("/api/drafts/{draft}/start")
+def api_start_draft(draft: str, payload: dict = Body(default={})):
+    """Start building the model a draft's brief describes: create it with the draft's pictures and
+    options (and any given here), move the draft's messages to it and start the build."""
+    payload = payload or {}
+    thread = director.thread_of(draft=draft)
+    brief_card = director.last_brief(draft) or {}
+    title = str(payload.get("title") or brief_card.get("title") or "").strip()
+    request = str(payload.get("request") or brief_card.get("request") or "").strip()
+    if not title or not request:
+        raise HTTPException(409, "this draft has no brief yet")
+    if not blender.available():
+        raise HTTPException(409, f"Blender is not installed on this PC: {config.INSTALL_HINT}")
+    refs, options = director._pending(thread)
+    try:  # what Hange put on the brief card, where the person set nothing on the page
+        from_card = _clean_options({"size": brief_card.get("size"), "detail": brief_card.get("detail"),
+                                    "budget_usd": brief_card.get("budget")})
+    except HTTPException:
+        from_card = {}
+    options = {**from_card, **options, **_clean_options(payload.get("options"))}
+    created = db.create_project(title, request, options={"references": refs, **options})
+    name = created["name"]
+    db.move_thread(thread, name)
+    db.add_event("project_created", project=name, data={"title": created["title"], "draft": draft})
+    pipeline.start(name, request=request, on_done=director.report)
+    return {"project": name}
 
 
 @app.post("/api/agents/{agent}/chat")
@@ -255,23 +321,26 @@ async def api_agent_chat(agent: str, payload: dict = Body(...)):
     role = talk.role_of(agent)
     if not role or role == "director":
         raise HTTPException(404, "message the director in the main chat")
-    return await talk.chat(agent, text)
+    return await talk.chat(agent, text, project=payload.get("project"))
 
 
 @app.post("/api/answer")
 async def api_answer(payload: dict = Body(...)):
     """The person answers a question shown on the page: an agent's, the spending limit's, or the
-    director's 'accept this version?'."""
+    director's 'accept this version?'. {project, qid, choice} names the model and the question, so
+    the right one gets it when several wait; the older {agent, choice, id} still works."""
     agent, choice = payload.get("agent") or "", str(payload.get("choice") or "").strip()
+    project, qid = payload.get("project") or None, payload.get("qid") or payload.get("id")
     if not choice:
         raise HTTPException(400, "give an answer")
-    q = questions.answer(agent, choice, payload.get("id"))
+    accept_qid = bool(qid) and str(qid).startswith("accept-")
+    q = None if accept_qid else questions.answer(agent or None, choice, qid, project)
     if q:
         return {"ok": True, "question": q}
-    if talk.role_of(agent) == "director":
-        project = studio_state.current_project()
+    if talk.role_of(agent) == "director" or accept_qid:
+        project = project or studio_state.current_project()
         waiting = studio_state._accept_question(project)
-        if waiting:
+        if waiting and (not accept_qid or waiting["id"] == qid):
             if choice.lower().startswith("accept"):
                 _accept(project, waiting["version"])
                 return {"ok": True, "action": "accepted", "project": project, "version": waiting["version"]}
@@ -329,6 +398,20 @@ def api_save_settings(payload: dict = Body(...)):
     if payload.get("blender_path") and not out["blender_found"]:
         out["warning"] = "No Blender found at that path; ModelGen will look for it automatically instead."
     return out
+
+
+@app.get("/api/health")
+async def api_health(project: str | None = None):
+    """The health dot: Blender, ClaudeIn (asked now), today's and this model's spend, the version."""
+    await studio_state.probe_claudein()
+    return studio_state.health(project if project and db.get_project(project) else None)
+
+
+@app.post("/api/health/reconnect")
+async def api_health_reconnect(project: str | None = None):
+    """Ask ClaudeIn again (after the person started it, say)."""
+    await studio_state.probe_claudein()
+    return studio_state.health(project if project and db.get_project(project) else None)
 
 
 # --- updates ------------------------------------------------------------------------------
@@ -443,13 +526,57 @@ def api_accept(name: str, payload: dict = Body(...)):
 
 
 @app.post("/api/projects/{name}/stop")
-def api_stop(name: str):
-    """Stop the running build of this model now. What it built so far is kept."""
+def api_stop(name: str, payload: dict | None = Body(default=None)):
+    """Stop the running build of this model now. What it built so far is kept. queue: "keep" (the
+    default) keeps the changes queued meanwhile for the next build; "drop" removes them."""
     if not db.get_project(name):
         raise HTTPException(404, "no such project")
     if not pipeline.stop(name):
         raise HTTPException(409, "nothing is being built for this model")
+    if (payload or {}).get("queue") == "drop":
+        db.set_queue(name, [])
     return {"ok": True, "project": name}
+
+
+@app.post("/api/projects/{name}/queue/clear")
+def api_clear_queue(name: str):
+    """Drop the changes waiting for this model's build to end."""
+    if not db.get_project(name):
+        raise HTTPException(404, "no such project")
+    db.set_queue(name, [])
+    return {"ok": True, "queue": []}
+
+
+@app.post("/api/projects/{name}/next")
+def api_next(name: str, payload: dict | None = Body(default=None)):
+    """Build the next version from the ticked items of the change list (indices into
+    model.next.items), with the person's comments if any. No items: all of them, as "Build next
+    version" does. The review afterwards still judges every change the base version asked for."""
+    payload = payload or {}
+    if not db.get_project(name):
+        raise HTTPException(404, "no such project")
+    if pipeline.is_running(name):
+        raise HTTPException(409, "the team is still working on this model")
+    if not db.versions(name) or not pipeline.base_number(name):
+        raise HTTPException(409, "this model has no version to build on yet")
+    items = payload.get("items")
+    if items is not None and (not isinstance(items, list) or not all(isinstance(i, int) for i in items)):
+        raise HTTPException(400, "items must be a list of item numbers")
+    comments = str(payload.get("comments") or "").strip()
+    listed = (pipeline.next_changes(name) or {}).get("items") or []
+    chosen = listed if items is None else [listed[i] for i in items if 0 <= i < len(listed)]
+    if not chosen and not comments:
+        raise HTTPException(409, "nothing is ticked and no comments were given")
+    if comments:
+        # the person's own words make it a build of changes; the ticked items go with them
+        text = comments + ("".join(f"\n- {c['target']}: {c['text']}" for c in chosen) if chosen else "")
+        pipeline.start(name, changes=text, on_done=director.report)
+        db.add_message("user", comments, name)
+    else:
+        pipeline.start(name, next_version=True, on_done=director.report, only=items)
+    db.add_event("next_version_requested", project=name,
+                 data={"from": pipeline.base_number(name), "items": len(chosen), "comments": bool(comments)})
+    return {"ok": True, "project": name, "items": len(chosen)}
 
 
 RETRYABLE = ("failed", "stopped", "interrupted")
@@ -501,21 +628,80 @@ def api_revert(name: str, payload: dict = Body(...)):
     number = _version_arg(name, payload)
     if pipeline.is_running(name):
         raise HTTPException(409, "the team is still working on this model")
+    _not_pending(name, number)
     db.update_project(name, base_version=number)
     db.add_event("reverted", project=name, data={"version": number})
     return {"ok": True, "base_version": number}
 
 
+UNDO_S = 8          # how long a deleted version stays hidden, before it is removed, so it can be undone
+_deleting = {}      # (project, number): the timer that removes it
+
+
+def _later(seconds, fn):
+    """Run fn after this many seconds; returns something with cancel(). The tests replace it."""
+    timer = threading.Timer(seconds, fn)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+def _not_pending(name, number):
+    if (name, number) in pipeline.PENDING_DELETE:
+        raise HTTPException(409, f"v{number} is being deleted; undo the delete first")
+
+
 @app.post("/api/projects/{name}/versions/{number}/delete")
 def api_delete_version(name: str, number: int):
-    """Delete one version for good: its row and its folder. What it cost and the activity log stay.
-    If it was the accepted version or the one the next version starts from, that falls back to the
-    best version left. Refused while the model is being built."""
-    proj = db.get_project(name)
-    if not proj or not db.get_version(name, number):
+    """Delete one version: it is hidden now and removed after UNDO_S seconds unless undone. Refused
+    while the model is being built."""
+    if not db.get_project(name) or not db.get_version(name, number):
         raise HTTPException(404, "no such version")
     if pipeline.is_running(name):
         raise HTTPException(409, "the team is still working on this model; stop the build first")
+    key = (name, number)
+    if key not in pipeline.PENDING_DELETE:
+        pipeline.PENDING_DELETE.add(key)
+        _deleting[key] = _later(UNDO_S, lambda: _finish_delete(name, number))
+        db.add_event("version_delete_pending", project=name, data={"version": number})
+    return {"ok": True, "pending": True, "undo_seconds": UNDO_S}
+
+
+@app.post("/api/projects/{name}/versions/{number}/undo")
+def api_undo_delete(name: str, number: int):
+    key = (name, number)
+    if key not in pipeline.PENDING_DELETE:
+        raise HTTPException(404, "that version is not being deleted")
+    timer = _deleting.pop(key, None)
+    if timer:
+        timer.cancel()
+    pipeline.PENDING_DELETE.discard(key)
+    db.add_event("version_delete_undone", project=name, data={"version": number})
+    return {"ok": True}
+
+
+def _finish_delete(name, number):
+    """Remove a deleted version for good, once its undo time is over: its row and its folder. What it
+    cost and the activity log stay. If it was the accepted version or the one the next version
+    starts from, that falls back to the best version left."""
+    key = (name, number)
+    _deleting.pop(key, None)
+    if key not in pipeline.PENDING_DELETE:
+        return None   # undone meanwhile
+    try:
+        if pipeline.is_running(name):  # a build started meanwhile: keep it until that ends
+            _deleting[key] = _later(UNDO_S, lambda: _finish_delete(name, number))
+            return None
+        return _delete_version_now(name, number)
+    finally:
+        if key not in _deleting:
+            pipeline.PENDING_DELETE.discard(key)
+
+
+def _delete_version_now(name, number):
+    proj = db.get_project(name)
+    if not proj or not db.get_version(name, number):
+        return None
     folder = pipeline.version_dir(name, number)
     db.delete_version(name, number)
     if folder.is_dir():
@@ -542,6 +728,7 @@ def api_export(name: str, number: int):
     """One version packed for download: every export, the .blend and the renders."""
     if not db.get_version(name, number):
         raise HTTPException(404, "no such version")
+    _not_pending(name, number)
     folder = pipeline.version_dir(name, number)
     files = []
     for sub in ("exports", "game", "renders"):
@@ -571,6 +758,7 @@ async def api_export_with_options(name: str, number: int, payload: dict = Body(.
     export's record: {"id", "version", "preset", "created", "options", "files", "zip"}."""
     if not db.get_version(name, number):
         raise HTTPException(404, "no such version")
+    _not_pending(name, number)
     try:
         options = export_presets.fill(payload, settings_store.load().get("export_presets"))
     except ValueError as exc:
@@ -606,7 +794,8 @@ def api_export_zip(name: str, export_id: str):
 @app.post("/api/projects/{name}/exports/{export_id}/send")
 def api_export_send(name: str, export_id: str):
     """Copy one export's folder into the export folder from the settings."""
-    _export_folder(name, export_id)
+    number, _ = _export_folder(name, export_id)
+    _not_pending(name, number)
     try:
         dest = exporter.send(name, export_id)
     except ValueError as exc:
@@ -702,8 +891,8 @@ async def ws(socket: WebSocket):
                 except HTTPException as exc:
                     await queue.put({"type": "error", "text": exc.detail})
                     continue
-                task = asyncio.create_task(director.chat_turn(text, msg.get("project"), attachments=attachments,
-                                                              options=options))
+                task = asyncio.create_task(director.chat_turn(text, attachments=attachments, options=options,
+                                                              **_turn_args(msg)))
                 _tasks.add(task)  # keep a reference until it finishes
                 task.add_done_callback(_tasks.discard)
             elif msg.get("type") == "status":

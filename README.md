@@ -56,24 +56,30 @@ running (model, version, step, progress) and every model waiting for you; a clic
 
 The open model's 3D view fills the centre. Left of it, the picture strip holds the selected
 version's renders, close-ups and a before / after against the version before it: click one to see
-it large, *Back to 3D* to return. Under it are the versions with their score. On the right are five
-tabs: **Review**, **Build**, **Export**, **Shots** and **Brief** (Alt 1 to 5). The tabs follow the
-model by themselves: Build when a build starts, Review when a version gets its score, Export when you
-accept. Each tab shows a dot when it is working, needs you, is done or stopped.
+it large, *Back to 3D* to return. Under it are the versions with their score. On the far right is the
+chat with Hange, always open as a column (Ctrl \\ hides or shows it). Between the viewer and the
+chat sits one panel for **Review**, **Build** or **Export** (the modes in the top bar, Alt 1 to 3).
+The chips under the chat's header open or close it, each with a dot when that mode is working,
+needs you, is done or stopped, and *Shots* and *About* open the picture grid and the model's
+details. Cards in the chat (*Open the review*, a build's progress, *Change the settings*) open the
+panel on the right mode; ✕ or Esc closes it, and the viewer takes the room back. The modes follow
+the model by themselves and open the panel: Build when a build starts, Review when a version gets
+its score, Export when you accept. On a window narrower than 1400 px the panel floats over the
+viewer's edge.
 
 The team works as nine characters on the studio floor. Hange (the director) is at the front desk,
 Armin writes the spec, Pieck plans the parts, up to four Erens build parts at once, Mikasa assembles,
 Reiner does the materials, Jean adds the motion from the Motion booth, Annie renders and reviews, and
 Historia keeps the parts library.
 
-- **Chat with Hange**: the round button at the viewer's corner opens it (Ctrl \\). Describe what you
+- **Chat with Hange**: the column on the right (Ctrl \\ hides or shows it). Describe what you
   want, in English or Egyptian Arabic. Hange asks at most two questions, then starts. The photo
   button (or pasting an image) attaches a reference image the team looks at. "@Annie why is the
   score low?" asks Hange about one team member. The chat shows the open model's messages; *All
   models* shows everything.
-- **Questions** open the chat by themselves when someone needs you: a team member blocked by a
-  choice only you can make, the spending limit, or "accept this version?" at the end. The button's
-  badge, the top bar's *Needs you* and the bottom bar show it too. An agent's question waits nine
+- **Questions** show in the chat when someone needs you: a team member blocked by a choice only you
+  can make, the spending limit, or "accept this version?" at the end. The Review chip's dot and the
+  Inbox show it too. An agent's question waits nine
   minutes, then the agent decides itself.
 - **Notifications**: when a version is ready or a question waits while you are in another window,
   Windows shows a notification (the browser asks once). Only while the page is open; switch it off

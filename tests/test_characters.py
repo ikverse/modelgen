@@ -1062,8 +1062,8 @@ def test_the_tools_faults_are_told_to_the_person_as_could_not_be_made(monkeypatc
         "tool_faults": ["the boots garment makes low shoes."], "best": 2,
         "rounds": [{"version": 1, "score": 60}, {"version": 2, "score": 74}, {"version": 3, "score": 72}]})
     text = db.messages()[-1]["text"]
-    assert "Could not be made with the current tools: the boots garment makes low shoes." in text
-    assert "v1 60 → v2 74 → v3 72" in text and "v2 scored best" in text
+    assert "**Can't fix yet:** the boots garment makes low shoes" in text
+    assert "72/100 (v2 was 74)" in text and "v2, which scored best" in text
 
 
 class _Made:

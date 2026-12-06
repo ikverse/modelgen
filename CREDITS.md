@@ -27,3 +27,9 @@ The 3D viewer uses three.js (https://threejs.org, MIT license; its license file 
 The sheet paths added in 1.4.0 (buildings, scenes, vehicles, creatures, furniture, props, devices)
 ship no downloaded models, textures or pictures: every shape and material is made by ModelGen's own
 code, and the tree species, building styles and vehicle types are tables of plain numbers.
+
+## Fonts
+
+| Font | Folder | Source | License |
+|---|---|---|---|
+| Inter 4.1 (variable) | `map\fonts\` | https://github.com/rsms/inter | SIL Open Font License 1.1 (see `map\fonts\Inter-LICENSE.txt`) |

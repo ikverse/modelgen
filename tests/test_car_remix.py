@@ -183,10 +183,11 @@ def test_a_car_request_goes_to_the_generator_and_anything_else_to_the_agents(cat
     from modelgen import config, db, pipeline
     car = db.create_project("red suv", "a red 90s SUV")["name"]
     mug = db.create_project("mug", "a ceramic mug")["name"]
-    assert pipeline.uses_remix(car) and not pipeline.uses_remix(mug)
     get = config.get
-    monkeypatch.setattr(config, "get", lambda s, k, d=None: "agents" if (s, k) == ("cars", "generator") else get(s, k, d))
-    assert not pipeline.uses_remix(car)
+    for generator in ("remix", "agents"):  # whatever config.yaml says on this PC
+        monkeypatch.setattr(config, "get", lambda s, k, d=None, g=generator:
+                            g if (s, k) == ("cars", "generator") else get(s, k, d))
+        assert pipeline.uses_remix(car) == (generator == "remix") and not pipeline.uses_remix(mug)
 
 
 @pytest.mark.blender

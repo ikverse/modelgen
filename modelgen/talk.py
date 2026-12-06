@@ -122,12 +122,18 @@ def work_summary(name, project=None):
     }
 
 
-async def chat(agent_id, text, query_fn=None):
-    """The person messages one team member directly. Stores both messages and returns the reply."""
+async def chat(agent_id, text, query_fn=None, project=None):
+    """The person messages one team member directly about a model (project; the newest one when none
+    is named). Stores both messages and returns the reply; for one of the person's own models both
+    also land in that model's conversation, the reply with meta.agent."""
     role = role_of(agent_id)
     if not role or role == "director":
         raise ValueError("message the director in the main chat")
-    project = _latest_project()
+    project = project if project and db.get_project(project) else _latest_project()
+    in_thread = bool(project) and not db.project_client(project)
+    member = CAST[role].lower()
+    if in_thread:
+        db.add_message("user", text, project, meta={"agent": member})
     db.add_agent_message(agent_id, "you", text, project)
     history = "\n".join(f"{'Person' if m['role'] == 'you' else 'You'}: {m['text']}"
                         for m in db.agent_messages(agent_id, 12))
@@ -143,4 +149,6 @@ async def chat(agent_id, text, query_fn=None):
                                  caps=config.caps("talk"), seat=agent_id if role == "builder" else None,
                                  query_fn=query_fn)
     reply = res.text.strip() if res.ok and res.text.strip() else FALLBACK.format(error=res.error or "no reply")
+    if in_thread:
+        db.add_message("agent", reply, project, meta={"agent": member})
     return db.add_agent_message(agent_id, "agent", reply, project)

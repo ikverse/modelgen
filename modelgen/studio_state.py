@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import __version__, budget, config, db, pipeline, questions, runner, settings_store, talk
+from .colours import name_hex
 from .tools import agent_tools as at
 from .tools.library import Library
 
@@ -377,7 +378,8 @@ def _verdict(review):
             + [{"id": f"S{s['id']}", "name": f"{s['axis']} {s['min']:g} to {s['max']:g} m",
                 "mark": "present" if s.get("credit") == 1.0 else "judged" if s.get("credit") is None else "off",
                 "built": s.get("built")} for s in sizes]
-            + [{"id": f"C{c['id']}", "name": c["hex"], "mark": "present" if c.get("credit") == 1.0 else "off",
+            + [{"id": f"C{c['id']}", "name": name_hex(c["hex"]), "hex": c["hex"],
+                "mark": "present" if c.get("credit") == 1.0 else "off",
                 "built": c.get("built")} for c in colours],
             "measured_score": review.get("measured_score"), "reviewers": review.get("reviewers"),
             "spread": review.get("spread") or {}}
@@ -396,6 +398,29 @@ def _landed(v, before):
             out.append({"text": c.get("short") or c.get("change") or c.get("parameter") or "", "landed": bool(m.get("landed")),
                         "version": f"v{before['number']}"})
     return out
+
+
+def _bases(project):
+    """{version: the version its build started from}, from the builds that recorded it (their
+    build_started event's base, pipeline.base_number at the time)."""
+    out, base = {}, None
+    for e in db.events_of(["build_started", "version_started"], project=project, limit=2000):
+        if e["kind"] == "build_started":
+            base = e["data"].get("base")
+        elif base and e["data"].get("version"):
+            out[e["data"]["version"]] = base
+    return out
+
+
+def _before(rows, n, bases):
+    """The version whose review asked for the changes version n is measured against: the one its build
+    started from; for a build that did not record it, the newest earlier version with changes."""
+    base = bases.get(n)
+    if base:
+        found = next((r for r in rows if r["number"] == base), None)
+        if found:
+            return found
+    return next((r for r in reversed(rows) if r["number"] < n and (r.get("review") or {}).get("changes")), None)
 
 
 def _thumb(project, number):
@@ -543,11 +568,12 @@ def versions(project, rubric=None):
     proj = db.get_project(project)
     rows = db.versions(project)
     phases = db.events_of(["phase"], project=project, limit=30)
+    bases = _bases(project)
     out = []
     for v in reversed(rows):
         n = v["number"]
         folder = pipeline.version_dir(project, n)
-        before = next((r for r in reversed(rows) if r["number"] < n and (r.get("review") or {}).get("changes")), None)
+        before = _before(rows, n, bases)
         exports = folder / "exports"
         downloads = {p.suffix[1:]: _stamped(project, p) for p in sorted(exports.iterdir())
                      if p.suffix in (".glb", ".fbx", ".obj", ".stl")} if exports.is_dir() else {}
@@ -581,8 +607,113 @@ def versions(project, rubric=None):
             "live": live(project, n) if state == "building" else None,
             "game": game, "path": _path(project, n),
             "pictures": pictures(project, n), "created": v["created"],
+            "pending_delete": (project, n) in pipeline.PENDING_DELETE,
         })
+        if v.get("review") and v["review"].get("score") is not None:
+            out[-1]["plain"] = plain_review(project, v, rows, rubric, before)
     return out
+
+
+# --- the review in plain words ------------------------------------------------------------------
+
+def _first_sentence(text):
+    text = " ".join(str(text or "").split())
+    for stop in (". ", "! ", "? "):
+        i = text.find(stop)
+        if 0 < i < 240:
+            return text[:i + 1]
+    return text if len(text) <= 240 else text[:239].rsplit(" ", 1)[0] + "…"
+
+
+def _feature_picture(project, number, review, item):
+    """The close-up of the feature a change is about (feature_NN.png, numbered like judge.feature_boxes),
+    or None."""
+    try:
+        from . import judge
+        folder = pipeline.version_dir(project, number)
+        acc = review.get("acceptance") or {}
+        listing = acc.get("list") or {}
+        saved = judge.saved_features(folder) or {}
+        item = str(item or "")
+        if not item or item[0] not in "FSC" or not listing:
+            return None
+        if item[0] == "F":
+            fid = int(item[1:])
+        else:
+            rows = acc.get("sizes" if item[0] == "S" else "colours") or []
+            fid = next((r.get("feature") for r in rows if str(r.get("id")) == item[1:]), None)
+        boxes = judge.feature_boxes(listing, saved.get("mapping") or acc.get("mapping"), saved.get("rows") or [])
+        i = next((k for k, b in enumerate(boxes, 1) if b.get("feature") == fid), None)
+        path = folder / "renders" / f"feature_{i:02d}.png" if i else None
+        return _rel(project, path) if path and path.is_file() else None
+    except Exception:  # an older or partial version: no close-up
+        return None
+
+
+def plain_review(project, v, rows=None, rubric=None, before=None):
+    """One reviewed version in plain words for the page (contract "plain review"): the score against
+    the pass mark and the two other pass rules, the trend, one sentence, what got better since the
+    version its build started from, what is wrong and fixable (with close-ups), what the builders
+    cannot do yet, what the next version asks for, and the details folded away."""
+    rows = rows if rows is not None else db.versions(project)
+    rubric = rubric or at.load_rubric()
+    review, checks = v["review"], v.get("checks") or {}
+    n = v["number"]
+    pass_score = float(config.get("loop", "pass_score", 78))
+    gates = checks.get("gates") or {}
+    gate_names = {g["id"]: g["name"] for g in rubric.get("gates", [])}
+    failed = [gate_names.get(k, k.replace("_", " ").capitalize()) for k, g in gates.items() if not g.get("pass", True)]
+    acc = review.get("acceptance") or {}
+    feats = (acc.get("list") or {}).get("features") or []
+    marks = acc.get("marks") or {}
+    missing = [name_hex(f["name"]) for f in feats if f.get("must", True)
+               and (marks.get(str(f["id"])) or marks.get(f["id"])) == "missing"]
+    rules = [{"key": "score", "text": f"Score {pass_score / 10:.1f} or more", "ok": review["score"] >= pass_score},
+             {"key": "checks", "text": "Every automatic check passes", "ok": not failed, "failed": failed},
+             {"key": "features", "text": "Every must-have feature is there", "ok": not missing, "missing": missing}]
+    trend = [{"version": r["number"], "score": round(r["score"] / 10, 1)} for r in rows
+             if r["number"] <= n and r.get("score") is not None and r.get("review")]
+    verdict = review.get("verdict") or {}
+    landed = _landed(v, before)
+    changes = review.get("changes") or []
+    earlier = [r for r in rows if r["number"] < n and r.get("review")]
+    fixable = []
+    for i, c in enumerate(changes):
+        key = (c.get("target"), c.get("parameter"))
+        asked = sum(1 for r in earlier if any((x.get("target"), x.get("parameter")) == key
+                                              for x in (r["review"].get("changes") or [])))
+        fixable.append({"i": i, "target": c.get("target"),
+                        "short": name_hex(c.get("plain") or pipeline._short_of(c)),
+                        "text": name_hex(c.get("plain_change") or pipeline._change_text(c)),
+                        "picture": _feature_picture(project, n, review, c.get("item")), "asked": asked})
+    nxt = pipeline.next_changes(project, None if n == pipeline.base_number(project) else n) or {}
+    sent = {(it["target"], it["text"]) for it in nxt.get("items") or []}
+    for f, c in zip(fixable, changes):  # false: no team member takes this kind of change, so the next build drops it
+        f["sent"] = (c.get("target"), pipeline._change_text(c)) in sent
+    if review.get("kind"):
+        from .tools import review as review_kinds
+        names = {c["id"]: c["name"] for c in review_kinds.criteria(review["kind"])}
+    else:
+        names = {c["id"]: c["name"] for c in rubric["criteria"]}
+    return {
+        "score": round(review["score"] / 10, 1), "pass": round(pass_score / 10, 1), "passed": bool(v.get("passed")),
+        "rules": rules, "trend": trend,
+        "sentence": name_hex(_first_sentence(review.get("summary"))), "why": name_hex(verdict.get("why") or ""),
+        "better": {"base": before["number"] if before else None,
+                   "items": [name_hex(x["text"]) for x in landed if x["landed"]]},
+        "fixable": fixable,
+        "limits": [{"short": name_hex(pipeline._cut(str(f))), "text": name_hex(str(f))}
+                   for f in review.get("tool_faults") or verdict.get("kit_gaps") or []],
+        "next": {"version": db.highest_version_number(project) + 1,
+                 "items": [{"i": i, "target": it["target"], "short": name_hex(it["short"]),
+                            "text": name_hex(it["text"]), "auto": it["auto"]}
+                           for i, it in enumerate(nxt.get("items") or [])]},
+        "details": {"scores": [{"name": names.get(k, k.replace("_", " ").capitalize()), "value": round(float(s), 1)}
+                               for k, s in (review.get("scores") or {}).items()],
+                    "checks": [{"name": gate_names.get(k, k.replace("_", " ").capitalize()), "ok": bool(g.get("pass")),
+                                "text": name_hex(g.get("detail") or "")} for k, g in gates.items()],
+                    "notes": name_hex(review.get("summary") or "")},
+    }
 
 
 def _status_word(proj):
@@ -612,6 +743,7 @@ def model(project, selected=None):
             "accepted": f"v{proj['accepted_version']}" if proj.get("accepted_version") else None,
             "request": proj.get("request", ""), "options": proj.get("options") or {}, "versions": vs,
             "next": pipeline.next_changes(project),
+            "queue": db.queue(project),
             "brief": brief(project, int(pick[1:]) if pick else None)}
 
 
@@ -713,18 +845,24 @@ def activity(agent=None, limit=150):
     return rows
 
 
-def chat(limit=300):   # enough for each model's own talk: the page shows one model's messages at a time
-    out = []
-    for m in db.messages(limit):
-        meta = m.get("meta") or {}
-        item = {"id": m["id"], "from": "you" if m["role"] == "user" else "hange", "text": m["text"],
-                "time": _clock(m["created"]), "at": m["created"], "project": m.get("project")}
-        if meta.get("attachments"):
-            item["attachments"] = [f"/uploads/{a}" for a in meta["attachments"]]
-        if meta.get("version"):
-            item["version"] = meta["version"]
-        out.append(item)
-    return out
+def chat_item(m):
+    """One message in the page's shape: the stored message (role as the page names it, meta) plus the
+    older fields (from, time, attachments as links, the version card)."""
+    meta = m.get("meta") or {}
+    item = {**db.public_message(m), "from": "you" if m["role"] == "user" else meta.get("agent") or "hange"
+            if m["role"] == "agent" else "hange", "time": _clock(m["created"]), "at": m["created"]}
+    if meta.get("attachments"):
+        item["attachments"] = [f"/uploads/{a}" for a in meta["attachments"]]
+    card = meta.get("card") or (meta["version"] if isinstance(meta.get("version"), dict) else None)
+    if card:
+        item["version"] = card
+    return item
+
+
+def chat(project=db.ALL, limit=300):
+    """One conversation's newest messages (a model's, "draft:<id>", or None for the archive); every
+    message when no conversation is named."""
+    return [chat_item(m) for m in db.messages(limit, project=project)]
 
 
 def settings():
@@ -734,18 +872,96 @@ def settings():
             "install": config.INSTALL_HINT}
 
 
+def own(project):
+    """A model the person made on the page (not one another program asked for through /v1)."""
+    return bool(project) and not db.project_client(project)
+
+
+def asks():
+    """Every open question on any of the person's models: the agents' (questions.OPEN) and Hange's
+    'accept this version?' of each model waiting on it."""
+    out = [{"qid": q["id"], "project": q["project"], "agent": q["agent"], "text": q["text"],
+            "options": q["options"][:4], "created": q["asked"]}
+           for q in questions.open_questions() if not q["project"] or own(q["project"])]
+    for p in db.list_projects():
+        if not own(p["name"]):
+            continue
+        q = _accept_question(p["name"])
+        if q:
+            out.append({"qid": q["id"], "project": p["name"], "agent": "director", "text": q["text"],
+                        "options": q["options"][:4], "created": q["asked"]})
+    return sorted(out, key=lambda q: q["created"] or "", reverse=True)
+
+
+def threads(open_asks=None):
+    """One conversation per model of the person's own, newest first: [{project, title, status, last,
+    last_at, waiting, building}]."""
+    open_asks = asks() if open_asks is None else open_asks
+    waiting = {q["project"] for q in open_asks}
+    last = db.last_messages()
+    out = []
+    for p in db.list_projects():
+        name = p["name"]
+        if not own(name):
+            continue
+        m = last.get(name)
+        text = " ".join((m["text"] if m else "").split())
+        out.append({"project": name, "title": p["title"], "status": p["status"],
+                    "last": text if len(text) <= 80 else text[:79] + "…", "last_at": m["created"] if m else p["created"],
+                    "waiting": name in waiting, "building": pipeline.is_running(name)})
+    return sorted(out, key=lambda t: t["last_at"] or "", reverse=True)
+
+
+CLAUDEIN = {"ok": None, "text": "ClaudeIn not checked yet", "at": None}
+
+
+async def probe_claudein(status_fn=None):
+    """Ask ClaudeIn how it is (its /status), the way every agent run reaches it, and remember the
+    answer for health(). status_fn: claudein_client.status, or a fake's in tests."""
+    try:
+        if status_fn is None:
+            import claudein_client
+            status_fn = claudein_client.status
+        d = await status_fn(app="modelgen")
+        version = (d or {}).get("version") or (d or {}).get("claudein_version")
+        CLAUDEIN.update(ok=True, text=f"ClaudeIn {version} · ready" if version else "ClaudeIn ready", at=db.now())
+    except Exception as exc:
+        from .claudein_query import NOT_RUNNING
+        unavailable = type(exc).__name__ == "ClaudeInUnavailable"
+        CLAUDEIN.update(ok=False, text=NOT_RUNNING if unavailable else f"ClaudeIn: {exc}", at=db.now())
+    return dict(CLAUDEIN)
+
+
+def health(project=None):
+    """The health dot: Blender, ClaudeIn (as last probed), what was spent today and on this model, and
+    the ModelGen version."""
+    exe = config.blender_path()
+    ver = config.blender_version(exe) if exe else None
+    spent = db.spend(project)
+    return {"blender": {"ok": bool(exe), "text": (f"Blender {ver} · ready" if ver else "Blender ready") if exe
+                        else f"Blender not installed: {config.INSTALL_HINT}"},
+            "claudein": {"ok": CLAUDEIN["ok"], "text": CLAUDEIN["text"]},
+            "spend": {"today": spent["today"], "model": spent["model"],
+                      "daily_limit": budget.limits(project)["daily_usd"]},
+            "version": __version__}
+
+
 def page_data(project=None, version=None):
     project = project if project and db.get_project(project) else current_project()
     spent = db.spend(project)
     lim = budget.limits(project)
     exe = config.blender_path()
     ver = config.blender_version(exe)
+    open_asks = asks()
     return {
         "project": project,
         "model": model(project, version) if project else None,
-        "models": models(),
+        "models": [m for m in models() if not m["client"]],
+        "threads": threads(open_asks),
+        "asks": open_asks,
+        "health": health(project),
         "parts": parts(),
-        "chat": chat(),
+        "chat": chat(project) if project else [],
         "spend": f"${spent['model']:.2f} this model" if project else "",
         "budget": f"Today ${spent['today']:.2f} of ${lim['daily_usd']:.2f}",
         "blender": (f"Blender {ver} · ready" if ver else "Blender ready") if exe else "Blender not installed",

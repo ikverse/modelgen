@@ -818,7 +818,8 @@ def test_the_end_of_build_report_says_the_build_is_over_and_carries_a_card(monke
     monkeypatch.setattr(runner, "query", fake("v1 scored 8.4.", captured=seen))
     msg = asyncio.run(director.report(name, {"ok": True, "version": 1, "score": 84.0, "passed": True}))
     assert '"building_now": false' in seen[-1]["prompt"]
-    assert msg["meta"]["version"]["number"] == 1 and msg["meta"]["version"]["title"] == "oak stool v1"
+    assert msg["meta"]["card"]["number"] == 1 and msg["meta"]["card"]["title"] == "oak stool v1"
+    assert msg["meta"]["version"] == 1 and msg["meta"]["cards"][0]["type"] == "version"
 
 
 def test_a_building_version_lists_its_live_views(monkeypatch):
@@ -859,13 +860,16 @@ def _second_version(name, score=70.0):
     db.finish_run(run, 0.25, turns=1)
 
 
-def test_deleting_a_version_removes_its_row_and_folder_and_moves_base_and_accepted(client):
+def test_deleting_a_version_removes_its_row_and_folder_and_moves_base_and_accepted(client, monkeypatch):
     name = scored_project(status="needs_changes", score=55.0, passed=False)
     _second_version(name)
     db.update_project(name, base_version=2, accepted_version=2, status="accepted")
     spent = db.spend(name)
+    timers = []   # the undo time passes when the test says so
+    monkeypatch.setattr(server, "_later", lambda s, fn: timers.append(fn) or type("T", (), {"cancel": lambda self: None})())
     r = client.post(f"/api/projects/{name}/versions/2/delete").json()
-    assert r["ok"] and r["base_version"] == 1
+    assert r == {"ok": True, "pending": True, "undo_seconds": 8} and db.get_version(name, 2)  # hidden, not gone yet
+    timers.pop()()
     assert db.get_version(name, 2) is None and not pipeline.version_dir(name, 2).exists()
     proj = db.get_project(name)
     assert proj["accepted_version"] is None and proj["status"] == "needs_changes" and proj["base_version"] == 1

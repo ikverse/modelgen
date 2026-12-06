@@ -33,8 +33,8 @@ def test_page_and_static_files_are_served(client):
         assert client.get(f"/static/{name}").status_code == 404
 
 
-def test_a_waiting_question_is_a_card_in_the_chat_and_a_line_in_the_strip():
-    """Runs the page's own app.js in Node (tests/page_asks.js)."""
+def test_page_asks_chat_keeps_one_conversation_per_model_and_answers_the_right_question():
+    """Runs the page's own chat.js in Node (tests/page_asks.js)."""
     import json, shutil, subprocess
     from pathlib import Path
     node = shutil.which("node")
@@ -44,12 +44,13 @@ def test_a_waiting_question_is_a_card_in_the_chat_and_a_line_in_the_strip():
                          timeout=60, encoding="utf-8")
     assert out.returncode == 0, out.stderr
     r = json.loads(out.stdout)
-    assert r["cards"] == 1 and r["afterReport"]  # once, after Hange's report, before your next message
-    assert r["buttons"] == 3 and r["changes"]
-    assert r["stripLines"] == 1 and r["stripPoints"] and r["stripText"]  # the strip points to that card
-    assert r["firstSentence"] == "v2 is ready with 7.1 / 10" and r["noQuestionAt"] == 3
-    assert r["earlyCards"] == 0 and r["earlyStrip"] == ""  # nothing until the chat has loaded
-    assert r["acceptIsMain"] and r["othersPlain"]  # Accept is the one main button
+    assert r["thread"] == "sofa" and not r["opensItself"]  # opens on the open model, never by itself
+    assert r["ownMessages"] and r["otherModelHidden"] and r["ownMessageShown"] and r["closedToast"]
+    assert r["questionButtons"] == 3 and r["oneCard"]
+    assert r["answer"] == {"project": "sofa", "qid": "q-7", "choice": "7 m"} and r["answeredShown"]
+    assert r["keptWhileTyping"] and r["swappedWhenEmpty"]  # never swaps while you type
+    assert r["briefStart"] and r["draftContext"] and r["startPosted"]
+    assert r["chatBody"] == {"project": "sofa", "part": {"name": "Seat cushion", "version": 3}, "text": "make it softer"}
 
 
 def test_chat_round_trip_stores_both_messages(client):
@@ -180,6 +181,9 @@ def test_what_a_new_model_is_built_for_is_kept_but_not_shown_to_the_director(cli
                             session_id="s", total_cost_usd=0.002, result=REPLY)
 
     monkeypatch.setattr(runner, "query", fake_query)
-    client.post("/api/chat", json={"text": "a mug", "options": {"target": "Unreal", "detail": "high", "budget_usd": 3}})
-    assert director._pending()[1] == {"target": "Unreal", "detail": "high", "budget_usd": 3.0}
+    draft = client.post("/api/drafts").json()["draft"]  # New opens a draft conversation: the options stay with it
+    client.post("/api/chat", json={"text": "a mug", "draft": draft,
+                                   "options": {"target": "Unreal", "detail": "high", "budget_usd": 3}})
+    assert director._pending(f"draft:{draft}")[1] == {"target": "Unreal", "detail": "high", "budget_usd": 3.0}
+    assert director._pending()[1] == {}  # nothing lands outside the draft
     assert "Unreal" not in seen["prompt"] and "budget_usd" in seen["prompt"]
