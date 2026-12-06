@@ -394,6 +394,9 @@ def _export(fmt, path, objs, opts, collision=False):
     no_materials = collision or opts["materials"] == "none"
     forward, upward = _axes(up)
     if fmt == "glb":
+        if not no_materials:
+            for mat in _used_materials(objs):
+                rig._true_sheen(mat)  # the exporter drops the sheen strength: carry it in the colour
         with _scaled(factor):
             bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=True,
                                       export_animations=moving, export_extras=True, export_yup=(up == "Y"),

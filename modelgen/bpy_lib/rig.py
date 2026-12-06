@@ -1486,6 +1486,8 @@ def _plain_materials():
     material its recorded colour, metal and roughness, any other material its best guess."""
     baked = _bake_channels()
     for mat in bpy.data.materials:
+        _true_sheen(mat)
+    for mat in bpy.data.materials:
         if "mg_base_color" not in mat.keys() or not mat.node_tree:
             continue
         bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
@@ -1507,6 +1509,28 @@ def _plain_materials():
     _plain_node_roughness()
     _flatten_emission_materials()
     return baked
+
+
+SHEEN_SHARE = 0.5  # sheen colour per unit of Blender's Sheen Weight, matched to the renders
+
+
+def _true_sheen(mat):
+    """Put the real sheen strength into the colour the GLB carries. Blender's glTF exporter writes the
+    Sheen Tint as the sheen colour and drops the Sheen Weight, so cloth of weight 0.3 went out at full
+    strength, and engines (three.js, game engines) drew dark cloth pale: navy jeans grey, a green sofa
+    mint. The tint becomes tint x weight x SHEEN_SHARE (engines draw sheen about twice as strong as
+    Blender), and mg_sheen records the weight, so the viewer knows the colour is already right."""
+    if not mat.node_tree or "mg_sheen" in mat.keys():  # done already: once only, or it would compound
+        return
+    for bsdf in (n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"):
+        weight, tint = bsdf.inputs.get("Sheen Weight"), bsdf.inputs.get("Sheen Tint")
+        if weight is None or tint is None or weight.is_linked or tint.is_linked or weight.default_value <= 0:
+            continue
+        w = float(weight.default_value)
+        k = w * SHEEN_SHARE
+        r, g, b, a = tuple(tint.default_value)
+        tint.default_value = (r * k, g * k, b * k, a)
+        mat["mg_sheen"] = w
 
 
 def _range_middle(sock):

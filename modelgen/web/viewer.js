@@ -18,13 +18,24 @@ const VIEWS = {
   front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0],
   top: [0, 1, 0.0001], bottom: [0, -1, 0.0001], iso: [-0.55, 0.45, 1],
 };
-// Exposures measured against the Blender renders of a can, a canal house and a car: at 1.0 dark
-// and mid colours came out about a stop darker than the renders.
+// The looks the Lighting menu offers. env: how strongly the surroundings light the model (they did
+// almost all of it at full strength, so every look came out flat and the same); sun: the key lamp
+// (fill and rim follow at Blender's 3 : 1 : 2), exposure against AgX. Studio was measured against
+// the Blender renders of a sofa, a car and an excavator (median brightness within about 10%);
+// Daylight is after Blender's outdoor studio (rig.add_outdoor_light): one warm sun and its blue
+// sky, the sky dimmer so it tints the shade without turning colours cold.
 const LIGHTS = {
-  studio: { exposure: 2.4, sun: 1.2, fill: 0 },
-  soft: { exposure: 2.75, sun: 0.35, fill: 0.9 },
-  contrast: { exposure: 2.05, sun: 2.6, fill: 0 },
+  studio: { exposure: 2.05, sun: 1.2, env: 0.7, sky: false },
+  daylight: { exposure: 1.5, sun: 4.5, env: 0.55, sky: true },
+  dramatic: { exposure: 1.8, sun: 3.85, env: 0.2, sky: false },
 };
+// A file from before ModelGen wrote the real sheen strength (Blender's exporter drops the Sheen
+// Weight and writes the full tint) gets its sheen at this share: three.js draws sheen about twice
+// as strong as Blender, and at full strength dark cloth turned pale (navy jeans grey, a green sofa
+// mint). Measured against the renders: the sofa (weight 0.45) matched at 0.3, the jeans (0.3) at
+// 0.12; 0.2 sits between. Newer files carry weight x 0.5 (rig._true_sheen) and mark their
+// materials with mg_sheen; they are drawn as they are.
+const OLD_SHEEN = 0.2;
 // Blender's renders use AgX with its "Punchy" look (rig._true_colour_exposure); three.js's AgX has
 // no look, so colours came out washed. Add the same look (power 1.35, saturation 1.4) after AgX's
 // curve, where Blender applies it.
@@ -46,17 +57,37 @@ function orbit(az, el) {
 // What shiny surfaces reflect: Blender's photo studio (rig.add_lights) rather than a bright room, a
 // dim grey world with its three soft lights (key front-left above, fill front-right low, rim
 // behind) as glowing panels. Metal then reads as grey metal with bright streaks, as in the renders.
-function studioEnvironment() {
+// k scales the whole studio: how strongly the surroundings light the model.
+function studioEnvironment(k) {
   const env = new THREE.Scene();
   env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.2, 0.208), side: THREE.BackSide })));
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2 * k, 0.2 * k, 0.208 * k), side: THREE.BackSide })));
   for (const [az, el, glow, size] of [[-45, 40, 4, 4], [50, 15, 1.5, 6.4], [160, 45, 3, 3.2]]) {
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(glow, glow, glow), side: THREE.DoubleSide }));
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(glow * k, glow * k, glow * k), side: THREE.DoubleSide }));
     panel.position.copy(orbit(az, el).multiplyScalar(6));
     panel.lookAt(0, 0, 0);
     env.add(panel);
   }
+  return env;
+}
+// Blender's outdoor sky (rig.add_outdoor_light): blue overhead, paling to the horizon, a grey-blue
+// ground below; the same stops, as sRGB colours from the bottom (0) to the top (1).
+const SKY = [[0, [0.62, 0.7, 0.8]], [0.49, [0.72, 0.8, 0.9]], [0.505, [0.78, 0.86, 0.95]], [0.62, [0.5, 0.68, 0.92]], [1, [0.24, 0.43, 0.82]]];
+function skyEnvironment(k) {
+  const geo = new THREE.SphereGeometry(10, 48, 24);
+  const pos = geo.attributes.position, colours = new Float32Array(pos.count * 3), c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) / 10 + 1) / 2;
+    let j = 1;
+    while (j < SKY.length - 1 && SKY[j][0] < t) j++;
+    const [t0, a] = SKY[j - 1], [t1, b] = SKY[j], f = THREE.MathUtils.clamp((t - t0) / (t1 - t0), 0, 1);
+    c.setRGB(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, THREE.SRGBColorSpace).multiplyScalar(k);
+    colours.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+  const env = new THREE.Scene();
+  env.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
   return env;
 }
 const BACKGROUNDS = { light: '#EDEDEA', dark: '#1F1F1F' };
@@ -270,9 +301,15 @@ export function createViewer(container) {
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(studioEnvironment(), 0.02).texture;
+  // each look's surroundings, made the first time it is picked
+  const envs = {};
+  const envFor = (name) => {
+    const l = LIGHTS[name];
+    if (!envs[name]) envs[name] = pmrem.fromScene(l.sky ? skyEnvironment(l.env) : studioEnvironment(l.env), 0.02).texture;
+    return envs[name];
+  };
   // Blender's studio (rig.add_lights): key front-left above, fill front-right low, rim behind,
-  // at the same angles and the same 3 : 1 : 2 balance.
+  // at the same angles and the same 3 : 1 : 2 balance. In daylight the key is the sun, alone.
   const sun = new THREE.DirectionalLight(0xffffff, 1.2);
   sun.position.copy(orbit(-45, 40));
   const keyFill = new THREE.DirectionalLight(0xffffff, 0.4);
@@ -280,8 +317,6 @@ export function createViewer(container) {
   const rim = new THREE.DirectionalLight(0xffffff, 0.8);
   rim.position.copy(orbit(160, 45));
   scene.add(sun, keyFill, rim);
-  const fill = new THREE.HemisphereLight(0xffffff, 0x444444, 0);
-  scene.add(fill);
 
   const persp = new THREE.PerspectiveCamera(40, 1, 0.001, 1000);
   persp.position.set(1, 0.8, 1.5);
@@ -755,17 +790,27 @@ export function createViewer(container) {
     lighting = LIGHTS[name] ? name : 'studio';
     const l = LIGHTS[lighting];
     renderer.toneMappingExposure = l.exposure * exposure;
+    scene.environment = envFor(lighting);
     sun.intensity = l.sun;
-    keyFill.intensity = l.sun / 3;   // Blender's key : fill : rim is 360 : 120 : 240
-    rim.intensity = l.sun * 2 / 3;
-    fill.intensity = l.fill;
+    if (l.sky) {
+      // front-left and high, so the side the camera starts on is sunlit (Blender's -100 left the
+      // front in blue shade, and a red car read pink)
+      sun.position.copy(orbit(-55, 48));
+      sun.color.setRGB(1, 0.96, 0.9, THREE.SRGBColorSpace);
+      keyFill.intensity = rim.intensity = 0;
+    } else {
+      sun.position.copy(orbit(-45, 40));
+      sun.color.set(0xffffff);
+      keyFill.intensity = l.sun / 3;   // Blender's key : fill : rim is 360 : 120 : 240
+      rim.intensity = l.sun * 2 / 3;
+    }
     return lighting;
   }
   function nextLighting() {
     const names = Object.keys(LIGHTS);
     return setLighting(names[(names.indexOf(lighting) + 1) % names.length]);
   }
-  function setExposure(x) { exposure = THREE.MathUtils.clamp(+x || 1, 0.2, 3); setLighting(lighting); return exposure; }
+  function setExposure(x) { exposure = THREE.MathUtils.clamp(+x || 1, 0.5, 2); setLighting(lighting); return exposure; }
 
   // ---- materials: display modes, section clipping, selection tint --------------------------
   const clay = new THREE.MeshStandardMaterial({ color: 0x9C9993, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
@@ -904,8 +949,9 @@ export function createViewer(container) {
   // ---- lengths ----------------------------------------------------------------------------
   let units = 'auto';
   function setUnits(u) { units = ['mm', 'cm', 'm'].includes(u) ? u : 'auto'; updateDims(); redrawMeasure(); return units; }
-  function formatLength(m) {
-    const u = units === 'auto' ? (m < 1 ? 'mm' : 'm') : units;
+  // unit: one to use for this length (several lengths read together share one), else the setting's
+  function formatLength(m, unit) {
+    const u = unit || (units === 'auto' ? (m < 1 ? 'mm' : 'm') : units);
     const n = u === 'mm' ? m * 1000 : u === 'cm' ? m * 100 : m;
     const s = n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2);
     return s + ' ' + u;
@@ -925,9 +971,11 @@ export function createViewer(container) {
     dimsBox.material.toneMapped = false;
     scene.add(dimsBox);
     const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
-    addLabel('dims', new THREE.Vector3(c.x, box.min.y, box.max.z), 'W ' + formatLength(s.x));
-    addLabel('dims', new THREE.Vector3(box.max.x, box.min.y, c.z), 'D ' + formatLength(s.z));
-    addLabel('dims', new THREE.Vector3(box.max.x, c.y, box.max.z), 'H ' + formatLength(s.y));
+    // the three sides in one unit, picked by the longest ("W 2.00 m, D 900 mm" read as mismatched)
+    const u = units === 'auto' ? (Math.max(s.x, s.y, s.z) < 1 ? 'mm' : 'm') : units;
+    addLabel('dims', new THREE.Vector3(c.x, box.min.y, box.max.z), 'W ' + formatLength(s.x, u));
+    addLabel('dims', new THREE.Vector3(box.max.x, box.min.y, c.z), 'D ' + formatLength(s.z, u));
+    addLabel('dims', new THREE.Vector3(box.max.x, c.y, box.max.z), 'H ' + formatLength(s.y, u));
   }
   function setDimensions(on) { dimsOn = !!on; updateDims(); return dimsOn; }
   function getDimensions() { const s = shownBox().getSize(new THREE.Vector3()); return { x: s.x, y: s.y, z: s.z }; }
@@ -1378,6 +1426,8 @@ export function createViewer(container) {
       // a can lid's rim; layout directions made white blotches). The baked roughness picture
       // already carries the brushed look.
       if (mat.anisotropy > 0) { mat.anisotropy = 0; mat.needsUpdate = true; }
+      // cloth sheen from a file that does not say its real strength (see OLD_SHEEN)
+      if (mat.sheen > 0 && mat.sheenColor && !(mat.userData && mat.userData.mg_sheen != null)) mat.sheenColor.multiplyScalar(OLD_SHEEN);
       // water and clear glass the file marks with a see-through strength: drawn as see-through at
       // that strength, not as refracting glass (small drops of that come out near black here)
       const alpha = mat.userData && mat.userData.mg_alpha;
