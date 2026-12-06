@@ -180,7 +180,7 @@ def test_a_request_for_a_paths_kind_is_built_from_its_sheet_with_no_team(faked):
     assert found["passed"] and found["gates"]["report_written"]["pass"] and found["gates"]["correct_size"]["pass"]
     assert faked["render"]["views"] == families.views("stub_box")
     assert jobs.source_of(name, 1) == "stub_box"
-    assert "built from its sheet by the stub box path" in db.messages()[-1]["text"]
+    assert "Tell me what to change on the stub box" in db.messages()[-1]["text"]
     assert not [r for r in db.runs() if r["agent"] in ("brief", "architect", "builder")]
 
 
@@ -282,7 +282,7 @@ def test_no_round_is_built_when_the_sheet_cannot_make_most_of_the_changes(faked)
     assert "can make 1 of the critic's 3 changes" in out["no_round"]
     asked = faked["prompts"][1][1]
     assert "1. shape: round the corners" in asked and "Answer each of the 3 numbered changes" in asked
-    assert "I stopped there" in db.messages()[-1]["text"]
+    assert "**Stopped:**" in db.messages()[-1]["text"]
     rows = [json.loads(line) for line in (config.data_dir() / sheet_paths.GAPS_FILE).read_text("utf-8").splitlines()]
     assert [(r["path"], r["source"]) for r in rows] == [("stub_box", "designer")] * 2
     assert rows[0]["text"] == "shape: round the corners (no corner field)" and rows[0]["version"] == 1
