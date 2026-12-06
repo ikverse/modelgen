@@ -410,5 +410,6 @@ async def run_agent(name, prompt, tools=(), *, project=None, version=None, doing
         db.add_event("run", project=project, agent=seat,
                      data={"doing": task_label, "ok": out.ok, "error": out.error, "cost_usd": out.cost_usd,
                            "turns": out.turns, "seconds": round(time.monotonic() - started, 1),
-                           "model": agent.model, "role": agent.seat, "version": version})
+                           "model": agent.model, "role": agent.seat, "version": version,
+                           "answer": (out.text or "")[:600]})
     return out

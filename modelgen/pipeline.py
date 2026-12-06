@@ -16,10 +16,11 @@ import random
 import re
 import shutil
 import time
+import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import budget, change_router, colours, config, db, families, judge, runner
+from . import budget, change_router, colours, config, db, families, judge, runlog, runner
 from . import paths as path_registry
 from .bpy_lib.shells import car_sheet
 from .tools import agent_tools as at
@@ -152,6 +153,7 @@ async def run(project, request=None, changes=None, on_done=None, next_version=Fa
         data["base"] = base_number(project)  # what this build's versions are measured against
     if project in SELECTED:
         data["only"] = len(SELECTED[project])
+    runlog.current.set(project)  # this build's Blender jobs go to this model's log
     began = db.add_event("build_started", project=project, data=data)
     clock = time.monotonic()
     try:
@@ -170,7 +172,8 @@ async def run(project, request=None, changes=None, on_done=None, next_version=Fa
     except Exception as exc:
         outcome = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         db.update_project(project, status="failed")
-        db.add_event("error", project=project, data={"text": outcome["error"]})
+        db.add_event("error", project=project, data={"text": outcome["error"],
+                                                     "traceback": traceback.format_exc()[-6000:]})
     keep = outcome.pop("keep", None)  # the version whose good parts the librarian keeps
     db.add_event("finished", project=project, data=outcome)
 
@@ -193,7 +196,8 @@ async def run(project, request=None, changes=None, on_done=None, next_version=Fa
             try:
                 await on_done(project, outcome)
             except Exception as exc:
-                db.add_event("error", project=project, data={"text": f"reporting failed: {exc}"})
+                db.add_event("error", project=project, data={"text": f"reporting failed: {exc}",
+                                                             "traceback": traceback.format_exc()[-6000:]})
 
     # the person gets the report while the librarian files the good parts: neither waits for the other
     await asyncio.gather(tell(), *([_keep_parts(project, keep)] if keep else []))

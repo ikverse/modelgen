@@ -21,8 +21,8 @@ from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketD
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import (api_v1, config, db, director, export_presets, exporter, jobs, lifetime, pipeline, questions, runner,
-               settings_store, studio_state, talk, updater, uploads)
+from . import (api_v1, config, db, director, export_presets, exporter, jobs, lifetime, pipeline, questions, runlog,
+               runner, settings_store, studio_state, talk, updater, uploads)
 from .tools import blender
 from .tools.files import OutsideProject, ProjectFiles
 from .tools.library import Library, clean_name
@@ -114,6 +114,7 @@ async def lifespan(app):
     jobs.recover()  # a job from another program that was being built goes back in the queue
     jobs.api_key()  # made now, so a program can read it before its first call
     db.subscribe(_broadcast)
+    runlog.start()  # logs\<model>.log: a detailed log of every run
     updater.subscribe(_update_changed)
     ticker = asyncio.create_task(_ticker())
     checker = asyncio.create_task(updater.loop(asyncio.sleep))
@@ -130,6 +131,7 @@ async def lifespan(app):
             stopper.cancel()
         updater.unsubscribe(_update_changed)
         db.unsubscribe(_broadcast)
+        runlog.stop()
         _loop = None
 
 

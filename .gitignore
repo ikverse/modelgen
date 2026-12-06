@@ -2,6 +2,7 @@
 projects/
 library/
 data/
+logs/
 car_examples/
 /*.jpg
 /install.log

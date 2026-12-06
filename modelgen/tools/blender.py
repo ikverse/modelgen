@@ -214,7 +214,15 @@ def _limit():
 
 def run_job(steps, open_blend=None, timeout=None, render=None, on_start=None):
     """Run the steps in one headless Blender process and wait for it. on_start(proc) is called
-    with the process as soon as it starts, so the caller can kill it (a stopped build does)."""
+    with the process as soon as it starts, so the caller can kill it (a stopped build does).
+    Each job is written to its model's run log (runlog)."""
+    result = _run_job(steps, open_blend, timeout, render, on_start)
+    from .. import runlog
+    runlog.blender_job(steps, result)
+    return result
+
+
+def _run_job(steps, open_blend, timeout, render, on_start):
     exe = config.blender_path()
     if not exe:
         return BlenderResult(ok=False, missing=True)
