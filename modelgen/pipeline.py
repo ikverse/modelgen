@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import budget, change_router, config, db, families, judge, runner
+from . import budget, change_router, colours, config, db, families, judge, runner
 from . import paths as path_registry
 from .bpy_lib.shells import car_sheet
 from .tools import agent_tools as at
@@ -781,12 +781,9 @@ async def _review_finished(project, out):
 def _report_library(project, outcome):
     """The chat message for a model made from a ready-made one: what it is and what can be asked next."""
     from . import director  # director imports this module
-    another = ("\"Build next version\" tries another ready-made model for the same request; " if outcome.get("more")
-               else "")
-    text = (f"v{outcome['version']} is ready. {outcome['summary']} It is a free ready-made model."
-            + verdict_words(outcome)
-            + f" {another}tell me a colour or a size to change it, or say \"build it from scratch\" for one built "
-            "by code from a sheet instead.")
+    another = "\"Build next version\" tries another one, or t" if outcome.get("more") else "T"
+    text = report_text(outcome, f"{another}ell me a colour or size to change, or say \"build it from scratch\".",
+                       source="a free ready-made model")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
@@ -1001,16 +998,12 @@ def _report_animal(project, outcome):
     """The chat message for an animal the animal path made: what it is and what can be asked next."""
     from . import director  # director imports this module
     if outcome.get("quadruped"):
-        tail = (" It is experimental: a smooth one-piece body on a four-legged skeleton with made-in-code walk and "
-                "idle clips, not a pack animal. Tell me what to change (size, horns, ears, colours) for the next "
-                "version.")
-        filled = outcome.get("assumed") or []
-        tail = (f" Values I chose: {'; '.join(filled[:8])}." if filled else "") + tail
+        text = report_text(outcome, "Tell me what to change (size, horns, ears, colours).",
+                           source="experimental four-legged body with walk and idle clips")
     else:
-        another = "\"Build next version\" tries the next closest pack animal; " if outcome.get("more") else ""
-        tail = (f" It is a free pack animal ({outcome.get('pack')}, CC0), not one the team built. {another}tell me a "
-                "colour or a size to change it, or say \"build it from scratch\" for the team.")
-    text = f"v{outcome['version']} is ready. {outcome['summary']}{verdict_words(outcome)}{tail}"
+        another = "\"Build next version\" tries the next closest one, or t" if outcome.get("more") else "T"
+        text = report_text(outcome, f"{another}ell me a colour or size to change, or say \"build it from scratch\".",
+                           source=f"a free pack animal ({outcome.get('pack')}, CC0)")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
@@ -1547,24 +1540,7 @@ async def _next_sheet_round(project, path, sheet, custom, out, rounds):
 def _report_sheet(project, outcome):
     """The chat message for a model a sheet path built: what it is and what can be asked next."""
     from . import director  # director imports this module
-    filled = outcome.get("assumed") or []
-    score = outcome.get("score")
-    wants = [str(c.get("change") or "").strip() for c in outcome.get("changes") or []]
-    faults = [str(f).strip().rstrip(".") for f in outcome.get("tool_faults") or [] if str(f).strip()]
-    rounds = [r for r in outcome.get("rounds") or [] if r.get("score") is not None]
-    best = outcome.get("best")
-    text = (f"v{outcome['version']} is ready. {outcome['summary']}"
-            + (f" Values I chose: {'; '.join(filled[:8])}." if filled else "")
-            + (" Rounds: " + " → ".join(f"v{r['version']} {r['score']:.0f}" for r in rounds) + "."
-               if len(rounds) > 1 else "")
-            + (f" v{best} scored best, so the next change builds on it." if best else "")
-            + (verdict_words(outcome) if outcome.get("verdict") or outcome.get("gaps") else
-               (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
-               + (" Could not be made with the current tools: " + "; ".join(faults) + "." if faults else "")
-               + (" Its first changes: " + "; ".join(w for w in wants[:3] if w)
-                  + ". \"Build next version\" makes them." if any(wants) else ""))
-            + (f" I stopped there ({outcome['no_round']})." if outcome.get("no_round") else "")
-            + f" Or tell me what to change on the {outcome.get('noun') or 'model'} for the next version.")
+    text = report_text(outcome, f"Tell me what to change on the {outcome.get('noun') or 'model'}.")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
@@ -1776,38 +1752,71 @@ async def _run_parts(project, sheet, assumed, note="", custom=()):
                                             "gates": found["gates"], "assumed": list(assumed or [])})
 
 
-def verdict_words(outcome):
-    """The one critic's verdict in plain words for the chat: the score and pass or fail with why,
-    the features the kit cannot build (known before the build), what the sheet will change next, and
-    what the kit makes wrong. "" for a version that was not reviewed."""
-    v = outcome.get("verdict")
-    gaps = [g for g in outcome.get("gaps") or []]
-    if not v:
-        return (" Not built by the current tools: " + "; ".join(gaps) + ".") if gaps else ""
+def _first_sentence(text, n=90):
+    """The first sentence of a text (two when the first is very short), cut to about n characters."""
+    parts = re.split(r"(?<=[.!?])\s+", " ".join(str(text or "").split()))
+    head = parts[0].rstrip(".")
+    if len(head) < 40 and len(parts) > 1:
+        head += "; " + parts[1][:1].lower() + parts[1][1:].rstrip(".")
+    return _cut(head, n)
+
+
+def _clause(text, n=60):
+    """The main clause of a text: before "rather than", "but", "because" or a colon, cut short."""
+    text = re.split(r"(?<=[.!?])\s+", " ".join(str(text or "").split()), maxsplit=1)[0]
+    head = re.split(r"\s+(?:rather than|but|because|instead of)\s+|:\s", text)[0]
+    return _cut(head.strip().rstrip("."), n)
+
+
+def report_text(outcome, ask, source=None):
+    """A finished build's chat message, short and in bullets: a bold header with the score, then
+    one short line each for what it is, the critic's view, what the tools cannot make yet and what
+    the next version changes, then what can be asked. The full review stays in Open review."""
+    n = outcome["version"]
+    v = outcome.get("verdict") or {}
     score = outcome.get("score")
-    out = (f" The critic scored it {score:.0f}/100 and it {'passes' if v.get('passed') else 'does not pass'}"
-           + (f" ({v.get('why')})" if not v.get("passed") and v.get("why") else "") + ".")
+    rounds = [r for r in outcome.get("rounds") or [] if r.get("score") is not None]
+    head = f"**v{n} is ready**"
+    if score is not None:
+        head += f" · {score:.0f}/100"
+        if len(rounds) > 1:
+            head += f" (v{rounds[-2]['version']} was {rounds[-2]['score']:.0f})"
+    if v:
+        head += " · passes" if v.get("passed") else " · does not pass"
+    what = re.sub(r",? (?:built|made) (?:from|by) [^:.]*", "", str(outcome.get("summary") or ""))
+    what = re.sub(r":\s+(\d[\d,]*) triangles[^.]*", r", \1 triangles", what)
+    bullets = [("What it is", _first_sentence(what)), ("Source", source)]
+    if v and not v.get("passed") and v.get("why"):
+        bullets.append(("Why not", _cut(str(v["why"]), 80)))
     if outcome.get("review"):
-        out += f" {outcome['review']}"
-    if gaps:
-        out += " Known before the build, the kit cannot make: " + "; ".join(gaps) + "."
-    kit = [g for g in v.get("kit_gaps") or [] if not any(g.endswith(f"{x}: the kit does not build it") for x in gaps)]
-    if kit:
-        out += " Kit gaps: " + "; ".join(str(g).rstrip(".") for g in kit[:6]) + "."
-    changes = [c.get("short") or c.get("change") for c in v.get("sheet_changes") or []]
-    if changes:
-        out += " Next sheet changes: " + "; ".join(changes[:4]) + ". \"Build next version\" makes them."
-    return out
+        bullets.append(("Critic", _first_sentence(outcome["review"])))
+    gaps = [str(g) for g in outcome.get("gaps") or []]
+    kit = [str(g) for g in v.get("kit_gaps") or []
+           if not any(str(g).endswith(f"{x}: the kit does not build it") for x in gaps)]
+    faults = [str(f) for f in outcome.get("tool_faults") or [] if str(f).strip()]
+    cannot = [_clause(f) for f in gaps + faults + kit][:2]
+    if cannot:
+        bullets.append(("Can't fix yet", "; ".join(cannot)))
+    changes = v.get("sheet_changes") or outcome.get("changes") or []
+    nxt = [s for s in ((c.get("short") or "").strip() or _clause(c.get("change"), 50) or _short_of(c)
+                       for c in changes) if s][:3]
+    if nxt:
+        bullets.append(("Next version", "; ".join(nxt)))
+    best = outcome.get("best")
+    if best and best != n:
+        bullets.append(("Builds on", f"v{best}, which scored best"))
+    if outcome.get("no_round"):
+        bullets.append(("Stopped", _cut(str(outcome["no_round"]), 80)))
+    lines = [head] + [f"- **{k}:** {t}" for k, t in bullets if t]
+    lines += ["", (f"Say \"Build next version\" to make those changes, or {ask[0].lower()}{ask[1:]}" if nxt else ask)
+              + " Full details are in Open review."]
+    return colours.name_hex("\n".join(lines))
 
 
 def _report_parts(project, outcome):
     """The chat message for a mechanism the part tools built: what it is and what can be asked next."""
     from . import director  # director imports this module
-    filled = outcome.get("assumed") or []
-    text = (f"v{outcome['version']} is ready. {outcome['summary']}"
-            + (f" Numbers I chose: {'; '.join(filled[:8])}." if filled else "")
-            + verdict_words(outcome)
-            + " Tell me what to change (a tooth count, a size, the speed) for the next version.")
+    text = report_text(outcome, "Tell me what to change (a tooth count, a size, the speed).")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
@@ -2331,23 +2340,7 @@ async def _clip_sheet(folder, project, n, count=4):
 def _report_character(project, outcome):
     """The chat message for a character the character path built: what it is and what can be asked next."""
     from . import director  # director imports this module
-    filled = outcome.get("assumed") or []
-    score = outcome.get("score")
-    wants = [str(c.get("change") or "").strip() for c in outcome.get("changes") or []]
-    faults = [str(f).strip().rstrip(".") for f in outcome.get("tool_faults") or [] if str(f).strip()]
-    rounds = [r for r in outcome.get("rounds") or [] if r.get("score") is not None]
-    best = outcome.get("best")
-    text = (f"v{outcome['version']} is ready. {outcome['summary']}"
-            + (f" Values I chose: {'; '.join(filled[:8])}." if filled else "")
-            + (" Rounds: " + " → ".join(f"v{r['version']} {r['score']:.0f}" for r in rounds) + "."
-               if len(rounds) > 1 else "")
-            + (f" v{best} scored best, so the next change builds on it." if best else "")
-            + (verdict_words(outcome) if outcome.get("verdict") else
-               (f" The critic scored it {score:.0f}/100: {outcome.get('review') or ''}" if score is not None else "")
-               + (" Could not be made with the current tools: " + "; ".join(faults) + "." if faults else "")
-               + (" Its first changes: " + "; ".join(w for w in wants[:3] if w)
-                  + ". \"Build next version\" makes them." if any(wants) else ""))
-            + " Or tell me what to change (age, build, clothes, hair, face) for the next version.")
+    text = report_text(outcome, "Tell me what to change (age, build, clothes, hair, face).")
     card = director.version_card(project, outcome["version"])
     db.add_message("assistant", text, project, meta=director.report_meta(project, outcome["version"], card))
 
